@@ -1,20 +1,91 @@
+import PDFKit
 import SwiftUI
 import XCTest
 @testable import EquinoxKit
 
 final class ComponentRenderingTests: XCTestCase {
     @MainActor
+    func testCalendarCellRendersTheNumeralForItsDate() throws {
+        let calendar = Calendar.equinoxGregorian(locale: Locale(identifier: "en_US"), timeZone: .gmt)
+        for (size, number) in zip(SizePreference.allCases, [1, 15, 31]) {
+            let metrics = SizeMetrics.metrics(for: size)
+            let cell = DayCellView(date: CalendarDate(year: 2026, monthIndex: 0, day: number), isToday: false,
+                                   isSelected: false, isInCurrentMonth: true, isHighlighted: false,
+                                   isMonthBoundaryStart: false, isMonthBoundaryEnd: false, eventCount: 0, dotColors: nil,
+                                   metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {})
+                .frame(width: metrics.cellSize, height: metrics.cellSize)
+            XCTAssertEqual(try renderedText(in: cell), String(number))
+        }
+    }
+
+    @MainActor
+    func testParticipationLabelTextHasReadableContrastInBothThemes() throws {
+        for scheme in [ColorScheme.light, .dark] {
+            for status in EventParticipationStatus.allCases {
+                let label = EventDetailStatusLabel(status: status).padding(8)
+                    .background(EquinoxDesign.ColorToken.surfacePrimary)
+                    .environment(\.colorScheme, scheme)
+                let renderer = ImageRenderer(content: label)
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+                func brightness(_ x: Int, _ y: Int) throws -> Double {
+                    luminance(try XCTUnwrap(bitmap.colorAt(x: x, y: y)?.usingColorSpace(.sRGB)))
+                }
+                let background = try brightness(1, 1)
+                var contrast = 1.0
+                // Only the text occupies the right half. The symbol must not satisfy the threshold.
+                for x in bitmap.pixelsWide / 2..<bitmap.pixelsWide {
+                    for y in 0..<bitmap.pixelsHigh {
+                        let ink = try brightness(x, y)
+                        contrast = max(contrast, (max(ink, background) + 0.05) / (min(ink, background) + 0.05))
+                    }
+                }
+                XCTAssertGreaterThanOrEqual(contrast, 4.5, "\(status), \(scheme)")
+            }
+        }
+    }
+
+    @MainActor
+    func testStatusIconReusesOnlyMatchingTemplateAndScale() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let prefs = context.appState.preferences
+        prefs.showMeetingIndicator = false
+        prefs.isIconHidden = false
+        var renderer = MenuBarIconRenderer()
+        let today = context.appState.events.todayDate
+        func image(_ day: CalendarDate, due: Bool = false, clock: Bool = false, scale: CGFloat = 2) -> NSImage? {
+            renderer.statusImage(prefs: prefs, calendar: context.appState.calendar, today: day,
+                                 meetingIsDue: due, clockIsVisible: clock, scale: scale)
+        }
+        let plain = try XCTUnwrap(image(today))
+        XCTAssertIdentical(plain, image(today, due: true, clock: true))
+        prefs.showMeetingIndicator = true
+        let meeting = try XCTUnwrap(image(today, due: true))
+        XCTAssertNotIdentical(plain, meeting)
+        XCTAssertIdentical(meeting, image(today, due: true))
+        XCTAssertNotIdentical(meeting, image(today, due: true, scale: 1))
+        let tomorrow = try XCTUnwrap(image(today.addingDays(1)))
+        XCTAssertNotIdentical(tomorrow, image(today))
+        prefs.isIconHidden = true
+        XCTAssertNil(image(today, clock: true))
+        let fallback = try XCTUnwrap(image(today))
+        XCTAssertIdentical(fallback, image(today.addingDays(1)))
+        XCTAssertNotIdentical(fallback, image(today, due: true))
+    }
+
+    @MainActor
     func testWeekdayLabelsHaveReadableContrastOnPanelSurface() throws {
         func sample(_ color: Color, scheme: ColorScheme) throws -> NSColor {
             let renderer = ImageRenderer(content: color.frame(width: 8, height: 8)
-                .background(EquinoxDesign.ColorToken.surfaceWindow)
+                .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme))
             let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
             return try XCTUnwrap(bitmap.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB))
         }
         for scheme in [ColorScheme.light, .dark] {
             let foreground = try luminance(sample(EquinoxDesign.ColorToken.weekdayDimmed, scheme: scheme))
-            let background = try luminance(sample(EquinoxDesign.ColorToken.surfaceWindow, scheme: scheme))
+            let background = try luminance(sample(EquinoxDesign.ColorToken.surfacePrimary, scheme: scheme))
             let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
             XCTAssertGreaterThanOrEqual(ratio, 4.5, "Small weekday and week-number labels must remain readable in \(scheme)")
         }
@@ -23,7 +94,7 @@ final class ComponentRenderingTests: XCTestCase {
     @MainActor
     func testErrorAndWarningMessagesHaveReadableContrast() throws {
         for scheme in [ColorScheme.light, .dark] {
-            let surfaceRenderer = ImageRenderer(content: EquinoxDesign.ColorToken.surfaceWindow
+            let surfaceRenderer = ImageRenderer(content: EquinoxDesign.ColorToken.surfacePrimary
                 .frame(width: 8, height: 8).environment(\.colorScheme, scheme))
             let surfaceBitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(surfaceRenderer.cgImage))
             let surface = try XCTUnwrap(surfaceBitmap.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB))
@@ -31,7 +102,7 @@ final class ComponentRenderingTests: XCTestCase {
                 for presentation in [EquinoxBannerPresentation.card, .filled] {
                     let content = EquinoxBanner(message: "Calendar error details", style: style, presentation: presentation)
                         .frame(width: 320)
-                        .background(EquinoxDesign.ColorToken.surfaceWindow)
+                        .background(EquinoxDesign.ColorToken.surfacePrimary)
                         .environment(\.colorScheme, scheme)
                     let renderer = ImageRenderer(content: content)
                     let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
@@ -83,8 +154,6 @@ final class ComponentRenderingTests: XCTestCase {
     func testSurfaceColorsAdaptToLightAndDarkAppearance() throws {
         let colors = [
             EquinoxDesign.ColorToken.surfacePrimary,
-            EquinoxDesign.ColorToken.surfaceSecondary,
-            EquinoxDesign.ColorToken.surfaceWindow,
             EquinoxDesign.ColorToken.surfaceRaised,
         ]
         for color in colors {
@@ -180,7 +249,7 @@ final class ComponentRenderingTests: XCTestCase {
             let picker = MenuBarIconPicker(prefs: prefs)
                 .padding(EquinoxDesign.spacingLG)
                 .frame(width: 500)
-                .background(EquinoxDesign.ColorToken.surfaceWindow)
+                .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
             try exportDesignPreview(picker, name: "menu-bar-icons-\(scheme)", width: 500)
         }
@@ -190,7 +259,9 @@ final class ComponentRenderingTests: XCTestCase {
     func testFrameworkResourcesAreAvailableOutsideApplicationBundle() throws {
         XCTAssertNotEqual(Bundle.equinox.bundleURL, Bundle.main.bundleURL)
         XCTAssertNotNil(Bundle.equinox.image(forResource: "AppLogo"))
-        let language = Bundle.preferredLocalizations(from: ["en", "ru"], forPreferences: Locale.preferredLanguages).first
+        let language = ProcessInfo.processInfo.environment["EQUINOX_TEST_LANGUAGE"]
+            ?? Bundle.preferredLocalizations(from: ["en", "ru"], forPreferences: Locale.preferredLanguages).first
+        XCTAssertEqual(Bundle.equinox.preferredLocalizations.first, language)
         XCTAssertEqual(String(localized: "New Event", bundle: .equinox),
                        language == "ru" ? "Новое событие" : "New Event",
                        "The graphics host must render the requested language, including framework strings")
@@ -241,14 +312,14 @@ final class ComponentRenderingTests: XCTestCase {
                             )
                         }
                     }
-                    AgendaSectionHeader(date: day, calendar: calendar, metrics: metrics,
+                    AgendaSectionHeader(date: day, calendar: calendar, now: start, metrics: metrics,
                                         eventCount: 2, isSelected: true)
                     AgendaEventCard(event: event, metrics: metrics, showLocation: false, now: start)
                     AgendaEventCard(event: event, metrics: metrics, showLocation: true, now: start.addingTimeInterval(-3600))
                 }
                 .padding(EquinoxDesign.panelPadding)
                 .frame(width: metrics.panelWidth)
-                .background(EquinoxDesign.ColorToken.surfaceWindow)
+                .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
                 .environment(\.locale, Locale(identifier: "ru_RU"))
                 try exportDesignPreview(content, name: "components-\(size.rawValue)-\(scheme)", width: metrics.panelWidth)
@@ -262,7 +333,7 @@ final class ComponentRenderingTests: XCTestCase {
                 }
                 .padding(ModalDesign.contentPadding)
                 .frame(width: metrics.sheetWidth)
-                .background(EquinoxDesign.ColorToken.surfaceWindow)
+                .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
                 try exportDesignPreview(details, name: "details-\(size.rawValue)-\(scheme)", width: metrics.sheetWidth)
             }
@@ -283,4 +354,23 @@ final class ComponentRenderingTests: XCTestCase {
 
     }
 
+}
+
+/// Read the glyphs SwiftUI drew, including any truncation applied during layout.
+@MainActor
+func renderedText(in content: some View, proposal: ProposedViewSize = .unspecified) throws -> String {
+    let data = NSMutableData()
+    let consumer = try XCTUnwrap(CGDataConsumer(data: data))
+    let renderer = ImageRenderer(content: content)
+    renderer.proposedSize = proposal
+    renderer.render { size, draw in
+        var bounds = CGRect(origin: .zero, size: size)
+        guard let context = CGContext(consumer: consumer, mediaBox: &bounds, nil) else { return }
+        context.beginPDFPage(nil)
+        draw(context)
+        context.endPDFPage()
+        context.closePDF()
+    }
+    return try XCTUnwrap(PDFDocument(data: data as Data)?.string)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
 }

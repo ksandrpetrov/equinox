@@ -3,60 +3,35 @@ import Foundation
 /// Canonical meeting-provider registry shared by join URL detection, native rewrite, and UI labels.
 struct MeetingProvider: Sendable, Equatable {
     let id: String
-    let detectionSubstrings: [String]
+    let endpoints: [Endpoint]
     let nativeScheme: String?
     let displayName: String
     let systemImage: String
 
-    func matches(_ url: URL) -> Bool {
-        detectionSubstrings.contains { Self.matches(url, pattern: $0) }
-    }
+    enum Endpoint: Sendable, Equatable {
+        case web(_ domain: String, paths: [String] = [])
+        case webHostPrefix(_ prefix: String)
+        case native(_ scheme: String, host: String, path: String? = nil)
 
-    private static func matches(_ url: URL, pattern rawPattern: String) -> Bool {
-        let pattern = rawPattern.lowercased()
-        if let schemeSeparator = pattern.range(of: "://") {
-            let expectedScheme = String(pattern[..<schemeSeparator.lowerBound])
-            if expectedScheme != "http" && expectedScheme != "https" {
-                guard url.scheme?.lowercased() == expectedScheme else { return false }
-                let resourcePattern = String(pattern[schemeSeparator.upperBound...])
-                let pieces = resourcePattern.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-                guard let expectedHost = pieces.first, !expectedHost.isEmpty,
-                      let actualHost = url.host()?.lowercased(),
-                      actualHost == String(expectedHost) else { return false }
-                guard pieces.count == 2 else { return true }
-                return matchesPath(url.path, pattern: "/" + pieces[1])
+        fileprivate func matches(scheme: String, host: String, path: String) -> Bool {
+            let isWeb = scheme == "https" || scheme == "http"
+            switch self {
+            case .web(let domain, let paths):
+                guard isWeb, host == domain || host.hasSuffix("." + domain) else { return false }
+                return paths.isEmpty || paths.contains { Self.matchesPath(path, pattern: $0) }
+            case .webHostPrefix(let prefix):
+                return isWeb && host.hasPrefix(prefix)
+            case .native(let nativeScheme, let nativeHost, let nativePath):
+                guard scheme == nativeScheme, host == nativeHost else { return false }
+                return nativePath.map { Self.matchesPath(path, pattern: $0) } ?? true
             }
         }
 
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host()?.lowercased() else {
-            return false
+        private static func matchesPath(_ path: String, pattern: String) -> Bool {
+            pattern.hasSuffix("/")
+                ? path.hasPrefix(pattern)
+                : path == pattern || path.hasPrefix(pattern + "/")
         }
-
-        let withoutScheme = pattern
-            .replacingOccurrences(of: "https://", with: "")
-            .replacingOccurrences(of: "http://", with: "")
-        let pieces = withoutScheme.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
-        let hostPattern = String(pieces[0])
-        let pathPattern = pieces.count == 2 ? "/" + pieces[1] : nil
-
-        let hostMatches: Bool
-        if hostPattern.hasSuffix(".") {
-            hostMatches = host.hasPrefix(hostPattern)
-        } else {
-            hostMatches = host == hostPattern || host.hasSuffix("." + hostPattern)
-        }
-        guard hostMatches else { return false }
-
-        guard let pathPattern else { return true }
-        return matchesPath(url.path, pattern: pathPattern)
-    }
-
-    private static func matchesPath(_ path: String, pattern: String) -> Bool {
-        let path = path.lowercased()
-        return pattern.hasSuffix("/")
-            ? path.hasPrefix(pattern)
-            : path == pattern || path.hasPrefix(pattern + "/")
     }
 }
 
@@ -64,10 +39,11 @@ enum MeetingProviderRegistry {
     static let all: [MeetingProvider] = [
         MeetingProvider(
             id: "zoom",
-            detectionSubstrings: [
-                "zoom.us/j/", "zoom.us/s/", "zoom.us/w/", "zoom.us/my/",
-                "zoomgov.com/j/", "zoomgov.com/s/", "zoomgov.com/w/", "zoomgov.com/my/",
-                "zoommtg://zoom.us/join", "youcanbook.me/zoom/",
+            endpoints: [
+                .web("zoom.us", paths: ["/j/", "/s/", "/w/", "/my/"]),
+                .web("zoomgov.com", paths: ["/j/", "/s/", "/w/", "/my/"]),
+                .native("zoommtg", host: "zoom.us", path: "/join"),
+                .web("youcanbook.me", paths: ["/zoom/"]),
             ],
             nativeScheme: "zoommtg://",
             displayName: String(localized: "Zoom", bundle: .equinox, comment: "Meeting provider name"),
@@ -75,10 +51,9 @@ enum MeetingProviderRegistry {
         ),
         MeetingProvider(
             id: "teams",
-            detectionSubstrings: [
-                "teams.microsoft.com/l/meetup-join/",
-                "teams.microsoft.com/meet/",
-                "msteams://teams.microsoft.com/l/meetup-join/",
+            endpoints: [
+                .web("teams.microsoft.com", paths: ["/l/meetup-join/", "/meet/"]),
+                .native("msteams", host: "teams.microsoft.com", path: "/l/meetup-join/"),
             ],
             nativeScheme: "msteams://",
             displayName: String(localized: "Microsoft Teams", bundle: .equinox, comment: "Meeting provider name"),
@@ -86,52 +61,48 @@ enum MeetingProviderRegistry {
         ),
         MeetingProvider(
             id: "chime",
-            detectionSubstrings: [
-                "chime.aws/",
-                "chime://meeting",
-            ],
+            endpoints: [.web("chime.aws", paths: ["/"]), .native("chime", host: "meeting")],
             nativeScheme: "chime://",
             displayName: String(localized: "Amazon Chime", bundle: .equinox, comment: "Meeting provider name"),
             systemImage: "phone.fill"
         ),
         MeetingProvider(
             id: "googleMeet",
-            detectionSubstrings: [
-                "meet.google.com/",
-                "hangouts.google.com/",
-            ],
+            endpoints: [.web("meet.google.com", paths: ["/"]), .web("hangouts.google.com", paths: ["/"])],
             nativeScheme: nil,
             displayName: String(localized: "Google Meet", bundle: .equinox, comment: "Meeting provider name"),
             systemImage: "video.fill"
         ),
         MeetingProvider(
             id: "webex",
-            detectionSubstrings: ["webex.com/"],
+            endpoints: [.web("webex.com", paths: ["/"])],
             nativeScheme: nil,
             displayName: String(localized: "Webex", bundle: .equinox, comment: "Meeting provider name"),
             systemImage: "video.fill"
         ),
         MeetingProvider(
             id: "vk",
-            detectionSubstrings: ["vk.com/call/"],
+            endpoints: [.web("vk.com", paths: ["/call/"])],
             nativeScheme: nil,
             displayName: String(localized: "VK Calls", bundle: .equinox, comment: "Meeting provider name"),
             systemImage: "phone.fill"
         ),
         MeetingProvider(
             id: "facetime",
-            detectionSubstrings: ["facetime.apple.com/join"],
+            endpoints: [.web("facetime.apple.com", paths: ["/join"])],
             nativeScheme: nil,
             displayName: String(localized: "FaceTime", bundle: .equinox, comment: "Meeting provider name"),
             systemImage: "facetime"
         ),
         MeetingProvider(
             id: "other",
-            detectionSubstrings: [
-                "gotomeeting.com/join", "ringcentral.com/j", "ringcentral.com/join/",
-                "bigbluebutton.org/gl", "https://bigbluebutton.", "https://bbb.",
-                "https://meet.jit.si/", "indigo.collocall.de", "public.senfcall.de",
-                "workplace.com/meet",
+            endpoints: [
+                .web("gotomeeting.com", paths: ["/join"]),
+                .web("ringcentral.com", paths: ["/j", "/join/"]),
+                .web("bigbluebutton.org", paths: ["/gl"]),
+                .webHostPrefix("bigbluebutton."), .webHostPrefix("bbb."),
+                .web("meet.jit.si", paths: ["/"]), .web("indigo.collocall.de"), .web("public.senfcall.de"),
+                .web("workplace.com", paths: ["/meet"]),
             ],
             nativeScheme: nil,
             displayName: String(localized: "Video call", bundle: .equinox, comment: "Generic meeting provider name"),
@@ -139,11 +110,11 @@ enum MeetingProviderRegistry {
         ),
     ]
 
-    static var allDetectionSubstrings: [String] {
-        all.flatMap(\.detectionSubstrings)
-    }
-
     static func match(for url: URL) -> MeetingProvider? {
-        all.first { $0.matches(url) }
+        guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else { return nil }
+        let path = url.path.lowercased()
+        return all.first { provider in
+            provider.endpoints.contains { $0.matches(scheme: scheme, host: host, path: path) }
+        }
     }
 }

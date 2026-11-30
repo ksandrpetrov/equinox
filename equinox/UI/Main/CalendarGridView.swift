@@ -111,8 +111,7 @@ struct CalendarGridView: View {
                                 isGridFocused = true
                             },
                             onDoubleClick: {
-                                appState.panel.newEventInitialDate = date
-                                appState.panel.isNewEventSheetPresented = true
+                                appState.presentNewEvent(on: date)
                             }
                         )
                     }
@@ -204,8 +203,7 @@ struct CalendarGridView: View {
         case .downArrow:
             next = current.addingDays(7)
         case .return:
-            appState.panel.newEventInitialDate = current
-            appState.panel.isNewEventSheetPresented = true
+            appState.presentNewEvent(on: current)
             return .handled
         default:
             return .ignored

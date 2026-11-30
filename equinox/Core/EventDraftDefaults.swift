@@ -10,7 +10,16 @@ enum EventDraftDefaults {
         components.year = day.year
         components.month = day.monthIndex + 1
         components.day = day.day
-        return calendar.date(from: components) ?? day.date(in: calendar)
+        guard let resolved = calendar.date(from: components) else { return date }
+        if CalendarDate(date: resolved, calendar: calendar) == day { return resolved }
+
+        // In Nuuk the spring jump skips the final hour of a civil day. Foundation
+        // moves 23:30 onto tomorrow. Move back by the clock change to keep 22:30
+        // on the selected day. A completely skipped date cannot be selected.
+        let zone = calendar.timeZone
+        let offsetChange = zone.secondsFromGMT(for: resolved) - zone.secondsFromGMT(for: day.date(in: calendar))
+        let earlier = resolved.addingTimeInterval(-Double(offsetChange))
+        return CalendarDate(date: earlier, calendar: calendar) == day ? earlier : date
     }
 
     /// Picker bounds; the following midnight remains a valid exclusive event end.
@@ -33,13 +42,11 @@ enum EventDraftDefaults {
 
         let startDay = calendar.startOfDay(for: start)
         let inclusiveEndDay = calendar.startOfDay(for: end)
-        guard inclusiveEndDay >= startDay,
-              let endDay = calendar.dateInterval(of: .day, for: end) else {
-            return nil
-        }
+        guard inclusiveEndDay >= startDay else { return nil }
         // Some days start at 01:00 after a midnight DST jump. Adding a day
         // preserves that hour and would include part of the following day.
-        return (startDay, endDay.end)
+        let next = CalendarDate(date: end, calendar: calendar).addingDays(1)
+        return (startDay, next.date(in: calendar))
     }
 
     static func absoluteURL(from value: String) -> URL? {
@@ -57,11 +64,9 @@ enum EventDraftDefaults {
     ) -> Date? {
         let eventStartDay = calendar.startOfDay(for: eventStart)
         let selectedEndDay = calendar.startOfDay(for: selectedEnd)
-        guard selectedEndDay >= eventStartDay,
-              let endDay = calendar.dateInterval(of: .day, for: selectedEnd) else {
-            return nil
-        }
-        return endDay.end.addingTimeInterval(-1)
+        guard selectedEndDay >= eventStartDay else { return nil }
+        let last = CalendarDate(date: selectedEnd, calendar: calendar)
+        return EventFetchRange.queryEnd(after: last, calendar: calendar).addingTimeInterval(-1)
     }
 
     static func defaultStartAndEnd(
@@ -72,14 +77,7 @@ enum EventDraftDefaults {
         let roundedNow = roundedUpToHalfHour(now, calendar: calendar)
         let roundedStart: Date
         if let initial = initialDate, initial != CalendarDate(date: now, calendar: calendar) {
-            var components = calendar.dateComponents([.year, .month, .day], from: initial.date(in: calendar))
-            components.hour = calendar.component(.hour, from: roundedNow)
-            components.minute = calendar.component(.minute, from: roundedNow)
-            if let rounded = calendar.date(from: components) {
-                roundedStart = rounded
-            } else {
-                roundedStart = initial.date(in: calendar)
-            }
+            roundedStart = replacingDay(of: roundedNow, with: initial, calendar: calendar)
         } else {
             roundedStart = roundedNow
         }
@@ -101,10 +99,15 @@ enum EventDraftDefaults {
             guard previousStart.timeIntervalSinceReferenceDate.isFinite,
                   previousEnd.timeIntervalSinceReferenceDate.isFinite,
                   newStart.timeIntervalSinceReferenceDate.isFinite else { return newStart }
+            // Count through the inclusive end day. If the first day starts at
+            // 01:00, counting to the following midnight drops a calendar day.
+            let exclusiveEnd = CalendarDate(date: previousEnd, calendar: calendar).addingDays(1).date(in: calendar)
             let daySpan = calendar.dateComponents(
-                [.day], from: calendar.startOfDay(for: previousStart), to: calendar.startOfDay(for: previousEnd)
+                [.day], from: calendar.startOfDay(for: previousStart), to: exclusiveEnd.addingTimeInterval(-1)
             ).day ?? 0
-            return calendar.date(byAdding: .day, value: max(0, daySpan), to: calendar.startOfDay(for: newStart)) ?? newStart
+            let firstDay = calendar.startOfDay(for: newStart)
+            let end = calendar.date(byAdding: .day, value: max(0, daySpan), to: firstDay) ?? firstDay
+            return calendar.startOfDay(for: end)
         }
 
         let duration = previousEnd.timeIntervalSince(previousStart)
@@ -143,6 +146,10 @@ enum EventDraftDefaults {
     ) -> Date {
         // Moving an all-day draft removes hidden clock values from its inclusive end.
         // Restore a positive timed duration when switching back from that state.
+        // A timed interval ending exactly at the start of a civil day does not occupy that day.
+        if isAllDay, end > start, end == calendar.startOfDay(for: end) {
+            return min(max(start, end.addingTimeInterval(-1)), supportedDateRange(calendar: calendar).upperBound)
+        }
         let resolvedEnd = isAllDay ? end : endDatePreservingDuration(
             previousStart: start, previousEnd: end, newStart: start, calendar: calendar
         )
@@ -152,23 +159,9 @@ enum EventDraftDefaults {
     }
 
     static func alertOffset(forPickerIndex index: Int) -> TimeInterval? {
-        let offsets: [TimeInterval] = [.infinity, 0, -300, -600, -900, -1800, -3600, -7200, -86400, -172800]
-        guard index > 0, index < offsets.count, offsets[index] != .infinity else { return nil }
+        let offsets: [TimeInterval?] = [nil, 0, -300, -600, -900, -1800, -3600, -7200, -86400, -172800]
+        guard offsets.indices.contains(index) else { return nil }
         return offsets[index]
-    }
-
-    static func preferredCalendarIdentifier(
-        currentIdentifier: String,
-        defaultIdentifier: String?,
-        availableIdentifiers: [String]
-    ) -> String {
-        if availableIdentifiers.contains(currentIdentifier) {
-            return currentIdentifier
-        }
-        if let defaultIdentifier, availableIdentifiers.contains(defaultIdentifier) {
-            return defaultIdentifier
-        }
-        return availableIdentifiers.first ?? ""
     }
 
     private static func roundedUpToHalfHour(_ date: Date, calendar: Calendar) -> Date {

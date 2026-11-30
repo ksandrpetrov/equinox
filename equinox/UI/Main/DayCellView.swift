@@ -22,12 +22,6 @@ struct DayCellView: View {
     @State private var isHovered = false
     @State private var selectionTrigger = false
 
-    private var accessibilityDateLabel: String {
-        EquinoxFormatters.formatter(key: "daycell.a11y") { $0.dateStyle = .full }.string(
-            from: date.date(in: calendar)
-        )
-    }
-
     private var accessibilityValue: String {
         var values: [String] = []
         if isToday && isSelected {
@@ -42,6 +36,7 @@ struct DayCellView: View {
     }
 
     var body: some View {
+        let accessibilityDateLabel = EquinoxFormatters.fullDate(date, locale: calendar.locale ?? .autoupdatingCurrent)
         Button(action: {
             selectionTrigger.toggle()
             onSelect()

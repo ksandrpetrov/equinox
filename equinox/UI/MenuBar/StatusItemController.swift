@@ -16,6 +16,7 @@ final class StatusItemController: NSObject {
     private var systemNotificationCenter: NotificationCenter?
     private var workspaceNotificationCenter: NotificationCenter?
     private var iconDateFormatter = DateFormatter()
+    private var iconRenderer = MenuBarIconRenderer()
 
     init(appState: AppState) {
         self.appState = appState
@@ -34,9 +35,6 @@ final class StatusItemController: NSObject {
         appState.panel.onModalSheetDismissed = { [weak self] in
             self?.retainPanelFocusAfterModalDismiss()
         }
-        appState.events.onMeetingIndicatorChanged = { [weak self] in
-            self?.updateMenuBarIcon()
-        }
         appState.onRequestPresentPanel = { [weak self] in
             self?.showPanelIfHidden()
         }
@@ -52,11 +50,15 @@ final class StatusItemController: NSObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.updateMenuBarIcon() }
+            Task { @MainActor in
+                self?.handlePeriodicRefresh()
+            }
         })
         setupSystemChangeObservers()
         createStatusItem()
-        setupPeriodicRefresh()
+        startPeriodicRefresh(using: PeriodicRefreshScheduler { [weak self] in
+            self?.handlePeriodicRefresh()
+        })
         setupShortcut()
         setupDismissMonitoring()
         restorePinnedPanelIfNeeded()
@@ -67,6 +69,8 @@ final class StatusItemController: NSObject {
         shortcutEventsTask = nil
         dismissMonitor.teardown()
         refreshScheduler?.stop()
+        refreshScheduler = nil
+        appState.events.onMeetingIndicatorChanged = {}
         statusItemMoveWorkItem?.cancel()
         notificationObservers.forEach { NotificationCenter.default.removeObserver($0) }
         notificationObservers = []
@@ -198,6 +202,7 @@ final class StatusItemController: NSObject {
 
     private func showPanel() {
         panelController.show(statusItem: statusItem, isPinned: appState.isPinned)
+        handlePeriodicRefresh()
         updateDismissMonitoring()
     }
 
@@ -207,6 +212,7 @@ final class StatusItemController: NSObject {
 
     private func hidePanel() {
         panelController.hide()
+        handlePeriodicRefresh()
         updateDismissMonitoring()
     }
 
@@ -251,7 +257,7 @@ final class StatusItemController: NSObject {
         )
         notificationCenter.addObserver(
             self,
-            selector: #selector(significantTimeChanged),
+            selector: #selector(calendarDayChanged),
             name: Notification.Name.NSCalendarDayChanged,
             object: nil
         )
@@ -273,12 +279,16 @@ final class StatusItemController: NSObject {
         workspaceNotificationCenter = nil
     }
 
-    // System notifications, including the midnight rollover, can arrive off the main thread.
+    // The timer and Foundation can announce the same midnight in either order.
+    @objc nonisolated private func calendarDayChanged() {
+        Task { @MainActor [weak self] in self?.handlePeriodicRefresh() }
+    }
+
+    // System notifications can arrive off the main thread.
     @objc nonisolated private func significantTimeChanged() {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.refreshScheduler?.stop()
-            self.refreshScheduler?.start()
             self.appState.events.refreshAfterSignificantTimeChange()
         }
     }
@@ -300,28 +310,17 @@ final class StatusItemController: NSObject {
 
     func updateMenuBarIcon() {
         let prefs = appState.preferences
-        guard let button = statusItem.button else { return }
+        guard let button = statusItem?.button else { return }
         let clockIsVisible = !(prefs.clockFormat?.isEmpty ?? true)
         let scale = button.window?.screen?.backingScaleFactor
             ?? NSScreen.main?.backingScaleFactor
             ?? 2
 
-        if prefs.isIconHidden {
-            if prefs.showMeetingIndicator && appState.events.shouldShowMeetingIndicator {
-                button.image = MenuBarIconRenderer.meetingIndicatorImage(scale: scale)
-                button.imagePosition = clockIsVisible ? .imageLeading : .imageOnly
-            } else if !clockIsVisible {
-                button.image = MenuBarIconRenderer.hiddenDateFallbackImage(scale: scale)
-                button.imagePosition = .imageOnly
-            } else {
-                button.image = nil
-                button.imagePosition = .noImage
-            }
-        } else {
-            let text = MenuBarIconRenderer.iconText(prefs: prefs, calendar: appState.calendar, today: appState.events.todayDate)
-            button.image = MenuBarIconRenderer.iconImage(text: text, prefs: prefs, shouldShowMeetingIndicator: appState.events.shouldShowMeetingIndicator, scale: scale)
-            button.imagePosition = clockIsVisible ? .imageLeading : .imageOnly
-        }
+        let image = iconRenderer.statusImage(prefs: prefs, calendar: appState.calendar, today: appState.events.todayDate,
+                                             meetingIsDue: appState.events.shouldShowMeetingIndicator,
+                                             clockIsVisible: clockIsVisible, scale: scale)
+        if button.image !== image { button.image = image }
+        button.imagePosition = image == nil ? .noImage : (clockIsVisible ? .imageLeading : .imageOnly)
 
         if let format = prefs.clockFormat, clockIsVisible {
             iconDateFormatter.dateFormat = format
@@ -333,19 +332,28 @@ final class StatusItemController: NSObject {
             button.title = ""
         }
 
-        let accessibleDate = EquinoxFormatters.formatter(key: "status-item.date.full") {
-            $0.dateStyle = .full
-        }.string(from: appState.events.todayDate.date(in: appState.calendar))
-        button.setAccessibilityValue(accessibleDate)
+        button.setAccessibilityValue(EquinoxFormatters.fullDate(appState.events.todayDate))
     }
 
-    private func setupPeriodicRefresh() {
-        let scheduler = PeriodicRefreshScheduler { [weak self] in
-            self?.handlePeriodicRefresh()
-        }
+    func startPeriodicRefresh(using scheduler: PeriodicRefreshScheduler) {
         refreshScheduler = scheduler
-        scheduler.start()
+        appState.events.onMeetingIndicatorChanged = { [weak self] in
+            self?.updateRefreshCadence()
+            self?.updateMenuBarIcon()
+        }
         handlePeriodicRefresh()
+    }
+
+    private func updateRefreshCadence() {
+        refreshScheduler?.start(every: .init(
+            panelIsVisible: appState.panel.isPanelVisible,
+            clockFormat: appState.preferences.clockFormat,
+            showsMeetingIndicator: appState.preferences.showMeetingIndicator
+        )) {
+            MeetingIndicator.nextRefreshBeforeMidnight(
+                eventsByDate: appState.events.eventsByDate, now: appState.events.currentTime, calendar: appState.calendar
+            )
+        }
     }
 
     private func handlePeriodicRefresh() {

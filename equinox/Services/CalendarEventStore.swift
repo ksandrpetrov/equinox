@@ -8,6 +8,7 @@ struct CalendarStoreSnapshot: Sendable {
     let hasSelectedCalendars: Bool
     let lastFetchError: String?
     let hasCompletedInitialLoad: Bool
+    var fetchedDayJulians = IndexSet()
 }
 
 protocol CalendarEventStore: Sendable {
@@ -15,10 +16,9 @@ protocol CalendarEventStore: Sendable {
     func setExternalChangeHandler(_ handler: @escaping @Sendable () -> Void) async
     func requestCalendarAccessIfNeeded() async -> Bool
     func fetchEvents(first: CalendarDate, last: CalendarDate, refetch: Bool) async -> Bool
-    func refetchAll(first: CalendarDate, last: CalendarDate) async -> Bool
     func invalidateTimeContext() async
     func createEvent(from draft: NewEventDraft) async throws
-    func deleteEvent(identifier: String, occurrenceStartDate: Date) async throws
+    func deleteEvent(_ target: EventDeletionTarget) async throws
     func updateSelectedCalendar(identifier: String, selected: Bool) async
     func resetCalendarSelection() async
 }

@@ -6,6 +6,54 @@ import XCTest
 
 @MainActor
 final class PanelPresentationStateTests: XCTestCase {
+    func testOpeningSkippedCivilDateKeepsTheUserOnTheGridButAllowsResumingAnExistingDraft() throws {
+        let context = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
+        defer { context.cleanUp() }
+        let state = context.appState
+        let skipped = CalendarDate(year: 2011, monthIndex: 11, day: 30)
+        state.selectDate(skipped)
+        state.presentNewEvent(on: skipped)
+        XCTAssertEqual(state.events.selectedDate, skipped)
+        XCTAssertFalse(state.panel.isNewEventSheetPresented)
+        guard case .error = state.panel.panelFeedback else { return XCTFail("Expected guidance for the skipped day") }
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+
+        let previousDay = skipped.addingDays(-1)
+        let start = previousDay.date(in: state.calendar)
+        state.collapseNewEvent(NewEventFormState(dates: (start, start.addingTimeInterval(3600))))
+        state.presentNewEvent(on: skipped)
+        XCTAssertTrue(state.panel.isNewEventSheetPresented)
+        XCTAssertEqual(state.panel.newEventInitialDate, previousDay)
+    }
+
+    func testFinderReopenShowsThePanelWhenOtherWindowsAreClosed() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let delegate = AppDelegate()
+        delegate.appState = context.appState
+        var requests = 0
+        context.appState.onRequestPresentPanel = { requests += 1 }
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: false))
+        XCTAssertFalse(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: true))
+        context.appState.panel.isPanelVisible = true
+        XCTAssertTrue(delegate.applicationShouldHandleReopen(.shared, hasVisibleWindows: true))
+        XCTAssertEqual(requests, 2)
+    }
+
+    func testRecurringDeleteConfirmationIdentifiesTimedAndAllDayOccurrences() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let calendar = context.appState.calendar
+        for allDay in [false, true] {
+            let first = context.event(start: context.now, isAllDay: allDay)
+            let next = context.event(start: try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: context.now)), isAllDay: allDay)
+            let message = EventDeletionConfirmation.message(for: first, calendar: calendar)
+            XCTAssertNotEqual(message, EventDeletionConfirmation.message(for: next, calendar: calendar))
+            XCTAssertTrue(message.hasPrefix(EquinoxFormatters.eventInterval(for: first, calendar: calendar)))
+            XCTAssertTrue(message.hasSuffix(first.title))
+        }
+    }
+
     private var statusFrame = NSRect(x: 800, y: 900, width: 40, height: 24)
     private var isModalPresented = false
 
@@ -212,8 +260,7 @@ final class PanelPresentationStateTests: XCTestCase {
         controller.setupSystemChangeObservers(notificationCenter: center, workspaceNotificationCenter: workspaceCenter)
         defer { controller.stopObservingSystemChanges() }
         for name in [
-            Notification.Name.NSCalendarDayChanged,
-            .NSSystemClockDidChange,
+            Notification.Name.NSSystemClockDidChange,
             .NSSystemTimeZoneDidChange
         ] {
             let refreshed = expectation(description: "Calendar time context invalidated for \(name.rawValue)")
@@ -225,8 +272,46 @@ final class PanelPresentationStateTests: XCTestCase {
         context.store.onTimeInvalidation = { wakeRefreshed.fulfill() }
         await postFromBackground(NSWorkspace.didWakeNotification, center: workspaceCenter)
         await fulfillment(of: [wakeRefreshed], timeout: 2)
-        XCTAssertEqual(context.store.timeInvalidationCount, 4)
+        XCTAssertEqual(context.store.timeInvalidationCount, 3)
         XCTAssertEqual(context.store.accessRequestCount, 1, "Access is prepared once through the stub, not once per notification")
+    }
+
+    func testMidnightTickAndSystemDayChangeReloadOnceInEitherOrder() async throws {
+        for noticeFirst in [false, true] {
+            var instant = Date(timeIntervalSince1970: 1_789_214_400)
+            let context = try CalendarTestContext(clock: { instant })
+            defer { context.cleanUp() }
+            await context.finishInitialization()
+            let events = context.appState.events
+            let selected = events.selectedDate
+            let center = NotificationCenter()
+            let controller = StatusItemController(appState: context.appState)
+            controller.setupSystemChangeObservers(notificationCenter: center, workspaceNotificationCenter: NotificationCenter())
+            defer { controller.stopObservingSystemChanges() }
+
+            instant = selected.addingDays(1).date(in: events.calendar)
+            let loaded = expectation(description: "First signal loads the new day")
+            events.onEventsSnapshotChanged = { loaded.fulfill() }
+            if noticeFirst {
+                await postFromBackground(.NSCalendarDayChanged, center: center)
+            } else {
+                events.refreshTodayAndMeetingIndicator()
+            }
+            await fulfillment(of: [loaded], timeout: 2)
+
+            let checked = expectation(description: "Second signal checks today's date")
+            events.onMeetingIndicatorChanged = { checked.fulfill() }
+            if noticeFirst {
+                events.refreshTodayAndMeetingIndicator()
+            } else {
+                await postFromBackground(.NSCalendarDayChanged, center: center)
+            }
+            await fulfillment(of: [checked], timeout: 2)
+            XCTAssertEqual(events.todayDate, selected.addingDays(1))
+            XCTAssertEqual(events.selectedDate, selected)
+            XCTAssertEqual(context.store.timeInvalidationCount, 0)
+            XCTAssertEqual(context.store.operations, ["refetch"])
+        }
     }
 
     func testLocaleNotificationFromBackgroundThreadRefreshesCachedFormatters() async throws {

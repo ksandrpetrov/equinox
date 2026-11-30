@@ -8,6 +8,8 @@ struct EventLayoutInput: Sendable {
 
 struct EventDaySlot: Sendable, Equatable {
     let dayStart: Date
+    /// Identifies a timed row when the clock visits its civil date twice.
+    let segmentStart: Date
     let startDate: Date
     let endDate: Date
     let displaysAsAllDay: Bool
@@ -30,31 +32,39 @@ func layoutEventDaySlots(
           event.endDate.timeIntervalSinceReferenceDate.isFinite,
           rangeStart.timeIntervalSinceReferenceDate.isFinite,
           rangeEnd.timeIntervalSinceReferenceDate.isFinite else { return [] }
-    var date = max(event.startDate, rangeStart)
-    let final = min(event.endDate, rangeEnd)
-    date = calendar.startOfDay(for: date)
-    guard date < final else { return [] }
+    var slotStart = max(event.startDate, rangeStart)
+    let end = min(event.endDate, rangeEnd)
+    guard slotStart < end else {
+        // An imported timed VEVENT without DTEND can represent a single instant.
+        guard !event.isAllDay, event.startDate == event.endDate,
+              rangeStart <= event.startDate, event.startDate < rangeEnd else { return [] }
+        guard let day = calendar.equinoxDaySegment(for: event.startDate) else { return [] }
+        return [EventDaySlot(dayStart: day.dayStart, segmentStart: day.start,
+                             startDate: event.startDate, endDate: event.endDate, displaysAsAllDay: false)]
+    }
 
     var slots: [EventDaySlot] = []
-    while date < final {
-        guard let followingDay = calendar.date(byAdding: .day, value: 1, to: date) else {
-            break
+    while slotStart < end {
+        guard let day = calendar.equinoxDaySegment(for: slotStart) else { break }
+        let slotEnd = min(end, day.end)
+        defer { slotStart = slotEnd }
+        let dayStart = day.dayStart
+        if event.isAllDay, day.bordersDateRollback {
+            // EventKit all-day dates are inclusive civil labels. A repeated evening outside
+            // those dates adds no row, and two visits to the same date share one all-day row.
+            let first = calendar.startOfDay(for: event.startDate)
+            let last = inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: calendar)
+            guard first <= dayStart, dayStart <= last else { continue }
+            if day.start != dayStart, let index = slots.lastIndex(where: { $0.dayStart == dayStart }) {
+                slots[index] = EventDaySlot(dayStart: dayStart, segmentStart: dayStart, startDate: slots[index].startDate,
+                                            endDate: slotEnd, displaysAsAllDay: true)
+                continue
+            }
         }
-        let nextDate = calendar.startOfDay(for: followingDay)
-        guard nextDate > date else { break }
-        let slotStart = max(max(event.startDate, rangeStart), date)
-        let slotEnd = min(min(event.endDate, rangeEnd), nextDate)
-        guard slotStart < slotEnd else {
-            date = nextDate
-            continue
-        }
-        slots.append(EventDaySlot(
-            dayStart: date,
-            startDate: slotStart,
-            endDate: slotEnd,
-            displaysAsAllDay: event.isAllDay || (slotStart <= date && slotEnd >= nextDate)
-        ))
-        date = nextDate
+        let isFullDay = event.isAllDay || (slotStart == dayStart && slotEnd == day.end && !day.bordersDateRollback &&
+            calendar.repeatedSegment(afterMidnight: slotEnd)?.dayStart != dayStart)
+        slots.append(EventDaySlot(dayStart: dayStart, segmentStart: event.isAllDay ? dayStart : day.start,
+                                  startDate: slotStart, endDate: slotEnd, displaysAsAllDay: isFullDay))
     }
     return slots
 }
@@ -86,6 +96,9 @@ func precedesInDisplayOrder(_ lhs: EventSortKey, _ rhs: EventSortKey) -> Bool {
 
 private func precedesByStableTextOrder(_ lhs: EventSortKey, _ rhs: EventSortKey) -> Bool {
     for pair in [(lhs.calendarTitle, rhs.calendarTitle), (lhs.title, rhs.title)] {
+        // Identical bytes need no localized collation. Foundation can order
+        // composed and decomposed spellings even when Swift String equality holds.
+        if pair.0.utf8.elementsEqual(pair.1.utf8) { continue }
         switch pair.0.localizedStandardCompare(pair.1) {
         case .orderedAscending:
             return true

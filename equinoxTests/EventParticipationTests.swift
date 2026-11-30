@@ -10,7 +10,6 @@ final class EventParticipationTests: XCTestCase {
             (.completed, .completed), (.inProcess, .inProcess)
         ]
         for (eventKit, expected) in cases {
-            XCTAssertEqual(EventParticipationStatus.fromEventKitRawValue(eventKit.rawValue), expected)
             XCTAssertEqual(EventParticipationMapping.status(eventKitRawValue: eventKit.rawValue), expected)
         }
     }

@@ -57,7 +57,7 @@ final class JoinURLDetectionTests: XCTestCase {
     func testNoMatchReturnsNil() {
         let url = JoinURLDetection.detectJoinURL(
             location: "Conference room A",
-            url: "https://example.com",
+            url: URL(string: "https://example.com"),
             notes: "Bring notes"
         )
         XCTAssertNil(url)
@@ -89,10 +89,28 @@ final class JoinURLDetectionTests: XCTestCase {
     func testURLFieldPriorityAfterLocation() {
         let url = JoinURLDetection.detectJoinURL(
             location: nil,
-            url: "https://zoom.us/j/555",
+            url: URL(string: "https://zoom.us/j/555"),
             notes: "https://teams.microsoft.com/l/meetup-join/x"
         )
         XCTAssertEqual(url?.absoluteString, "https://zoom.us/j/555")
+    }
+
+    func testStructuredEventURLKeepsTerminalPunctuationInItsMeetingToken() throws {
+        for token in ["sample!", "sample.", "sample,", "sample)"] {
+            let eventURL = try XCTUnwrap(URL(string: "https://zoom.us/j/555?pwd=\(token)"))
+            for location in ["Room 9", eventURL.absoluteString] {
+                let detected = JoinURLDetection.detectJoinURL(location: location, url: eventURL, notes: nil)
+                XCTAssertEqual(detected?.absoluteString, eventURL.absoluteString)
+            }
+        }
+    }
+
+    func testStructuredEventURLFallsBackToNotesAndRecognizesSchemeLessLinks() throws {
+        let notes = "Join: https://meet.google.com/xyz-abcd-efg"
+        let infoURL = try XCTUnwrap(URL(string: "https://example.com/?next=https://zoom.us/j/555"))
+        XCTAssertEqual(JoinURLDetection.detectJoinURL(location: nil, url: infoURL, notes: notes)?.host(), "meet.google.com")
+        let relative = try XCTUnwrap(URL(string: "zoom.us/j/555"))
+        XCTAssertEqual(JoinURLDetection.detectJoinURL(location: nil, url: relative, notes: notes)?.host(), "zoom.us")
     }
 
     func testMeetingDisplayNameZoom() {
@@ -103,14 +121,14 @@ final class JoinURLDetectionTests: XCTestCase {
     func testNotesForDisplayStripsJoinURL() {
         let joinURL = URL(string: "https://vk.com/call/join/abc")!
         let notes = "Organizer: Alex\nhttps://vk.com/call/join/abc\nRoom 401"
-        let display = JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
+        let display = JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
         XCTAssertEqual(display, "Organizer: Alex\nRoom 401")
     }
 
     func testNotesForDisplayKeepsNotesWithoutJoinURL() {
         let notes = "Bring laptop"
         XCTAssertEqual(
-            JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: nil),
+            JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: nil),
             "Bring laptop"
         )
     }
@@ -142,7 +160,7 @@ final class JoinURLDetectionTests: XCTestCase {
         for other in otherLinks {
             let notes = "\(join.absoluteString)\nДругая встреча: \(other)"
             XCTAssertEqual(
-                JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: join),
+                JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: join),
                 "Другая встреча: \(other)", other
             )
         }
@@ -151,7 +169,7 @@ final class JoinURLDetectionTests: XCTestCase {
     func testNotesRemovalHandlesRepeatedLinksAndUnicodeRanges() throws {
         let join = try XCTUnwrap(URL(string: "https://zoom.us/j/123"))
         XCTAssertEqual(
-            JoinURLPresentation.notesForDisplay(
+            JoinURLDetection.notesForDisplay(
                 notes: "📅 Встреча\n\(join.absoluteString)\n\(join.absoluteString)\nПароль: 123",
                 excludingJoinURL: join
             ),
@@ -162,24 +180,8 @@ final class JoinURLDetectionTests: XCTestCase {
     func testNotesForDisplayStripsZoomWebAndNativeVariants() {
         let joinURL = URL(string: "https://zoom.us/j/123456789")!
         let notes = "Dial-in info\nhttps://zoom.us/j/123456789\nPassword: 1234"
-        let display = JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
+        let display = JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
         XCTAssertEqual(display, "Dial-in info\nPassword: 1234")
-    }
-
-    func testSourceJoinURLKeepsWebURLWhenActionUsesNativeScheme() {
-        let webURL = URL(string: "https://zoom.us/j/123456789")!
-        let nativeURL = URL(string: "zoommtg://zoom.us/join?confno=123456789")!
-        let notes = "\(webURL.absoluteString)"
-
-        let source = JoinURLPresentation.sourceJoinURL(
-            location: nil,
-            eventURL: nil,
-            notes: notes,
-            fallback: nativeURL
-        )
-
-        XCTAssertEqual(source, webURL)
-        XCTAssertNil(JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: source))
     }
 
     func testSupplementalEventURLHidesMeetingURLButKeepsIndependentLink() {
@@ -207,7 +209,7 @@ final class JoinURLDetectionTests: XCTestCase {
     func testDetectGoogleMeetInURLField() {
         let url = JoinURLDetection.detectJoinURL(
             location: nil,
-            url: "https://meet.google.com/xyz-abcd-efg",
+            url: URL(string: "https://meet.google.com/xyz-abcd-efg"),
             notes: nil
         )
         XCTAssertEqual(url?.absoluteString, "https://meet.google.com/xyz-abcd-efg")
@@ -216,7 +218,7 @@ final class JoinURLDetectionTests: XCTestCase {
     func testDetectWebexFaceTimeAndHangouts() {
         let webex = JoinURLDetection.detectJoinURL(location: "https://webex.com/join/room", url: nil, notes: nil)
         let facetime = JoinURLDetection.detectJoinURL(location: "https://facetime.apple.com/join/abc", url: nil, notes: nil)
-        let hangouts = JoinURLDetection.detectJoinURL(location: nil, url: "https://hangouts.google.com/call/abc", notes: nil)
+        let hangouts = JoinURLDetection.detectJoinURL(location: nil, url: URL(string: "https://hangouts.google.com/call/abc"), notes: nil)
         XCTAssertEqual(webex?.absoluteString, "https://webex.com/join/room")
         XCTAssertEqual(facetime?.absoluteString, "https://facetime.apple.com/join/abc")
         XCTAssertEqual(hangouts?.absoluteString, "https://hangouts.google.com/call/abc")
@@ -238,17 +240,17 @@ final class JoinURLDetectionTests: XCTestCase {
     func testNotesForDisplayStripsTeamsNativeVariant() {
         let joinURL = URL(string: "https://teams.microsoft.com/l/meetup-join/abc")!
         let notes = "Details\nhttps://teams.microsoft.com/l/meetup-join/abc\nSee you there"
-        let display = JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
+        let display = JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
         XCTAssertEqual(display, "Details\nSee you there")
     }
 
     func testNotesForDisplayReturnsNilForWhitespaceOnlyInput() {
-        XCTAssertNil(JoinURLPresentation.notesForDisplay(notes: "   \n  ", excludingJoinURL: nil))
+        XCTAssertNil(JoinURLDetection.notesForDisplay(notes: "   \n  ", excludingJoinURL: nil))
     }
 
     func testNotesForDisplayReturnsNilWhenOnlyJoinURLRemains() {
         let joinURL = URL(string: "https://zoom.us/j/123456789")!
-        XCTAssertNil(JoinURLPresentation.notesForDisplay(notes: "https://zoom.us/j/123456789", excludingJoinURL: joinURL))
+        XCTAssertNil(JoinURLDetection.notesForDisplay(notes: "https://zoom.us/j/123456789", excludingJoinURL: joinURL))
     }
 
     func testDetectOtherCategoryMeetingProviders() {
@@ -286,34 +288,26 @@ final class JoinURLDetectionTests: XCTestCase {
         XCTAssertEqual(url.flatMap { MeetingProviderRegistry.match(for: $0) }?.id, "zoom")
     }
 
-    func testAllRegistryDetectionSubstringsAreDetectableInText() {
-        for substring in MeetingProviderRegistry.allDetectionSubstrings {
-            let text = Self.urlTextEmbedding(substring)
-            XCTAssertNotNil(
-                JoinURLDetection.detectJoinURL(in: text),
-                "Expected detectable URL for substring: \(substring) in \(text)"
-            )
-        }
-    }
-
-    private static func urlTextEmbedding(_ substring: String) -> String {
-        if substring.hasPrefix("http") {
-            if substring.hasSuffix("/") || substring.hasSuffix(".") {
-                return substring + "room"
+    func testEveryRegistryEndpointResolvesToItsProviderInNotes() {
+        for provider in MeetingProviderRegistry.all {
+            for endpoint in provider.endpoints {
+                let links: [String]
+                switch endpoint {
+                case .web(let domain, let paths):
+                    links = (paths.isEmpty ? [""] : paths).map {
+                        "https://" + domain + $0 + ($0.hasSuffix("/") ? "room" : "/room")
+                    }
+                case .webHostPrefix(let prefix):
+                    links = ["https://" + prefix + "example.org/room"]
+                case .native(let scheme, let host, let path):
+                    let resource = path ?? ""
+                    links = [scheme + "://" + host + resource + (resource.hasSuffix("/") ? "room" : "?id=1")]
+                }
+                for link in links {
+                    let found = JoinURLDetection.detectJoinURL(in: "Join at " + link)
+                    XCTAssertEqual(found.flatMap(MeetingProviderRegistry.match(for:))?.id, provider.id, link)
+                }
             }
-            return substring
         }
-        if substring.hasPrefix("zoommtg://") {
-            return "zoommtg://zoom.us/join?confno=1"
-        }
-        if substring.hasPrefix("msteams://") {
-            return "msteams://teams.microsoft.com/l/meetup-join/abc"
-        }
-        if substring.hasPrefix("chime://") {
-            return "chime://meeting?pin=abc"
-        }
-        let suffix = substring.hasSuffix("/") || substring.hasSuffix(".") ? "room" : ""
-        let path = substring.contains("/") ? substring + suffix : substring + "/room"
-        return "Join at https://\(path)"
     }
 }

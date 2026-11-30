@@ -97,6 +97,7 @@ struct PanelStateOverlay: View {
             Text(permissionMessage)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
 
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: EquinoxDesign.spacingSM) {

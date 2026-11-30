@@ -265,8 +265,8 @@
 		CAS001A1B2C3D4E5F6012346 /* Core/CalendarAccessStatus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CalendarAccessStatus.swift; sourceTree = "<group>"; };
 		CDP001A1B2C3D4E5F6012346 /* Core/CalendarDateParsing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CalendarDateParsing.swift; sourceTree = "<group>"; };
 		CDPT001A1B2C3D4E5F6012346 /* CalendarDateParsingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarDateParsingTests.swift; sourceTree = "<group>"; };
-		CHX001A1B2C3D4E5F6012346 /* Core/ColorHex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/ColorHex.swift; sourceTree = "<group>"; };
-		CHXT001A1B2C3D4E5F6012346 /* ColorHexTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ColorHexTests.swift; sourceTree = "<group>"; };
+		CHX001A1B2C3D4E5F6012346 /* Core/CalendarColorComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CalendarColorComponents.swift; sourceTree = "<group>"; };
+		CHXT001A1B2C3D4E5F6012346 /* CalendarColorComponentsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarColorComponentsTests.swift; sourceTree = "<group>"; };
 		CLE001A1B2C3D4E5F6012346 /* Core/CalendarListEntry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CalendarListEntry.swift; sourceTree = "<group>"; };
 		CLI001A1B2C3D4E5F6012346 /* Core/CalendarListing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core/CalendarListing.swift; sourceTree = "<group>"; };
 		CLT001A1B2C3D4E5F6012346 /* CalendarListingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarListingTests.swift; sourceTree = "<group>"; };
@@ -375,7 +375,7 @@
 		CE941BF9BA4C5995AF512AD3 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/CalendarDateParsing.swift; sourceTree = SOURCE_ROOT; };
 		DC5F246F5F38E7AE19DD2088 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/CalendarListEntry.swift; sourceTree = SOURCE_ROOT; };
 		673FB21D1B8065F6C5CDC1B7 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/CalendarListing.swift; sourceTree = SOURCE_ROOT; };
-		75FCA9B1CDD2408A7D642849 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/ColorHex.swift; sourceTree = SOURCE_ROOT; };
+		75FCA9B1CDD2408A7D642849 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/CalendarColorComponents.swift; sourceTree = SOURCE_ROOT; };
 		A21E8B789DED8162ED170056 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/DayEvent.swift; sourceTree = SOURCE_ROOT; };
 		D8D749325F7EB95C6F17A9B2 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/DayEventUniqueCalendars.swift; sourceTree = SOURCE_ROOT; };
 		6267FCDD3A3A6AF1E1B2A858 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = equinox/Core/EventDraftDefaults.swift; sourceTree = SOURCE_ROOT; };

@@ -219,7 +219,7 @@ final class PreferencesStoreTests: XCTestCase {
 
             XCTAssertFalse(store.showLocation)
             XCTAssertNil(store.clockFormat)
-            XCTAssertTrue(CalendarSelectionStorage.loadSelectedIDs(from: defaults).isEmpty)
+            XCTAssertNil(CalendarSelectionStorage.loadSelectedIDs(from: defaults))
             XCTAssertEqual(CalendarSelectionStorage.loadSelectedIDs(), standardSelection)
         }
     }

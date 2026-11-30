@@ -2,13 +2,26 @@ import Foundation
 
 @MainActor
 final class PeriodicRefreshScheduler {
+    enum Cadence {
+        case minute, day, meetings
+
+        init(panelIsVisible: Bool, clockFormat: String?, showsMeetingIndicator: Bool) {
+            if panelIsVisible || clockFormat?.isEmpty == false {
+                self = .minute
+            } else {
+                self = showsMeetingIndicator ? .meetings : .day
+            }
+        }
+    }
+
     typealias Schedule = @MainActor (TimeInterval, @escaping @MainActor () -> Void) -> Timer
     private var timer: Timer?
     private let onTick: () -> Void
     private let schedule: Schedule
     private let now: () -> Date
     private let calendar: Calendar
-    private var isRunning = false
+    private var cadence: Cadence?
+    private var nextMeetingRefresh: Date?
     private var generation = 0
 
     init(
@@ -23,29 +36,37 @@ final class PeriodicRefreshScheduler {
         self.onTick = onTick
     }
 
-    func start() {
-        guard !isRunning else { return }
-        isRunning = true
+    func start(every cadence: Cadence, meetingRefresh: () -> Date? = { nil }) {
+        let next = cadence == .meetings ? meetingRefresh() : nil
+        guard self.cadence != cadence || nextMeetingRefresh != next else { return }
+        self.cadence = cadence
+        nextMeetingRefresh = next
         generation &+= 1
-        scheduleNextTick()
+        scheduleNextTick(cadence)
     }
 
     func stop() {
-        isRunning = false
+        cadence = nil
+        nextMeetingRefresh = nil
         generation &+= 1
         timer?.invalidate()
         timer = nil
     }
 
-    private func scheduleNextTick() {
+    private func scheduleNextTick(_ cadence: Cadence) {
         timer?.invalidate()
-        let interval = secondsUntilNextMinuteBoundary()
+        let now = now()
+        let dayOrMinuteEnd = cadence == .minute ? calendar.dateInterval(of: .minute, for: now)?.end : calendar.equinoxDaySegment(for: now)?.end
+        let boundary = dayOrMinuteEnd ?? now.addingTimeInterval(30)
+        let deadline = min(nextMeetingRefresh ?? boundary, boundary)
+        let interval = max(nextMeetingRefresh == deadline ? 0 : 1, deadline.timeIntervalSince(now))
         let generation = generation
         timer = schedule(interval) { [weak self] in
-            guard let self, self.isRunning, self.generation == generation else { return }
+            guard let self, self.generation == generation else { return }
             self.onTick()
-            guard self.isRunning, self.generation == generation else { return }
-            self.scheduleNextTick()
+            guard self.generation == generation else { return }
+            if self.nextMeetingRefresh == deadline { self.nextMeetingRefresh = nil }
+            self.scheduleNextTick(cadence)
         }
     }
 
@@ -57,11 +78,4 @@ final class PeriodicRefreshScheduler {
         return timer
     }
 
-    private func secondsUntilNextMinuteBoundary() -> TimeInterval {
-        let now = now()
-        guard let startOfNextMinute = calendar.dateInterval(of: .minute, for: now)?.end else {
-            return 30
-        }
-        return max(1, startOfNextMinute.timeIntervalSince(now))
-    }
 }

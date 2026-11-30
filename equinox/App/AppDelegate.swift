@@ -30,6 +30,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItemController?.teardown()
     }
 
+    public func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows _: Bool) -> Bool {
+        guard let appState, !appState.panel.isPanelVisible, let presentPanel = appState.onRequestPresentPanel else { return true }
+        // Leave Settings to AppKit. A status item's backing window cannot serve a Finder reopen.
+        if sender.windows.contains(where: { $0.canBecomeMain && ($0.isVisible || $0.isMiniaturized) }) { return true }
+        presentPanel()
+        return false
+    }
+
     public func applicationDidBecomeActive(_ notification: Notification) {
         guard let appState else { return }
         Task { @MainActor in

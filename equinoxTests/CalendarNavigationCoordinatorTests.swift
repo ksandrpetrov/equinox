@@ -226,13 +226,13 @@ final class CalendarNavigationCoordinatorTests: XCTestCase {
         let navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: { now })
         let selected = navigation.selectedDate
         now = now.addingTimeInterval(2)
-        navigation.refreshTodayIfNeeded()
+        navigation.refreshTodayIfNeeded(at: now)
         XCTAssertEqual(navigation.todayDate, CalendarDate(year: 2026, monthIndex: 8, day: 13))
         XCTAssertEqual(navigation.selectedDate, selected)
         navigation.goToToday(isInitialVisibleRange: false)
         XCTAssertEqual(navigation.selectedDate, navigation.todayDate)
         now = now.addingTimeInterval(-2)
-        navigation.refreshTodayIfNeeded()
+        navigation.refreshTodayIfNeeded(at: now)
         XCTAssertEqual(navigation.todayDate, selected)
         XCTAssertEqual(navigation.selectedDate, selected.addingDays(1))
     }

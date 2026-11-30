@@ -5,30 +5,13 @@ struct EventDetailView: View {
     let event: DayEvent
     let metrics: SizeMetrics
     @State private var isDeleting = false
-    @State private var isDeleteConfirmationPresented = false
+    @State private var pendingDeletion: DayEvent?
     @State private var actionError: String?
 
-    private var sourceJoinURL: URL? {
-        JoinURLPresentation.sourceJoinURL(
-            location: event.location,
-            eventURL: event.url,
-            notes: event.notes,
-            fallback: event.joinURL
-        )
-    }
-
-    private var eventLinkURL: URL? {
-        JoinURLPresentation.supplementalEventURL(
-            eventURL: event.url,
-            sourceJoinURL: sourceJoinURL
-        )
-    }
-
-    private var displayNotes: String? {
-        JoinURLPresentation.notesForDisplay(notes: event.notes, excludingJoinURL: sourceJoinURL)
-    }
-
     var body: some View {
+        let sourceJoinURL = event.sourceJoinURL ?? event.joinURL
+        let eventLinkURL = JoinURLPresentation.supplementalEventURL(eventURL: event.url, sourceJoinURL: sourceJoinURL)
+        let rows = metadataRows
         EventDrawerScaffold(
             title: String(localized: "Event Details", bundle: .equinox, comment: "Event detail sheet title"),
             metrics: metrics,
@@ -37,7 +20,7 @@ struct EventDetailView: View {
                 : nil,
             isDestructiveInProgress: isDeleting,
             onCancel: { appState.dismissEventDrawer() },
-            onDestructive: event.allowsDeletion ? { isDeleteConfirmationPresented = true } : nil
+            onDestructive: event.allowsDeletion ? { pendingDeletion = event } : nil
         ) {
             ScrollView {
                 VStack(alignment: .leading, spacing: EquinoxDesign.spacingLG) {
@@ -47,12 +30,12 @@ struct EventDetailView: View {
 
                     EventDetailHeroHeader(event: event)
 
-                    EventDetailMetadataCard(rows: Array(metadataRows.prefix(1)))
+                    EventDetailMetadataCard(rows: Array(rows.prefix(1)))
 
-                    if hasActionSection {
+                    if event.joinURL != nil || eventLinkURL != nil {
                         VStack(spacing: EquinoxDesign.spacingSM) {
                             if let url = event.joinURL {
-                                EventDetailJoinButton(url: url, action: { openURL(url, fallback: sourceJoinURL) })
+                                EquinoxJoinButton(url: url, variant: .full, action: { openURL(url, fallback: sourceJoinURL) })
                             }
                             if let url = eventLinkURL {
                                 EventDetailLinkButton(url: url, action: { openURL(url) })
@@ -60,10 +43,10 @@ struct EventDetailView: View {
                         }
                     }
 
-                    if metadataRows.count > 1 {
-                        EventDetailMetadataCard(rows: Array(metadataRows.dropFirst()))
+                    if rows.count > 1 {
+                        EventDetailMetadataCard(rows: Array(rows.dropFirst()))
                     }
-                    if let displayNotes {
+                    if let displayNotes = JoinURLDetection.notesForDisplay(notes: event.notes, excludingJoinURL: sourceJoinURL) {
                         EventDetailNotesCard(notes: displayNotes)
                     }
                 }
@@ -72,25 +55,19 @@ struct EventDetailView: View {
             }
             .scrollIndicators(.hidden)
         }
-        .sheet(isPresented: $isDeleteConfirmationPresented) {
+        .sheet(item: $pendingDeletion) { occurrence in
             ModalConfirmDialog(
-                title: EventDeletionConfirmation.title(isRecurring: event.isRecurring),
-                message: event.title,
+                title: EventDeletionConfirmation.title(isRecurring: occurrence.isRecurring),
+                message: EventDeletionConfirmation.message(for: occurrence, calendar: appState.calendar),
                 confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
                 onConfirm: {
-                    isDeleteConfirmationPresented = false
-                    deleteEvent()
+                    pendingDeletion = nil
+                    deleteEvent(occurrence)
                 },
-                onCancel: {
-                    isDeleteConfirmationPresented = false
-                }
+                onCancel: { pendingDeletion = nil }
             )
             .equinoxSheetPresentation(style: BackgroundStyle(rawValue: appState.preferences.backgroundStyle) ?? .glass)
         }
-    }
-
-    private var hasActionSection: Bool {
-        event.joinURL != nil || eventLinkURL != nil
     }
 
     private func openURL(_ url: URL, fallback: URL? = nil) {
@@ -103,7 +80,7 @@ struct EventDetailView: View {
             EventDetailMetadataRowModel(
                 symbol: "clock",
                 title: String(localized: "When", bundle: .equinox, comment: "Event detail metadata label"),
-                value: whenString,
+                value: EquinoxFormatters.eventInterval(for: event, calendar: appState.calendar),
                 tint: .secondary
             )
         ]
@@ -122,31 +99,16 @@ struct EventDetailView: View {
         return rows
     }
 
-    private var whenString: String {
-        if event.isEventAllDay {
-            let formatter = EquinoxFormatters.formatter(key: "date.medium") { $0.dateStyle = .medium }
-            let inclusiveEnd = inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: appState.calendar)
-            let dates = appState.calendar.isDate(event.startDate, inSameDayAs: inclusiveEnd)
-                ? formatter.string(from: event.startDate)
-                : "\(formatter.string(from: event.startDate)) – \(formatter.string(from: inclusiveEnd))"
-            return "\(String(localized: "All-day", bundle: .equinox, comment: "")) · \(dates)"
-        }
-        return EquinoxFormatters.mediumDateTime(from: event.startDate, to: event.endDate)
-    }
-
-    private func deleteEvent() {
+    private func deleteEvent(_ occurrence: DayEvent) {
         guard !isDeleting else { return }
         actionError = nil
-        guard let id = event.eventIdentifier else {
+        guard let target = occurrence.deletionTarget else {
             actionError = String(localized: "Could not delete event", bundle: .equinox, comment: "Delete event failure")
             return
         }
         isDeleting = true
         Task {
-            actionError = await appState.deleteEvent(
-                identifier: id,
-                occurrenceStartDate: event.startDate
-            )
+            actionError = await appState.deleteEvent(target)
             // The facade closes only this occurrence. A store update may already
             // have replaced its drawer while the deletion or reload was pending.
             isDeleting = false

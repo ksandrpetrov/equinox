@@ -8,17 +8,28 @@ struct DayEventSource: Sendable {
     let calendarColorBlue: CGFloat
     let calendarColorAlpha: CGFloat
 
-    static func extract(from event: EKEvent) -> DayEventSource {
-        let components = EventKitCalendarMapping.rgbComponents(
-            from: event.calendar.cgColor ?? CGColor(gray: 0.5, alpha: 1)
-        )
-        return DayEventSource(
-            fields: EventKitEventFields.extract(from: event),
-            calendarColorRed: components.red,
-            calendarColorGreen: components.green,
-            calendarColorBlue: components.blue,
-            calendarColorAlpha: components.alpha
-        )
+    static func extract(from events: [EKEvent]) -> [DayEventSource] {
+        // Scope metadata to this EventKit result so a later notification picks up edits.
+        var calendars: [String: SelectableCalendar] = [:]
+        return events.compactMap { event in
+            guard EventKitEventFields.isActive(status: event.status), let ekCalendar = event.calendar else { return nil }
+            let id = ekCalendar.calendarIdentifier
+            let calendar: SelectableCalendar
+            if let cached = calendars[id] {
+                calendar = cached
+            } else {
+                calendar = SelectableCalendar.from(ekCalendar)
+                calendars[id] = calendar
+            }
+            guard let fields = EventKitEventFields.extract(from: event, calendar: calendar) else { return nil }
+            return DayEventSource(
+                fields: fields,
+                calendarColorRed: calendar.colorRed,
+                calendarColorGreen: calendar.colorGreen,
+                calendarColorBlue: calendar.colorBlue,
+                calendarColorAlpha: calendar.colorAlpha
+            )
+        }
     }
 }
 
@@ -50,11 +61,10 @@ enum DayEventBuilder {
                 calendar: calendar
             )
             guard !slots.isEmpty else { continue }
-            let notes = fields.hasNotes ? fields.notes : nil
             let webJoinURL = JoinURLDetection.detectJoinURL(
                 location: fields.location,
-                url: fields.url?.absoluteString,
-                notes: notes
+                url: fields.url,
+                notes: fields.notes
             )
             let joinURL: URL?
             if let webJoinURL {
@@ -80,7 +90,7 @@ enum DayEventBuilder {
                     ),
                     slot: slot,
                     joinURL: joinURL,
-                    dayKey: slot.dayStart
+                    sourceJoinURL: webJoinURL
                 )
                 newEventsForDate[slot.dayStart, default: []].append(dayEvent)
             }

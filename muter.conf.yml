@@ -12,6 +12,7 @@ exclude:
 - equinoxTests/
 - equinoxGraphicsTests/
 - equinoxGraphicsHost/
+- docs/
 - scripts/
 - build/
 testSuiteTimeout: 180

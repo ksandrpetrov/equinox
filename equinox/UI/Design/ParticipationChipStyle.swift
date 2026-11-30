@@ -4,12 +4,10 @@ extension EventParticipationStatus {
     var chipForeground: Color {
         switch self {
         case .unknown, .pending: .primary.opacity(EquinoxDesign.StateOpacity.chipForegroundSubtle)
-        case .accepted: EquinoxDesign.ColorToken.semanticGreen
-        case .tentative: EquinoxDesign.ColorToken.semanticOrange
-        case .declined: EquinoxDesign.ColorToken.semanticRed
-        case .delegated: EquinoxDesign.ColorToken.semanticBlue
-        case .completed: EquinoxDesign.ColorToken.semanticGreen
-        case .inProcess: EquinoxDesign.ColorToken.semanticOrange
+        case .accepted, .completed: EquinoxDesign.ColorToken.participationGreen
+        case .tentative, .inProcess: EquinoxDesign.ColorToken.participationOrange
+        case .declined: EquinoxDesign.ColorToken.participationRed
+        case .delegated: EquinoxDesign.ColorToken.participationBlue
         }
     }
 

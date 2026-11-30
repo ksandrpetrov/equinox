@@ -86,37 +86,85 @@ final class AppState {
         events.refreshForPanelPresentation()
     }
 
-    func createEvent(from draft: NewEventDraft) async -> String? {
-        await events.createEvent(from: draft)
+    func createEvent(from draft: NewEventDraft) async throws {
+        try await events.createEvent(from: draft)
+        if let destination = listedCalendar(withID: draft.calendarIdentifier), !destination.isSelected {
+            panel.panelFeedback = .savedToHiddenCalendar(
+                id: destination.id, title: destination.title, day: CalendarDate(date: draft.startDate, calendar: calendar)
+            )
+        } else {
+            panel.panelFeedback = nil
+        }
+    }
+
+    func showSavedEventInAgenda() async {
+        guard case let .savedToHiddenCalendar(id, _, day) = panel.panelFeedback else { return }
+        panel.panelFeedback = nil
+        preferences.showsAgenda = true
+        selectDate(day)
+        await updateSelectedCalendar(identifier: id, selected: true)
+    }
+
+    private func listedCalendar(withID id: String) -> SelectableCalendar? {
+        events.calendarEntries.lazy.compactMap(\.calendar).first { $0.id == id }
+    }
+
+    func dismissPanelFeedback() {
+        panel.panelFeedback = nil
+    }
+
+    func presentNewEvent(on day: CalendarDate) {
+        let initialDay = panel.collapsedNewEvent.map { CalendarDate(date: $0.startDate, calendar: calendar) } ?? day
+        guard initialDay.exists(in: calendar) else {
+            panel.panelFeedback = .error(String(localized: "This date was skipped in this time zone. Choose another day.",
+                                               bundle: .equinox, comment: "Cannot create an event on a skipped civil date"))
+            return
+        }
+        panel.newEventInitialDate = initialDay
+        panel.isNewEventSheetPresented = true
+    }
+
+    func collapseNewEvent(_ form: NewEventFormState) {
+        dismissEventDrawer()
+        panel.collapsedNewEvent = form
     }
 
     func dismissEventDrawer() {
+        if panel.isNewEventSheetPresented { panel.collapsedNewEvent = nil }
         panel.isNewEventSheetPresented = false
         panel.isEventDetailPresented = false
         panel.newEventInitialDate = nil
         panel.selectedEvent = nil
     }
 
-    func deleteEvent(identifier: String, occurrenceStartDate: Date) async -> String? {
-        let result = await events.deleteEvent(
-            identifier: identifier,
-            occurrenceStartDate: occurrenceStartDate
-        )
-        if result == nil {
-            clearSelectedEventIfDeleted(
-                identifier: identifier,
-                occurrenceStartDate: occurrenceStartDate
-            )
+    func deleteEvent(_ target: EventDeletionTarget) async -> String? {
+        let wasShowingTarget = panel.isEventDetailPresented && panel.selectedEvent?.deletionTarget == target
+        do {
+            try await events.deleteEvent(target)
+            if panel.selectedEvent?.deletionTarget == target { dismissEventDetails() }
+            return nil
+        } catch {
+            let message = error.localizedDescription
+            if error as? CalendarStoreError == .deletionUnconfirmed, wasShowingTarget,
+               !panel.isModalSheetPresented, panel.panelFeedback == nil {
+                // The refreshed snapshot closed the detail that would have shown the warning.
+                panel.panelFeedback = .error(message)
+            }
+            return message
         }
-        return result
     }
 
-    private func clearSelectedEventIfDeleted(identifier: String, occurrenceStartDate: Date) {
-        if panel.selectedEvent?.eventIdentifier == identifier,
-           panel.selectedEvent?.startDate == occurrenceStartDate {
-            panel.isEventDetailPresented = false
-            panel.selectedEvent = nil
+    func deleteEventFromAgenda(_ occurrence: DayEvent) async {
+        guard let target = occurrence.deletionTarget else { return }
+        dismissPanelFeedback()
+        if let error = await deleteEvent(target) {
+            panel.panelFeedback = .error(error)
         }
+    }
+
+    private func dismissEventDetails() {
+        panel.isEventDetailPresented = false
+        panel.selectedEvent = nil
     }
 
     /// Presents the menu bar panel when set by `StatusItemController` during setup.
@@ -176,12 +224,21 @@ final class AppState {
         }
 
         events.onEventsSnapshotChanged = { [weak self] in
-            self?.refreshSelectedEventFromSnapshot()
+            guard let self else { return }
+            refreshSelectedEventFromSnapshot()
+            if case let .savedToHiddenCalendar(id, _, _) = panel.panelFeedback,
+               listedCalendar(withID: id)?.isSelected != false {
+                panel.panelFeedback = nil
+            }
+            if !panel.isNewEventSheetPresented, case let .selected(id) = panel.collapsedNewEvent?.calendarSelection,
+               listedCalendar(withID: id)?.allowsContentModifications != true {
+                panel.collapsedNewEvent?.calendarSelection = .needsSelection
+            }
         }
 
         initialization = Task { [weak self, events] in
             await calendarStore.setExternalChangeHandler { [weak self] in
-                Task { @MainActor in self?.events.retryFetchEvents() }
+                Task { @MainActor in self?.events.calendarStoreDidChange() }
             }
             await events.refreshCalendarAccessStatus()
         }
@@ -206,22 +263,35 @@ final class AppState {
 
     private func refreshSelectedEventFromSnapshot() {
         guard let selectedEvent = panel.selectedEvent else { return }
-        // Time-context invalidation clears the cache before its replacement arrives.
-        // An incomplete authorized snapshot cannot establish that an event was deleted.
-        if events.calendarAccessStatus.isAuthorized,
-           events.hasSelectedCalendars,
-           !events.hasCompletedInitialEventLoad {
+        guard events.calendarAccessStatus.isAuthorized, events.hasSelectedCalendars else {
+            dismissEventDetails()
             return
         }
-        let refreshedEvent = events.eventsByDate.values
-            .lazy
-            .joined()
-            .first { $0.representsSameOccurrence(as: selectedEvent) }
-        if let refreshedEvent {
-            panel.selectedEvent = refreshedEvent
-        } else {
-            panel.isEventDetailPresented = false
-            panel.selectedEvent = nil
+        if events.calendarEntries.isEmpty, !events.hasCompletedInitialEventLoad { return }
+        guard listedCalendar(withID: selectedEvent.calendarIdentifier)?.isSelected == true else {
+            dismissEventDetails()
+            return
+        }
+        let slotDay = CalendarDate(date: selectedEvent.slotStartDate, calendar: calendar)
+        let slots = events.events(for: slotDay)
+        // A provider can omit the original recurrence date. An unchanged read-only
+        // row can stay open, but a different row cannot identify that occurrence.
+        if selectedEvent.isRecurring, selectedEvent.originalOccurrenceDate == nil,
+           slots.contains(selectedEvent) { return }
+        let matches = { (row: DayEvent) in row.representsSameOccurrence(as: selectedEvent) }
+        func closerToSelection(_ lhs: DayEvent, _ rhs: DayEvent) -> Bool {
+            abs(lhs.slotStartDate.timeIntervalSince(selectedEvent.slotStartDate)) <
+                abs(rhs.slotStartDate.timeIntervalSince(selectedEvent.slotStartDate))
+        }
+        // A date can have two segments. Prefer the opened segment, even after its data is reread.
+        let sameDay = slots.lazy.filter(matches).min(by: closerToSelection)
+        if let nearest = sameDay ?? events.eventsByDate.values.lazy.joined().filter(matches).min(by: closerToSelection) {
+            panel.selectedEvent = nearest
+        } else if events.hasCompletedInitialEventLoad, events.lastFetchError == nil,
+                  events.fetchedDayJulians.contains(slotDay.julian) {
+            // This slot is no longer available to display. Range eviction or a
+            // failed fetch alone provides no new information about the occurrence.
+            dismissEventDetails()
         }
     }
 

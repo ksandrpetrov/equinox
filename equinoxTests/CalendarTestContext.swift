@@ -9,14 +9,16 @@ final class CalendarTestContext {
     let appState: AppState
     let now: Date
 
-    init(now: Date = Date(timeIntervalSince1970: 1_789_214_400)) throws {
-        self.now = now // Default: 2026-09-12 12:00 UTC
+    init(now: Date = Date(timeIntervalSince1970: 1_789_214_400), timeZone: TimeZone = .gmt,
+         clock: (() -> Date)? = nil) throws {
+        let readTime = clock ?? { now }
+        self.now = readTime() // Default: 2026-09-12 12:00 UTC
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let calendar = Calendar.equinoxGregorian(timeZone: TimeZone(secondsFromGMT: 0)!)
+        let calendar = Calendar.equinoxGregorian(timeZone: timeZone)
         appState = AppState(
             calendar: calendar, calendarStore: store,
             preferences: PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter()),
-            now: { now },
+            now: readTime,
             resetShortcuts: {}, disableLaunchAtLogin: {}
         )
     }
@@ -46,7 +48,8 @@ final class CalendarTestContext {
             isEventAllDay: isAllDay, isSlotAllDay: isAllDay, joinURL: isAllDay ? nil : URL(string: "https://zoom.us/j/123"),
             calendarIdentifier: "work", calendarTitle: "Work",
             calendarColorRed: 0.2, calendarColorGreen: 0.5, calendarColorBlue: 0.8, calendarColorAlpha: 1,
-            isRecurring: true, allowsContentModifications: true, participationStatus: participationStatus
+            isRecurring: true, allowsContentModifications: true, participationStatus: participationStatus,
+            originalOccurrenceDate: start
         )
     }
 }

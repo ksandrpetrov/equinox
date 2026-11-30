@@ -65,16 +65,29 @@ struct PanelCommandBar: View {
                 .keyboardShortcut("t", modifiers: [])
                 .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
 
-                Spacer(minLength: EquinoxDesign.spacingSM)
+                if appState.isPinned {
+                    ZStack {
+                        Image(systemName: "line.3.horizontal")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        PanelDragHandle()
+                    }
+                    .frame(minWidth: metrics.toolbarButtonSize, maxWidth: .infinity, minHeight: metrics.toolbarButtonSize)
+                    .help(String(localized: "Drag to move the pinned panel", bundle: .equinox, comment: "Pinned calendar drag handle"))
+                } else {
+                    Spacer(minLength: EquinoxDesign.spacingSM)
+                }
 
                 PanelIconButton(
-                    symbol: "plus",
-                    help: String(localized: "New Event   ⌘N", bundle: .equinox, comment: ""),
-                    accessibilityLabel: String(localized: "New Event", bundle: .equinox, comment: ""),
+                    symbol: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil",
+                    help: appState.panel.collapsedNewEvent == nil
+                        ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
+                        : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"),
+                    accessibilityLabel: appState.panel.newEventActionTitle,
                     buttonSize: metrics.toolbarButtonSize
                 ) {
-                    appState.panel.newEventInitialDate = appState.events.selectedDate
-                    appState.panel.isNewEventSheetPresented = true
+                    appState.presentNewEvent(on: appState.events.selectedDate)
                 }
                 .keyboardShortcut("n", modifiers: .command)
 
@@ -180,6 +193,7 @@ struct PanelCommandBar: View {
             .padding(.horizontal, EquinoxDesign.spacingSM)
             .frame(maxWidth: .infinity, minHeight: metrics.toolbarButtonSize, alignment: .leading)
             .contentShape(Rectangle())
+            .accessibilityRepresentation { Text(verbatim: "\(monthTitle) \(yearTitle)") }
         }
         .menuIndicator(.hidden)
         .buttonStyle(PanelButtonStyle())
@@ -218,4 +232,23 @@ struct PanelCommandBar: View {
             set: { appState.preferences.showsAgenda = $0 }
         )
     }
+}
+
+struct PanelDragHandle: NSViewRepresentable {
+    final class DragView: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func resetCursorRects() {
+            super.resetCursorRects()
+            addCursorRect(bounds, cursor: .openHand)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            window?.performDrag(with: event)
+        }
+    }
+
+    func makeNSView(context: Context) -> DragView { DragView() }
+    func updateNSView(_ view: DragView, context: Context) {}
 }

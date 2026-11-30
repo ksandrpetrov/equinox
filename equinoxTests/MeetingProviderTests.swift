@@ -22,7 +22,7 @@ final class MeetingProviderTests: XCTestCase {
     func testShortTeamsLinksKeepOriginalWebURLAndPasscode() throws {
         let url = try XCTUnwrap(URL(string: "https://teams.microsoft.com/meet/1234567890123?p=a%2Bb%2F%3D&context=example"))
         XCTAssertEqual(MeetingProviderRegistry.match(for: url)?.id, "teams")
-        XCTAssertEqual(JoinURLDetection.detectJoinURL(location: nil, url: url.absoluteString, notes: nil), url)
+        XCTAssertEqual(JoinURLDetection.detectJoinURL(location: nil, url: url, notes: nil), url)
         XCTAssertEqual(JoinURLDetection.detectJoinURL(location: nil, url: nil, notes: "Join: \(url.absoluteString)"), url)
         XCTAssertNil(NativeJoinURL.nativeURLString(from: url))
         XCTAssertNil(NativeJoinURL.nativeScheme(for: url))
@@ -54,9 +54,9 @@ final class MeetingProviderTests: XCTestCase {
         }
     }
 
-    func testAllDetectionSubstringsAreNonEmpty() {
-        XCTAssertFalse(MeetingProviderRegistry.allDetectionSubstrings.isEmpty)
-        XCTAssertTrue(MeetingProviderRegistry.allDetectionSubstrings.allSatisfy { !$0.isEmpty })
+    func testEachProviderHasAtLeastOneEndpoint() {
+        XCTAssertFalse(MeetingProviderRegistry.all.isEmpty)
+        XCTAssertTrue(MeetingProviderRegistry.all.allSatisfy { !$0.endpoints.isEmpty })
     }
 
     func testPresentationUsesProviderLabelAndFallback() {

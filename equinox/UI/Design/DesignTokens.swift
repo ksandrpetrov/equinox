@@ -9,7 +9,6 @@ enum EquinoxDesign {
     static let spacingXL: CGFloat = 20
 
     static let radiusSM: CGFloat = 8
-    static let radiusLG: CGFloat = 14
     static let chipRadius: CGFloat = 4
 
     static let panelCornerRadius: CGFloat = 18
@@ -55,8 +54,6 @@ enum EquinoxDesign {
         static var actionStrong: Color { accentStrong }
         static var present: Color { solar }
         static let surfacePrimary = surfaceColor(light: 0xEFF0F2, dark: 0x343638)
-        static let surfaceSecondary = surfaceColor(light: 0xE8EAED, dark: 0x393C40)
-        static let surfaceWindow = surfacePrimary
         static let surfaceRaised = surfaceColor(light: 0xF8F9FA, dark: 0x42464B)
         static let textPrimary = surfaceColor(light: 0x1D1D1F, dark: 0xF5F5F7)
         static let weekendTint = Color("WeekendTint", bundle: .equinox)
@@ -65,6 +62,10 @@ enum EquinoxDesign {
         static let semanticOrange = Color("SemanticOrange", bundle: .equinox)
         static let semanticGreen = Color("SemanticGreen", bundle: .equinox)
         static let semanticBlue = Color("SemanticBlue", bundle: .equinox)
+        static let participationGreen = surfaceColor(light: 0x17632F, dark: 0x72DC88)
+        static let participationOrange = surfaceColor(light: 0x805000, dark: 0xFFBF68)
+        static let participationRed = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)
+        static let participationBlue = surfaceColor(light: 0x1C549C, dark: 0x8CC4FF)
         static let warning = semanticOrange
         static let success = semanticGreen
         static let error = semanticRed

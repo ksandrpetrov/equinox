@@ -72,7 +72,42 @@ struct MenuBarMeetingGlyph: View {
     }
 }
 
-enum MenuBarIconRenderer {
+struct MenuBarIconRenderer {
+    private enum Content: Equatable {
+        case date(String, style: Int, meeting: Bool)
+        case meeting
+        case fallback
+    }
+
+    private var lastRender: (content: Content, scale: CGFloat, image: NSImage)?
+
+    @MainActor
+    mutating func statusImage(prefs: PreferencesStore, calendar: Calendar, today: CalendarDate,
+                              meetingIsDue: Bool, clockIsVisible: Bool, scale: CGFloat) -> NSImage? {
+        let meeting = prefs.showMeetingIndicator && meetingIsDue
+        let content: Content
+        if !prefs.isIconHidden {
+            content = .date(Self.iconText(prefs: prefs, calendar: calendar, today: today),
+                            style: prefs.menuBarIconType, meeting: meeting)
+        } else if meeting {
+            content = .meeting
+        } else if !clockIsVisible {
+            content = .fallback
+        } else {
+            return nil
+        }
+        if let lastRender, lastRender.content == content, lastRender.scale == scale { return lastRender.image }
+        let image: NSImage?
+        switch content {
+        case .date(let text, _, _):
+            image = Self.iconImage(text: text, prefs: prefs, shouldShowMeetingIndicator: meeting, scale: scale)
+        case .meeting: image = Self.meetingIndicatorImage(scale: scale)
+        case .fallback: image = Self.hiddenDateFallbackImage(scale: scale)
+        }
+        if let image { lastRender = (content, scale, image) }
+        return image
+    }
+
     @MainActor
     static func iconImage(text: String, prefs: PreferencesStore, shouldShowMeetingIndicator: Bool, scale: CGFloat) -> NSImage? {
         let view = MenuBarIconView(
@@ -117,7 +152,8 @@ enum MenuBarIconRenderer {
             var template = "d"
             if prefs.showMonthInIcon { template += "MMM" }
             if prefs.showDayOfWeekInIcon { template += "EEE" }
-            let formatter = EquinoxFormatters.makeFormatter(
+            let formatter = EquinoxFormatters.formatter(
+                key: "menuBar.icon.\(template)",
                 locale: locale,
                 timeZone: calendar.timeZone
             ) {

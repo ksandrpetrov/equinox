@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """Regression tests for mutation mapping and honest result classification."""
+import argparse
+import fcntl
 import importlib.util
 import json
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
@@ -67,6 +71,20 @@ class ClassificationTests(unittest.TestCase):
         self.assertEqual(audit.classify('timeout', None, ''), 'timeout')
         self.assertEqual(audit.classify('timeout', self.summary(1, 'XCTAssertEqual failed'), ''), 'timeout')
         self.assertEqual(audit.classify(1, None, '** TEST BUILD FAILED **'), 'compile-error')
+
+    def test_failed_package_resolution_can_be_retried_after_the_cache_recovers(self):
+        def run(command, cwd, log, timeout):
+            log.write_text('** TEST BUILD FAILED **\n')
+            results = log.parent / 'results'
+            results.mkdir()
+            (results / 'equinoxTests-Debug-build.log').write_text(
+                'xcodebuild: error: Could not resolve package dependencies:\n' + 'resolver diagnostics\n' * 120)
+            return 1, 0.1
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(audit, 'run', run):
+            root = Path(directory)
+            result = audit.evaluate(root / 'work', root / 'evidence', 'Debug', 'unit', 180)
+            self.assertEqual(result['status'], 'infrastructure-error')
 
     def test_crash_or_runner_failure_is_not_a_kill(self):
         self.assertEqual(audit.classify(1, self.summary(1, 'Test runner crashed'), ''), 'infrastructure-error')
@@ -133,6 +151,95 @@ class ClassificationTests(unittest.TestCase):
 
 
 class MutationSelectionTests(unittest.TestCase):
+    def test_shared_build_configuration_invalidates_previous_results(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(audit, 'ROOT', Path(directory)):
+            config = audit.ROOT / 'Project.xcconfig'
+            config.write_text('ONLY_ACTIVE_ARCH = YES\n')
+            first = audit.input_hashes([config.name], audit.ROOT)
+            config.write_text('ONLY_ACTIVE_ARCH = NO\n')
+            self.assertNotEqual(first, audit.input_hashes([config.name], audit.ROOT))
+
+    def test_license_read_by_the_resource_test_invalidates_previous_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            license_file = root / 'LICENSE.txt'
+            license_file.write_text('Bundled fixture license')
+            previous = audit.input_hashes([license_file.name], root)
+            license_file.write_text('Updated fixture license')
+            self.assertNotEqual(previous, audit.input_hashes([license_file.name], root))
+
+    def test_interrupted_snapshot_copy_leaves_no_partial_tree_for_resume(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(audit, 'ROOT', Path(directory)):
+            folder = audit.ROOT / 'audit'
+            folder.mkdir()
+            (audit.ROOT / 'first').write_text('first')
+            with self.assertRaises(FileNotFoundError):
+                audit.prepare_snapshot(folder, ['first', 'second'], {'files': {}})
+            self.assertFalse((folder / 'source').exists())
+            (audit.ROOT / 'second').write_text('second')
+            snapshot = audit.prepare_snapshot(folder, ['first', 'second'], {'files': {}})
+            self.assertEqual((snapshot / 'second').read_text(), 'second')
+
+    def test_resume_checks_cached_build_inputs_before_reusing_results(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(audit, 'ROOT', Path(directory)):
+            root = audit.ROOT
+            folder = root / 'audit'
+            folder.mkdir()
+            name = 'equinoxTests/CalendarTests.swift'
+            (root / name).parent.mkdir()
+            (root / name).write_text('original')
+            manifest = {'files': audit.input_hashes([name], root)}
+            snapshot = audit.prepare_snapshot(folder, [name], manifest)
+            (snapshot / 'muter-mappings.json').write_text('{}')
+            self.assertEqual(audit.prepare_snapshot(folder, [name], manifest), snapshot)
+            cached = snapshot / name
+            cached.write_text('weakened assertions')
+            self.assertIsNone(audit.prepare_snapshot(folder, [name], manifest))
+            cached.unlink()
+            self.assertIsNone(audit.prepare_snapshot(folder, [name], manifest))
+            cached.write_text('original')
+            cached.with_name('Extra.swift').touch()
+            (folder / 'results.json').write_text('previous results')
+            with redirect_stdout(StringIO()):
+                with audit.locked_snapshot(folder, [name], manifest) as fresh:
+                    self.assertNotEqual(fresh.parent, folder)
+                    self.assertEqual((fresh / name).read_text(), 'original')
+                    self.assertFalse((fresh.parent / 'results.json').exists())
+                with audit.locked_snapshot(folder, [name], manifest) as resumed:
+                    self.assertEqual(resumed, fresh)
+            self.assertEqual((folder / 'results.json').read_text(), 'previous results')
+
+    def test_same_workspace_stays_locked_until_the_first_run_finishes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            with audit.audit_lock(path), (path / 'audit.lock').open('a') as second:
+                with self.assertRaises(BlockingIOError):
+                    fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with (path / 'audit.lock').open('a') as second:
+                fcntl.flock(second, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_resume_retries_infrastructure_and_explicit_recheck_runs_again(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(audit, 'ROOT', Path(directory)):
+            folder = audit.ROOT / 'audit'
+            source = folder / 'source'
+            source.mkdir(parents=True)
+            (source / 'subject').write_text('a == b')
+            mutation = {'id': 'one', 'filePath': 'subject', 'mutationOperatorId': 'RelationalOperatorReplacement',
+                        'position': {'line': 1, 'column': 3}, 'snapshot': {'before': '==', 'after': '!='}}
+            audit.write_json(folder / 'mutations.json', [mutation])
+            audit.write_json(folder / 'results.json', {'one': {'status': 'infrastructure-error'}})
+            args = argparse.Namespace(configuration='Debug', timeout=60, discover_only=False, limit=None, mutation_id=None)
+            def evaluate(work, evidence, configuration, suite, timeout):
+                return {'status': 'killed' if (work / 'subject').read_text() == 'a != b' else 'survived'}
+            with patch.object(audit, 'source_files', return_value=[]), patch.object(audit, 'evaluate', side_effect=evaluate) as run, redirect_stdout(StringIO()):
+                audit.run_mutations(args, argparse.ArgumentParser(), None, source, {})
+                self.assertEqual(json.loads((folder / 'results.json').read_text())['one']['status'], 'killed')
+                run.reset_mock()
+                args.mutation_id = ['one']
+                with self.assertRaises(SystemExit):  # A targeted run is never a complete audit.
+                    audit.run_mutations(args, argparse.ArgumentParser(), None, source, {})
+                self.assertEqual([call.args[1].name for call in run.call_args_list].count('one'), 1)
+
     def test_default_covers_every_discovered_mutation(self):
         mutations = [{'id': 'a'}, {'id': 'b'}, {'id': 'c'}]
         self.assertEqual(audit.select_mutations(mutations), mutations)

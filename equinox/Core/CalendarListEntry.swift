@@ -10,11 +10,17 @@ struct SelectableCalendar: Identifiable, Sendable, Equatable {
     let colorBlue: CGFloat
     let colorAlpha: CGFloat
     let allowsContentModifications: Bool
+    var sourceIdentifier: String = ""
 }
 
 enum CalendarListEntry: Sendable, Equatable {
     case source(String)
     case calendar(SelectableCalendar)
+
+    var calendar: SelectableCalendar? {
+        guard case let .calendar(value) = self else { return nil }
+        return value
+    }
 }
 
 enum CalendarListEntryFiltering {

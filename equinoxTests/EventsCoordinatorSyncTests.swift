@@ -3,6 +3,55 @@ import XCTest
 
 @MainActor
 final class EventsCoordinatorSyncTests: XCTestCase {
+    func testLateAgendaBoundaryAfterDeepLinkFetchesOnlyTheDestination() async throws {
+        for destination in [CalendarDate.minimumSupported, .maximumSupported] {
+            let context = try CalendarTestContext()
+            defer { context.cleanUp() }
+            await context.finishInitialization()
+            let events = context.appState.events
+            let scroll = AgendaScrollCoordinator()
+            scroll.bootstrapRangeIfNeeded(anchor: events.todayDate)
+            scroll.commitAgendaToCoordinator(events, anchor: events.todayDate)
+            let oldBoundary = scroll.displayRange(anchor: events.todayDate).last
+            scroll.scrolledTarget = .boundary(julian: oldBoundary.julian)
+
+            let loaded = expectation(description: "Destination range synchronized")
+            events.onEventsSnapshotChanged = { loaded.fulfill() }
+            events.selectDate(destination)
+            // SwiftUI can finish scrolling the old agenda before the new focus is applied.
+            scroll.commitScrollSettle(events: events)
+            await fulfillment(of: [loaded], timeout: 2)
+
+            let grid = events.visibleGridDates
+            let agenda = AgendaDisplayRange.initialRange(anchor: destination)
+            let first = max(try XCTUnwrap(grid.first), .minimumSupported)
+            let last = min(try XCTUnwrap(grid.last), .maximumSupported)
+            XCTAssertEqual(context.store.fetchedRanges.count, 1)
+            let fetched = try XCTUnwrap(context.store.fetchedRanges.first)
+            XCTAssertEqual(fetched.first, min(first, agenda.first))
+            XCTAssertEqual(fetched.last, max(last, agenda.last))
+            XCTAssertEqual(events.selectedDate, destination)
+        }
+    }
+
+    func testNavigationImmediatelyAfterAccessRequestLoadsTheNewMonth() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let destination = state.events.todayDate.addingMonths(12)
+        let loaded = expectation(description: "Calendar range includes the deep-link destination")
+        context.store.onFetch = { first, last, _ in
+            if first <= destination && destination <= last { loaded.fulfill() }
+            return true
+        }
+        state.requestCalendarAccessIfNeeded()
+        state.selectDate(destination)
+        await fulfillment(of: [loaded], timeout: 2)
+        XCTAssertEqual(state.events.selectedDate, destination)
+        XCTAssertEqual(context.store.accessRequestCount, 1)
+    }
+
     func testAgendaEndpointsAndGridPreferencesFetchTheUpdatedRange() async throws {
         let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: 0)))
         let today = CalendarDate(year: 2026, monthIndex: 8, day: 12)
@@ -194,15 +243,14 @@ final class EventsCoordinatorSyncTests: XCTestCase {
             startDate: start, endDate: start.addingTimeInterval(3600),
             calendarIdentifier: "work"
         )
-        let createError = await coordinator.createEvent(from: draft)
-        XCTAssertNil(createError)
+        try await coordinator.createEvent(from: draft)
         XCTAssertEqual(coordinator.selectedDate, date)
         let range = try XCTUnwrap(store.refetchedRanges.last)
         XCTAssertLessThanOrEqual(range.first, date)
         XCTAssertGreaterThanOrEqual(range.last, date)
         XCTAssertEqual(store.operations.first, "create")
         store.operations = []
-        _ = await coordinator.deleteEvent(identifier: "event", occurrenceStartDate: start)
+        try await coordinator.deleteEvent(EventDeletionTarget(identifier: "event", calendarIdentifier: "work", startDate: start))
         XCTAssertEqual(store.operations, ["delete", "refetch"])
         store.operations = []
         await coordinator.updateSelectedCalendar(identifier: "work", selected: false)

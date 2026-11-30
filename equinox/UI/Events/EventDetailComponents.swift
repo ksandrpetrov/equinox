@@ -134,15 +134,6 @@ struct EventDetailNotesCard: View {
     }
 }
 
-struct EventDetailJoinButton: View {
-    let url: URL
-    let action: () -> Void
-
-    var body: some View {
-        EquinoxJoinButton(url: url, variant: .full, action: action)
-    }
-}
-
 private extension EventParticipationStatus {
     var detailSymbolName: String {
         switch self {

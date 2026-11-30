@@ -3,133 +3,87 @@ import Foundation
 
 /// Calendar list, selection persistence, and valid-calendar resolution for `CalendarStore`.
 struct CalendarSelectionService {
-    private(set) var calendarEntriesStorage: [CalendarListEntry] = []
+    private(set) var calendarEntries: [CalendarListEntry] = []
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
     }
 
-    var calendarEntries: [CalendarListEntry] {
-        calendarEntriesStorage
+    mutating func clearEntries() {
+        calendarEntries = []
     }
 
     func hasSelectedCalendars() -> Bool {
-        calendarEntriesStorage.contains { entry in
+        calendarEntries.contains { entry in
             if case .calendar(let cal) = entry { return cal.isSelected }
             return false
         }
     }
 
     mutating func refresh(from store: EKEventStore) {
-        let calendars = EventKitCalendarMapping.displayableCalendarItems(from: store).compactMap { item in
-            store.calendar(withIdentifier: item.id).map {
-                SelectableCalendar.from(item, calendar: $0, isSelected: false)
-            }
-        }
-        refresh(calendars: calendars)
+        refresh(calendars: EventKitCalendarMapping.displayableCalendars(from: store))
     }
 
-    /// Resolves selections against a value snapshot; a transient empty discovery preserves stored choices.
+    /// Discovery reads saved preferences. Only first discovery or a user action writes them.
     mutating func refresh(calendars: [SelectableCalendar]) {
-        var inMemorySelections: [String: Bool] = [:]
-        for entry in calendarEntriesStorage {
-            if case .calendar(let cal) = entry {
-                inMemorySelections[cal.id] = cal.isSelected
-            }
-        }
-
-        let hadStoredSelection = CalendarSelectionStorage.hasStoredSelection(in: defaults)
-        let storedSelection = CalendarSelectionStorage.loadSelectedIDs(from: defaults)
-        let selectedCalendars: Set<String>
-        if !hadStoredSelection, !calendars.isEmpty {
-            let allIDs = calendars.map(\.id)
-            CalendarSelectionStorage.saveSelectedIDs(allIDs, to: defaults)
-            selectedCalendars = Set(allIDs)
+        let ids: [String]
+        if let stored = CalendarSelectionStorage.loadSelectedIDs(from: defaults) {
+            ids = stored
         } else {
-            selectedCalendars = Set(storedSelection)
+            ids = calendars.map(\.id)
+            if !ids.isEmpty { CalendarSelectionStorage.saveSelectedIDs(ids, to: defaults) }
         }
-
-        var result: [CalendarListEntry] = []
-        var currentSourceTitle: String?
-
-        for item in calendars {
-            let calendarSourceTitle = item.sourceTitle
-
-            if calendarSourceTitle != currentSourceTitle {
-                result.append(.source(calendarSourceTitle))
-                currentSourceTitle = calendarSourceTitle
-            }
-            var selectable = item
-            selectable.isSelected = inMemorySelections[item.id] ?? selectedCalendars.contains(item.id)
-            result.append(.calendar(selectable))
-        }
-
-        // Do not turn a temporarily empty EventKit store into an explicit "select none"
-        // preference. That would keep future calendars hidden after access/account changes.
-        if !calendars.isEmpty {
-            persistSelectedCalendars(from: result)
-        }
-        calendarEntriesStorage = result
+        rebuildEntries(calendars: calendars, selectedIDs: Set(ids))
     }
 
     mutating func updateSelectedCalendar(identifier: String, selected: Bool) {
-        var didFindCalendar = false
-        calendarEntriesStorage = calendarEntriesStorage.map { entry in
-            switch entry {
-            case .source:
-                return entry
-            case .calendar(var cal):
-                if cal.id == identifier {
-                    didFindCalendar = true
-                    cal.isSelected = selected
-                }
-                return .calendar(cal)
+        let calendars = calendarEntries.compactMap(\.calendar)
+        guard calendars.contains(where: { $0.id == identifier }) else { return }
+        var ids = CalendarSelectionStorage.loadSelectedIDs(from: defaults) ?? calendars.map(\.id)
+        if ids.contains(identifier) != selected {
+            if selected {
+                ids.append(identifier)
+            } else {
+                ids.removeAll { $0 == identifier }
             }
+            CalendarSelectionStorage.saveSelectedIDs(ids, to: defaults)
         }
-        guard didFindCalendar else { return }
-        persistSelectedCalendars()
+        rebuildEntries(calendars: calendars, selectedIDs: Set(ids))
     }
 
-    func validCalendars(from store: EKEventStore) -> [EKCalendar] {
-        calendarEntriesStorage.compactMap { entry -> EKCalendar? in
-            guard case .calendar(let cal) = entry, cal.isSelected else { return nil }
-            return store.calendar(withIdentifier: cal.id)
+    private mutating func rebuildEntries(calendars: [SelectableCalendar], selectedIDs: Set<String>) {
+        var result: [CalendarListEntry] = []
+        var currentSource: (id: String, title: String)?
+
+        for item in calendars {
+            if item.sourceIdentifier != currentSource?.id || item.sourceTitle != currentSource?.title {
+                result.append(.source(item.sourceTitle))
+                currentSource = (item.sourceIdentifier, item.sourceTitle)
+            }
+            var selectable = item
+            selectable.isSelected = selectedIDs.contains(item.id)
+            result.append(.calendar(selectable))
         }
+
+        calendarEntries = result
+    }
+
+    func validCalendars(resolve: (String) -> EKCalendar?) -> [EKCalendar]? {
+        var calendars: [EKCalendar] = []
+        for entry in calendarEntries {
+            guard let item = entry.calendar, item.isSelected else { continue }
+            // A source disappeared after discovery. Do not publish a partial read as complete.
+            guard let calendar = resolve(item.id) else { return nil }
+            calendars.append(calendar)
+        }
+        return calendars
     }
 
     func selectedCalendarIDs() -> Set<String> {
-        Set(calendarEntriesStorage.compactMap { entry -> String? in
+        Set(calendarEntries.compactMap { entry -> String? in
             guard case .calendar(let cal) = entry, cal.isSelected else { return nil }
             return cal.id
         })
-    }
-
-    private func persistSelectedCalendars(from entries: [CalendarListEntry]? = nil) {
-        let source = entries ?? calendarEntriesStorage
-        let discoveredIDs = Set(source.compactMap { entry -> String? in
-            guard case .calendar(let cal) = entry else { return nil }
-            return cal.id
-        })
-        let selectedDiscoveredIDs = source.compactMap { entry -> String? in
-            guard case .calendar(let cal) = entry, cal.isSelected else { return nil }
-            return cal.id
-        }
-        let ids = Self.selectionIDsToPersist(
-            selectedDiscoveredIDs: selectedDiscoveredIDs,
-            discoveredIDs: discoveredIDs,
-            storedSelectedIDs: CalendarSelectionStorage.loadSelectedIDs(from: defaults)
-        )
-        CalendarSelectionStorage.saveSelectedIDs(ids, to: defaults)
-    }
-
-    static func selectionIDsToPersist(
-        selectedDiscoveredIDs: [String],
-        discoveredIDs: Set<String>,
-        storedSelectedIDs: [String]
-    ) -> [String] {
-        var seen = Set<String>()
-        return (selectedDiscoveredIDs + storedSelectedIDs.filter { !discoveredIDs.contains($0) })
-            .filter { seen.insert($0).inserted }
     }
 }

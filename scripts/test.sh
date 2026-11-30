@@ -87,6 +87,14 @@ else
     mkdir -p "$result_dir"
 fi
 repetition=()
+language_options=()
+if [[ -n "${EQUINOX_TEST_LANGUAGE:-}" ]]; then
+    language_options=(-testLanguage "$EQUINOX_TEST_LANGUAGE")
+    case "$EQUINOX_TEST_LANGUAGE" in
+        en) language_options+=(-testRegion US) ;;
+        ru) language_options+=(-testRegion RU) ;;
+    esac
+fi
 if [[ "$iterations" != 1 ]]; then
     repetition=(-test-iterations "$iterations" -test-repetition-relaunch-enabled YES)
 fi
@@ -126,8 +134,10 @@ if len(candidates) != 1:
 path, data, targets = candidates[0]
 for target in targets:
     target['TestExecutionOrdering'] = os.environ.get('EQUINOX_TEST_ORDER', 'alphabetical')
-    if os.environ.get('EQUINOX_TEST_LANGUAGE'):
-        target['TestLanguage'] = os.environ['EQUINOX_TEST_LANGUAGE']
+    if language := os.environ.get('EQUINOX_TEST_LANGUAGE'):
+        target.setdefault('EnvironmentVariables', {})['EQUINOX_TEST_LANGUAGE'] = language
+        # The host process resolves bundle strings from its launch preferences.
+        target.setdefault('CommandLineArguments', []).extend(['-AppleLanguages', f'({language})'])
     if os.environ.get('EQUINOX_TEST_TIMEZONE'):
         target.setdefault('EnvironmentVariables', {})['TZ'] = os.environ['EQUINOX_TEST_TIMEZONE']
 output = root / ('audit-' + path.name)
@@ -138,6 +148,7 @@ SETTINGS
         build_failed=0
         if ! xcodebuild -xctestrun "$run_settings" -destination 'platform=macOS,arch=arm64' \
             -resultBundlePath "$result.xcresult" \
+            ${language_options[@]+"${language_options[@]}"} \
             -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 \
             -enableThreadSanitizer "$thread_sanitizer" \
             ${filter[@]+"${filter[@]}"} ${repetition[@]+"${repetition[@]}"} \

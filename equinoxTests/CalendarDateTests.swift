@@ -2,6 +2,47 @@ import XCTest
 @testable import EquinoxKit
 
 final class CalendarDateTests: XCTestCase {
+    func testSegmentsAtHistoricalRollbacksHaveTheDateOfEveryBoundaryAndFitItsFetchRange() throws {
+        let iso = ISO8601DateFormatter()
+        let first = try XCTUnwrap(iso.date(from: "1850-01-01T00:00:00Z"))
+        let last = try XCTUnwrap(iso.date(from: "2026-01-01T00:00:00Z"))
+        var checked = 0
+        for identifier in TimeZone.knownTimeZoneIdentifiers {
+            let zone = try XCTUnwrap(TimeZone(identifier: identifier))
+            let calendar = Calendar.equinoxGregorian(timeZone: zone)
+            var from = first
+            while let change = zone.nextDaylightSavingTimeTransition(after: from), change > from, change < last {
+                from = change.addingTimeInterval(1)
+                let before = change.addingTimeInterval(-1)
+                guard CalendarDate(date: change, calendar: calendar) < CalendarDate(date: before, calendar: calendar) else { continue }
+                for sample in [before, change, change.addingTimeInterval(86_400)] {
+                    let date = CalendarDate(date: sample, calendar: calendar)
+                    let segment = try XCTUnwrap(calendar.equinoxDaySegment(for: sample), identifier)
+                    XCTAssertTrue((segment.start..<segment.end).contains(sample), identifier)
+                    XCTAssertEqual(CalendarDate(date: segment.start, calendar: calendar), date, identifier)
+                    XCTAssertEqual(CalendarDate(date: segment.end.addingTimeInterval(-1), calendar: calendar), date, identifier)
+                    XCTAssertNotEqual(CalendarDate(date: segment.start.addingTimeInterval(-1), calendar: calendar), date, identifier)
+                    XCTAssertNotEqual(CalendarDate(date: segment.end, calendar: calendar), date, identifier)
+                    XCTAssertGreaterThanOrEqual(segment.start, date.date(in: calendar), identifier)
+                    XCTAssertLessThanOrEqual(segment.end, EventFetchRange.queryEnd(after: date, calendar: calendar), identifier)
+                }
+                checked += 1
+            }
+        }
+        XCTAssertGreaterThan(checked, 0)
+    }
+
+    func testDayIntervalContainsBothOccurrencesOfAnAlaskanDateRepeatedAtTheDateLine() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Adak")))
+        let first = try XCTUnwrap(ISO8601DateFormatter().date(from: "1867-10-18T22:51:13Z"))
+        for instant in [first, first.addingTimeInterval(86_400)] {
+            XCTAssertEqual(CalendarDate(date: instant, calendar: calendar), CalendarDate(year: 1867, monthIndex: 9, day: 19))
+            let day = try XCTUnwrap(calendar.equinoxDaySegment(for: instant))
+            XCTAssertLessThanOrEqual(day.start, instant)
+            XCTAssertGreaterThan(day.end, instant)
+        }
+    }
+
     func testMonthBoundariesAndISOWeeksAgreeWithFoundationAcrossSupportedYears() throws {
         let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(secondsFromGMT: 0)))
         var iso = Calendar(identifier: .iso8601)
@@ -63,6 +104,22 @@ final class CalendarDateTests: XCTestCase {
         XCTAssertEqual(calendar.identifier, .gregorian)
         XCTAssertEqual(calendar.locale?.identifier, Locale.autoupdatingCurrent.identifier)
         XCTAssertEqual(calendar.timeZone.identifier, TimeZone.autoupdatingCurrent.identifier)
+    }
+
+    func testLocalDateExistenceDistinguishesSkippedDaysAndMidnightTransitions() throws {
+        let apia = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
+        let skipped = CalendarDate(year: 2011, monthIndex: 11, day: 30)
+        XCTAssertTrue(skipped.isValid)
+        XCTAssertFalse(skipped.exists(in: apia))
+        XCTAssertTrue(skipped.addingDays(-1).exists(in: apia))
+        XCTAssertTrue(skipped.addingDays(1).exists(in: apia))
+        XCTAssertTrue(skipped.exists(in: .equinoxGregorian(timeZone: .gmt)))
+
+        let havana = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Havana")))
+        let shortDay = CalendarDate(year: 2026, monthIndex: 2, day: 8)
+        XCTAssertEqual(havana.component(.hour, from: shortDay.date(in: havana)), 1)
+        XCTAssertTrue(shortDay.exists(in: havana))
+        XCTAssertFalse(CalendarDate(year: 2026, monthIndex: 1, day: 30).exists(in: havana))
     }
 
     func testSupportedBoundaryDatesRoundTripThroughEquinoxCalendar() {

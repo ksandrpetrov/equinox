@@ -4,9 +4,9 @@ import XCTest
 final class CalendarListingTests: XCTestCase {
     func testSortCalendarsGroupsBySource() {
         let items = [
-            CalendarListItem(id: "b", title: "Beta", sourceTitle: "Google", sourceIdentifier: "g", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
-            CalendarListItem(id: "a", title: "Alpha", sourceTitle: "Google", sourceIdentifier: "g", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
-            CalendarListItem(id: "w", title: "Work", sourceTitle: "iCloud", sourceIdentifier: "i", colorHex: "#000", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
+            calendar("b", title: "Beta", source: "Google", sourceID: "g"),
+            calendar("a", title: "Alpha", source: "Google", sourceID: "g"),
+            calendar("w", title: "Work", source: "iCloud", sourceID: "i"),
         ]
 
         let sorted = CalendarListing.sortCalendarsForDisplay(items)
@@ -56,8 +56,8 @@ final class CalendarListingTests: XCTestCase {
 
     func testSortCalendarsOrdersSourcesAlphabetically() {
         let items = [
-            CalendarListItem(id: "i", title: "Personal", sourceTitle: "iCloud", sourceIdentifier: "i", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
-            CalendarListItem(id: "g", title: "Work", sourceTitle: "Google", sourceIdentifier: "g", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
+            calendar("i", title: "Personal", source: "iCloud", sourceID: "i"),
+            calendar("g", title: "Work", source: "Google", sourceID: "g"),
         ]
         let sorted = CalendarListing.sortCalendarsForDisplay(items)
         XCTAssertEqual(sorted.map(\.sourceTitle), ["Google", "iCloud"])
@@ -65,9 +65,9 @@ final class CalendarListingTests: XCTestCase {
 
     func testSortCalendarsIsStableForDuplicateSourceAndCalendarTitles() {
         let items = [
-            CalendarListItem(id: "z", title: "Work", sourceTitle: "Google", sourceIdentifier: "account-b", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
-            CalendarListItem(id: "b", title: "Work", sourceTitle: "Google", sourceIdentifier: "account-a", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
-            CalendarListItem(id: "a", title: "Work", sourceTitle: "Google", sourceIdentifier: "account-a", colorHex: "#fff", allowsContentModifications: true, isSubscribed: false, type: "caldav"),
+            calendar("z", title: "Work", source: "Google", sourceID: "account-b"),
+            calendar("b", title: "Work", source: "Google", sourceID: "account-a"),
+            calendar("a", title: "Work", source: "Google", sourceID: "account-a"),
         ]
 
         XCTAssertEqual(CalendarListing.sortCalendarsForDisplay(items).map(\.id), ["a", "b", "z"])
@@ -94,6 +94,14 @@ final class CalendarListingTests: XCTestCase {
         )
 
         XCTAssertEqual(CalendarListEntryFiltering.filter([.calendar(calendar)], query: "local"), [.calendar(calendar)])
+    }
+
+    private func calendar(_ id: String, title: String, source: String, sourceID: String) -> SelectableCalendar {
+        SelectableCalendar(
+            id: id, title: title, sourceTitle: source, isSelected: true,
+            colorRed: 1, colorGreen: 0, colorBlue: 0, colorAlpha: 1,
+            allowsContentModifications: true, sourceIdentifier: sourceID
+        )
     }
 
     private func sampleGroupedEntries() -> [CalendarListEntry] {

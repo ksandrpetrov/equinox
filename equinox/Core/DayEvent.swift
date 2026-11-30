@@ -1,19 +1,31 @@
 import Foundation
 
-/// Every dated, day-based recurrence rule ends on this original occurrence's day.
-/// Detached occurrences and count-limited or unbounded rules cannot establish this.
+/// Only the final civil day of a finite, unmodified recurrence can be a truncation candidate.
 func isFinalRecurrenceDay(
     occurrenceDate: Date,
-    ruleEndDates: [Date?],
+    ruleEndDate: Date?,
     isDetached: Bool,
     calendar: Calendar
 ) -> Bool {
-    guard !isDetached, !ruleEndDates.isEmpty,
-          occurrenceDate.timeIntervalSinceReferenceDate.isFinite else { return false }
-    return ruleEndDates.allSatisfy { end in
-        guard let end, end.timeIntervalSinceReferenceDate.isFinite,
-              end >= occurrenceDate else { return false }
-        return calendar.isDate(end, inSameDayAs: occurrenceDate)
+    guard !isDetached, let end = ruleEndDate,
+          occurrenceDate.timeIntervalSinceReferenceDate.isFinite,
+          end.timeIntervalSinceReferenceDate.isFinite, end >= occurrenceDate else { return false }
+    return calendar.isSameCivilDay(occurrenceDate, end)
+}
+
+/// Captured when deletion is confirmed. The displayed start scopes the EventKit lookup,
+/// while the original occurrence distinguishes repeats moved onto the same date and time.
+struct EventDeletionTarget: Hashable, Sendable {
+    let identifier: String
+    let calendarIdentifier: String
+    let startDate: Date
+    let occurrenceDate: Date?
+
+    init(identifier: String, calendarIdentifier: String, startDate: Date, occurrenceDate: Date? = nil) {
+        self.identifier = identifier
+        self.calendarIdentifier = calendarIdentifier
+        self.startDate = startDate
+        self.occurrenceDate = occurrenceDate
     }
 }
 
@@ -41,9 +53,18 @@ struct DayEvent: Identifiable, Sendable, Equatable {
     let isRecurring: Bool
     let allowsContentModifications: Bool
     let participationStatus: EventParticipationStatus?
+    var originalOccurrenceDate: Date? = nil
+    var sourceJoinURL: URL? = nil
+
+    var deletionTarget: EventDeletionTarget? {
+        guard let eventIdentifier, allowsContentModifications, participationStatus != .declined,
+              !isRecurring || originalOccurrenceDate != nil else { return nil }
+        return EventDeletionTarget(identifier: eventIdentifier, calendarIdentifier: calendarIdentifier,
+                                   startDate: startDate, occurrenceDate: originalOccurrenceDate)
+    }
 
     var allowsDeletion: Bool {
-        eventIdentifier != nil && allowsContentModifications && participationStatus != .declined
+        deletionTarget != nil
     }
 
     var displaysAsAllDay: Bool {
@@ -51,11 +72,16 @@ struct DayEvent: Identifiable, Sendable, Equatable {
     }
 
     func representsSameOccurrence(as other: DayEvent) -> Bool {
+        guard calendarIdentifier == other.calendarIdentifier, isRecurring == other.isRecurring else { return false }
         if let eventIdentifier, let otherIdentifier = other.eventIdentifier {
-            return eventIdentifier == otherIdentifier && startDate == other.startDate
+            guard eventIdentifier == otherIdentifier else { return false }
+            if !isRecurring { return true }
+        } else if calendarItemIdentifier != other.calendarItemIdentifier {
+            return false
         }
-        return calendarItemIdentifier == other.calendarItemIdentifier
-            && startDate == other.startDate
+        guard isRecurring else { return startDate == other.startDate }
+        guard let originalOccurrenceDate else { return false }
+        return originalOccurrenceDate == other.originalOccurrenceDate
     }
 
 }

@@ -2,116 +2,103 @@ import Foundation
 
 /// Incremental EventKit fetch cache and selected-calendar filtering for `CalendarStore`.
 struct EventFetchCache {
-    struct FetchPlan: Equatable {
-        let fetchStart: CalendarDate
-        let fetchEnd: CalendarDate
-        fileprivate let generation: UUID
+    struct QueryResult {
+        let days: IndexSet
+        let events: [Date: [DayEvent]]
     }
 
-    var eventsForDate: [Date: [DayEvent]] = [:]
-    private(set) var selectedCalendarEventsByDate: [Date: [DayEvent]] = [:]
+    struct FetchPlan {
+        let dayJulians: IndexSet
+        fileprivate let generation: UUID
+
+        var queryChunks: [(first: CalendarDate, last: CalendarDate)] {
+            dayJulians.rangeView.flatMap { days in
+                EventFetchRange.chunks(first: CalendarDate(julian: days.lowerBound),
+                                       last: CalendarDate(julian: days.upperBound - 1))
+            }
+        }
+    }
+
+    private(set) var eventsForDate: [CalendarDate: [DayEvent]] = [:]
+    private(set) var selectedCalendarEvents: [CalendarDate: [DayEvent]] = [:]
+    private(set) var fetchedDayJulians = IndexSet()
     private var previouslyFetchedJulians = IndexSet()
     private var generation = UUID()
     var revision: UUID { generation }
     var lastFetchError: String?
 
-    func selectedCalendarEvents(calendar: Calendar) -> [CalendarDate: [DayEvent]] {
-        var result: [CalendarDate: [DayEvent]] = [:]
-        for (date, events) in selectedCalendarEventsByDate {
-            result[CalendarDate(date: date, calendar: calendar)] = events
-        }
-        return result
-    }
-
     mutating func clearEvents() {
         invalidate()
-        eventsForDate = [:]
-        selectedCalendarEventsByDate = [:]
+        selectedCalendarEvents = [:]
         lastFetchError = nil
     }
 
-    /// Keeps the last display snapshot, but makes suspended work and coverage obsolete.
+    /// Keep the published snapshot for display. Staged rows cannot be reused in the new generation.
     mutating func invalidate() {
         generation = UUID()
+        eventsForDate = [:]
         previouslyFetchedJulians = IndexSet()
+        fetchedDayJulians = IndexSet()
     }
 
     /// Plans an inclusive calendar-day fetch without changing the last successful snapshot.
     func prepareFetchRange(first: CalendarDate, last: CalendarDate, refetch: Bool) -> FetchPlan? {
         guard first.isValid, last.isValid, first <= last else { return nil }
-        if refetch {
-            return FetchPlan(fetchStart: first, fetchEnd: last, generation: generation)
-        }
-
         let dateRange = first.julian..<(last.julian + 1)
-        if previouslyFetchedJulians.contains(integersIn: dateRange) {
+        if !refetch, previouslyFetchedJulians.contains(integersIn: dateRange) {
             return nil
         }
 
-        var notYetFetchedDates = IndexSet(integersIn: dateRange)
-        notYetFetchedDates.subtract(previouslyFetchedJulians)
-
-        var fetchStart = first
-        var fetchEnd = last
-        if let firstJulian = notYetFetchedDates.first, let lastJulian = notYetFetchedDates.last {
-            fetchStart = CalendarDate(julian: firstJulian)
-            fetchEnd = CalendarDate(julian: lastJulian)
-        }
-
-        return FetchPlan(fetchStart: fetchStart, fetchEnd: fetchEnd, generation: generation)
+        var days = IndexSet(integersIn: dateRange)
+        if !refetch { days.subtract(previouslyFetchedJulians) }
+        return FetchPlan(dayJulians: days, generation: generation)
     }
 
-    @discardableResult
-    mutating func commitFetch(
-        _ newEventsForDate: [Date: [DayEvent]],
-        plan: FetchPlan,
-        calendar: Calendar
-    ) -> Bool {
+    mutating func commitFetch(chunks: [QueryResult], plan: FetchPlan, calendar: Calendar) -> Bool {
         guard plan.generation == generation else { return false }
-        let datesToReplace = eventsForDate.keys.filter { date in
-            let calendarDate = CalendarDate(date: date, calendar: calendar)
-            return calendarDate >= plan.fetchStart && calendarDate <= plan.fetchEnd
-        }
+        let datesToReplace = eventsForDate.keys.filter { plan.dayJulians.contains($0.julian) }
         for date in datesToReplace {
             eventsForDate.removeValue(forKey: date)
         }
-        eventsForDate.merge(newEventsForDate) { _, new in new }
+        for chunk in chunks {
+            // A midnight rollback can put part of a neighboring day inside a Date predicate.
+            // Only the civil days owned by this query may replace complete cached rows.
+            let days = chunk.days.intersection(plan.dayJulians)
+            for (date, events) in chunk.events {
+                let day = CalendarDate(date: date, calendar: calendar)
+                guard days.contains(day.julian) else { continue }
+                eventsForDate[day] = events
+            }
+        }
 
-        previouslyFetchedJulians.insert(
-            integersIn: plan.fetchStart.julian..<(plan.fetchEnd.julian + 1)
-        )
+        previouslyFetchedJulians.formUnion(plan.dayJulians)
         lastFetchError = nil
         return true
     }
 
-    mutating func applyCalendarFilter(selectedCalendarIDs: Set<String>) {
-        var filtered: [Date: [DayEvent]] = [:]
-        for (date, events) in eventsForDate {
-            for event in events where selectedCalendarIDs.contains(event.calendarIdentifier) {
-                filtered[date, default: []].append(event)
-            }
+    /// Each query is restricted to the selected calendars. Publish their existing
+    /// arrays together once both the visible range and meeting-monitor range are ready.
+    mutating func publishFetchedEvents(inside ranges: [(first: CalendarDate, last: CalendarDate)]) -> Bool {
+        var retained = IndexSet()
+        for range in ranges {
+            guard range.first <= range.last else { return false }
+            let days = range.first.julian..<(range.last.julian + 1)
+            guard previouslyFetchedJulians.contains(integersIn: days) else { return false }
+            retained.insert(integersIn: days)
         }
-        selectedCalendarEventsByDate = filtered
+        let obsoleteDays = eventsForDate.keys.filter { !retained.contains($0.julian) }
+        for day in obsoleteDays { eventsForDate.removeValue(forKey: day) }
+        previouslyFetchedJulians = retained
+        selectedCalendarEvents = eventsForDate
+        fetchedDayJulians = retained
+        return true
     }
 
-    mutating func retainEvents(
-        inside ranges: [(first: CalendarDate, last: CalendarDate)],
-        calendar: Calendar
-    ) {
-        eventsForDate = eventsForDate.filter { date, _ in
-            let calendarDate = CalendarDate(date: date, calendar: calendar)
-            return ranges.contains { calendarDate >= $0.first && calendarDate <= $0.last }
+    /// Hide deselected calendars immediately without exposing a partially read range.
+    mutating func hideUnselectedCalendars(selectedIDs: Set<String>) {
+        selectedCalendarEvents = selectedCalendarEvents.compactMapValues { events in
+            let visible = events.filter { selectedIDs.contains($0.calendarIdentifier) }
+            return visible.isEmpty ? nil : visible
         }
-        selectedCalendarEventsByDate = selectedCalendarEventsByDate.filter { date, _ in
-            let calendarDate = CalendarDate(date: date, calendar: calendar)
-            return ranges.contains { calendarDate >= $0.first && calendarDate <= $0.last }
-        }
-        var retainedJulians = IndexSet()
-        for range in ranges where range.first <= range.last {
-            retainedJulians.insert(
-                integersIn: range.first.julian..<(range.last.julian + 1)
-            )
-        }
-        previouslyFetchedJulians.formIntersection(retainedJulians)
     }
 }

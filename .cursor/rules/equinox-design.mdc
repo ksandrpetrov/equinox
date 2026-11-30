@@ -30,7 +30,7 @@ The values below document intent. Where they disagree with the Swift files, the 
 
 **Accent — exactly one.** `AccentColor` `#3373F2` · `#598CFF`. Carries today's circle, selection ring, primary buttons, the join CTA, relative-time cues. Hover → `AccentStrong` `#1F5FE0` · `#6F9BFF`. Selection fill `accentSoft` (accent @16%); selected outline `accentRing` (accent @55%). Never introduce a second brand color.
 
-**Surfaces are adaptive system colors, not fixed hex.** `ColorToken.surfacePrimary`/`surfaceWindow` → `.windowBackgroundColor`, `surfaceSecondary` → `.controlBackgroundColor`, `surfaceRaised` (fields) → `.textBackgroundColor`. They track the system appearance for free — do not replace them with literals or asset colors.
+**Surfaces adapt to the current appearance.** Use `ColorToken.surfacePrimary` for the panel and `surfaceRaised` for raised controls. The light and dark values live in `DesignTokens.swift`.
 
 Asset colors exist only where AppKit has no equivalent: `WeekendTint` `#DBE0EB` · `#424752`, `MonthBoundary` `#808C99` · `#99A6B2`.
 
@@ -55,7 +55,7 @@ Reach for a semantic style (`.headline`, `.caption`) or one of these helpers. Ne
 ## Geometry, depth, motion
 
 - **Spacing** (`EquinoxDesign`): `spacingMicro` 2 · `spacingXS` 4 · `spacingSM` 8 · `spacingMD` 12 · `spacingLG` 16 · `spacingXL` 20. Panel padding 16.
-- **Radii — continuous (squircle) corners.** `radiusSM` 8 · `cardRadius` 10 · `radiusLG` / `panelCornerRadius` 14 · `chipRadius` 4 · `cellRadius` 8.
+- **Corners.** Use continuous corners with `radiusSM`, `cardRadius`, `panelCornerRadius`, `chipRadius` or `cellRadius` from `EquinoxDesign`.
 - **Sizing is per S/M/L** — take it from `SizeMetrics`, never hard-code pixels: cell 30/36/40, panel & sheet width 340/380/420, toolbar button 28/30/32.
 - **Materials.** Only the outer panel calls `.glassEffect(`, and it lives in `PanelComponents`. Transparency belongs to floating chrome — never to dense content. Solid fallback = opaque panel surface (`BackgroundStyle.solid`).
 - **Cards = hairline border (6%) + low fill**, not a heavy shadow — `equinoxCard(_:)`.

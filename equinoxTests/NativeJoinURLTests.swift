@@ -116,7 +116,7 @@ final class NativeJoinURLTests: XCTestCase {
         let joinURL = URL(string: "https://zoom.us/j/123456789")!
         let native = try XCTUnwrap(NativeJoinURL.nativeURLString(from: joinURL))
         let notes = "Dial-in\n\(native)\nSee you there"
-        let display = JoinURLPresentation.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
+        let display = JoinURLDetection.notesForDisplay(notes: notes, excludingJoinURL: joinURL)
         XCTAssertEqual(display, "Dial-in\nSee you there")
     }
 }

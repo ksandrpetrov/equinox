@@ -11,6 +11,9 @@ final class CalendarNavigationCoordinator {
     var selectedDate: CalendarDate
     var todayDate: CalendarDate
 
+    /// User navigation, including reselecting a day. A fetch may refocus the agenda independently.
+    @ObservationIgnored private(set) var selectionRevision = 0
+
     /// Bumped after explicit navigation that should scroll the agenda to `selectedDate`.
     private(set) var agendaScrollToken = 0
     /// The Today command keeps the day header as its target, including after a fetch.
@@ -55,6 +58,7 @@ final class CalendarNavigationCoordinator {
     }
 
     func goToToday(isInitialVisibleRange: Bool) {
+        selectionRevision &+= 1
         let newToday = CalendarDate(date: now(), calendar: calendar)
         let monthChanged = newToday.monthIndex != monthDate.monthIndex || newToday.year != monthDate.year
 
@@ -88,8 +92,8 @@ final class CalendarNavigationCoordinator {
         applySelection(date, scrollAgenda: false)
     }
 
-    func refreshTodayIfNeeded() {
-        let today = CalendarDate(date: now(), calendar: calendar)
+    func refreshTodayIfNeeded(at instant: Date) {
+        let today = CalendarDate(date: instant, calendar: calendar)
         if today != todayDate {
             todayDate = today
         }
@@ -97,12 +101,17 @@ final class CalendarNavigationCoordinator {
 
     /// Recomputes the visible grid range from `monthDate` + preferences and notifies the owner.
     func refreshVisibleGridRange() {
+        if let range = visibleGridRange {
+            onVisibleGridRangeChanged(range.first, range.last)
+        }
+    }
+
+    var visibleGridRange: (first: CalendarDate, last: CalendarDate)? {
         let gridDates = visibleGridDates
-        guard let rawFirst = gridDates.first, let rawLast = gridDates.last else { return }
+        guard let rawFirst = gridDates.first, let rawLast = gridDates.last else { return nil }
         let first = max(rawFirst, CalendarDate.minimumSupported)
         let last = min(rawLast, CalendarDate.maximumSupported)
-        guard first <= last else { return }
-        onVisibleGridRangeChanged(first, last)
+        return first <= last ? (first, last) : nil
     }
 
     /// Calendar dates shown in the month grid (single source for UI and fetch range).
@@ -116,6 +125,7 @@ final class CalendarNavigationCoordinator {
 
     private func applySelection(_ date: CalendarDate, scrollAgenda: Bool) {
         guard date.isValid else { return }
+        selectionRevision &+= 1
         if scrollAgenda {
             agendaFocusesDayStart = false
         }

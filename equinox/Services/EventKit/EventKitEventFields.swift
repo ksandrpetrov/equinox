@@ -8,7 +8,6 @@ struct EventKitEventFields: Sendable {
     let title: String
     let location: String?
     let notes: String?
-    let hasNotes: Bool
     let url: URL?
     let startDate: Date
     let endDate: Date
@@ -18,28 +17,32 @@ struct EventKitEventFields: Sendable {
     let isRecurring: Bool
     let allowsContentModifications: Bool
     let participationRawValue: Int?
+    var originalOccurrenceDate: Date? = nil
 
-    static func extract(from event: EKEvent) -> EventKitEventFields {
-        EventKitEventFields(
+    static func extract(from event: EKEvent, calendar: SelectableCalendar) -> EventKitEventFields? {
+        guard let startDate = event.startDate, let endDate = event.endDate else { return nil }
+        let isRecurring = event.equinoxIsRecurring
+        return EventKitEventFields(
             eventIdentifier: event.eventIdentifier,
             calendarItemIdentifier: event.calendarItemIdentifier,
             title: event.title ?? "",
             location: event.location,
             notes: event.notes,
-            hasNotes: event.hasNotes,
             url: event.url,
-            startDate: event.startDate,
-            endDate: event.endDate,
+            startDate: startDate,
+            endDate: endDate,
             isAllDay: event.isAllDay,
-            calendarIdentifier: event.calendar.calendarIdentifier,
-            calendarTitle: event.calendar.title,
-            isRecurring: isRecurring(
-                hasRecurrenceRules: event.hasRecurrenceRules,
-                isDetached: event.isDetached
-            ),
-            allowsContentModifications: event.calendar.allowsContentModifications,
-            participationRawValue: event.equinoxParticipationRawValue
+            calendarIdentifier: calendar.id,
+            calendarTitle: calendar.title,
+            isRecurring: isRecurring,
+            allowsContentModifications: calendar.allowsContentModifications,
+            participationRawValue: event.equinoxParticipationRawValue,
+            originalOccurrenceDate: isRecurring ? event.occurrenceDate : nil
         )
+    }
+
+    static func isActive(status: EKEventStatus) -> Bool {
+        status != .canceled
     }
 
     static func isRecurring(hasRecurrenceRules: Bool, isDetached: Bool) -> Bool {

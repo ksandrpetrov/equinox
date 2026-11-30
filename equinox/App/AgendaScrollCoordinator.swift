@@ -6,7 +6,6 @@ protocol AgendaScrollContext: AnyObject {
     var selectedDate: CalendarDate { get }
     var agendaScrollToken: Int { get }
     var agendaFocusesDayStart: Bool { get }
-    var eventsByDate: [CalendarDate: [DayEvent]] { get }
     func events(for date: CalendarDate) -> [DayEvent]
     func syncSelectionFromAgendaScroll(_ date: CalendarDate)
     func updateAgendaVisibleRange(first: CalendarDate, last: CalendarDate)
@@ -16,7 +15,7 @@ extension EventsCoordinator: AgendaScrollContext {}
 
 enum AgendaScrollTarget: Hashable {
     case day(julian: Int)
-    case event(id: String)
+    case event(id: String, julian: Int)
     case boundary(julian: Int)
 }
 
@@ -52,8 +51,8 @@ final class AgendaScrollCoordinator {
         return AgendaDisplayRange.initialRange(anchor: anchor)
     }
 
-    func bootstrapRangeIfNeeded(anchor: CalendarDate, force: Bool = false) {
-        if !force, rangeFirst != nil, rangeLast != nil { return }
+    func bootstrapRangeIfNeeded(anchor: CalendarDate) {
+        if rangeFirst != nil, rangeLast != nil { return }
         let range = AgendaDisplayRange.initialRange(anchor: anchor)
         applyRange(first: range.first, last: range.last)
     }
@@ -178,24 +177,18 @@ final class AgendaScrollCoordinator {
         let today = events.todayDate
         if !events.agendaFocusesDayStart, selected == today,
            let eventID = AgendaFocus.focusEventID(in: events.events(for: today), now: now()) {
-            return .event(id: eventID)
+            return .event(id: eventID, julian: today.julian)
         }
         return .day(julian: selected.julian)
     }
 
     private func visibleDate(for target: AgendaScrollTarget, events: AgendaScrollContext) -> CalendarDate? {
         switch target {
-        case .day(let julian):
+        case .day(let julian), .boundary(let julian):
             return CalendarDate(julian: julian)
-        case .event(let id):
-            for (date, dayEvents) in events.eventsByDate {
-                if dayEvents.contains(where: { $0.id == id }) {
-                    return date
-                }
-            }
-            return nil
-        case .boundary(let julian):
-            return CalendarDate(julian: julian)
+        case .event(let id, let julian):
+            let date = CalendarDate(julian: julian)
+            return events.events(for: date).contains { $0.id == id } ? date : nil
         }
     }
 

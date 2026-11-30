@@ -2,6 +2,47 @@ import XCTest
 @testable import EquinoxKit
 
 final class EventDraftDefaultsTests: XCTestCase {
+    func testHiddenTimeInRepeatedEveningCannotChangeAllDayDateOrExcludeTheLastRepeat() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
+        let day = CalendarDate(year: 1987, monthIndex: 9, day: 24)
+        let midnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:00:00Z"))
+        for selection in [day.date(in: calendar), midnight.addingTimeInterval(900)] {
+            let result = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: calendar, start: selection,
+                                                                         end: selection, isAllDay: true))
+            XCTAssertEqual(result.start, day.date(in: calendar))
+            XCTAssertEqual(result.end, midnight, "EventKit all-day end is the exclusive start of the next civil date")
+            XCTAssertEqual(EventDraftDefaults.normalizedRecurrenceEnd(calendar: calendar, eventStart: selection, selectedEnd: selection),
+                           midnight.addingTimeInterval(3599), "A timed repeat can occur in the second evening")
+        }
+    }
+
+    func testAllDayAndRecurrenceEndStopAtFirstInstantAfterACrossMidnightClockJump() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Toronto")))
+        let noon = try XCTUnwrap(calendar.date(from: DateComponents(year: 1919, month: 3, day: 30, hour: 12)))
+        // At 04:30 UTC the local clock jumped from March 30 at 23:29:59 to March 31 at 00:30.
+        let boundary = try XCTUnwrap(ISO8601DateFormatter().date(from: "1919-03-31T04:30:00Z"))
+        let allDay = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: calendar, start: noon, end: noon, isAllDay: true))
+
+        XCTAssertEqual(allDay.end, boundary)
+        XCTAssertEqual(EventDraftDefaults.normalizedRecurrenceEnd(calendar: calendar, eventStart: noon, selectedEnd: noon),
+                       boundary.addingTimeInterval(-1))
+        let slots = layoutEventDaySlots(event: .init(startDate: noon, endDate: boundary.addingTimeInterval(1), isAllDay: false),
+                                        rangeStart: noon, rangeEnd: boundary.addingTimeInterval(1), calendar: calendar)
+        XCTAssertEqual(slots.map(\.endDate), [boundary, boundary.addingTimeInterval(1)])
+    }
+
+    func testSelectingADayWhoseFinalHourIsSkippedKeepsTheDraftOnThatDay() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Nuuk")))
+        let selected = CalendarDate(year: 2026, monthIndex: 2, day: 28)
+        let previous = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 27, hour: 23, minute: 30)))
+        let expected = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 28, hour: 22, minute: 30)))
+        let draft = EventDraftDefaults.defaultStartAndEnd(calendar: calendar, initialDate: selected, now: previous)
+
+        XCTAssertEqual(EventDraftDefaults.replacingDay(of: previous, with: selected, calendar: calendar), expected)
+        XCTAssertEqual(draft.start, expected)
+        XCTAssertEqual(draft.end.timeIntervalSince(draft.start), 3600)
+    }
+
     func testAllDayAndRecurrenceEndStayOnSelectedDayAfterMidnightDSTJump() throws {
         // These civil days start at 01:00. Adding one day preserves that hour,
         // whereas an exclusive all-day end must be the next day's actual start.
@@ -343,6 +384,30 @@ final class EventDraftDefaultsTests: XCTestCase {
         }
     }
 
+    func testMovingAllDayDraftKeepsTheOccupiedDaysAcrossMidnightTransitions() throws {
+        let cases = [
+            // First day starts at 01:00, last day at 00:00.
+            ("America/Sao_Paulo", 2018, 11, 4, 5, 12, 13),
+            ("America/Havana", 2026, 3, 8, 10, 12, 14),
+            // Destination starts at 01:00. Its end must still use the next day's start.
+            ("America/Santiago", 2026, 9, 2, 3, 6, 7),
+            // December 30 did not exist in Apia. December 29–31 covers two local days.
+            ("Pacific/Apia", 2011, 12, 29, 31, 20, 21),
+            ("Pacific/Apia", 2011, 12, 20, 21, 29, 31),
+        ]
+        for (zone, year, month, first, last, destination, expectedEnd) in cases {
+            let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: zone)))
+            func noon(_ day: Int) throws -> Date {
+                try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 12)))
+            }
+            let movedEnd = try EventDraftDefaults.endDatePreservingDuration(
+                previousStart: noon(first), previousEnd: noon(last), newStart: noon(destination),
+                calendar: calendar, isAllDay: true
+            )
+            XCTAssertEqual(movedEnd, try calendar.startOfDay(for: noon(expectedEnd)), zone)
+        }
+    }
+
     func testMovingTimedMultidayDraftPreservesSecondsAcrossDST() throws {
         var calendar = calendar
         calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
@@ -397,41 +462,59 @@ final class EventDraftDefaultsTests: XCTestCase {
         )
     }
 
-    func testPreferredCalendarKeepsCurrentSelection() throws {
-        XCTAssertEqual(
-            EventDraftDefaults.preferredCalendarIdentifier(
-                currentIdentifier: "work",
-                defaultIdentifier: "personal",
-                availableIdentifiers: ["personal", "work"]
-            ),
-            "work"
-        )
+    func testDraftCalendarRequiresExplicitSelectionAfterLosingDestination() {
+        var selection = DraftCalendarSelection.initial
+        selection.reconcile(available: [], defaultIdentifier: "work")
+        XCTAssertEqual(selection, .initial)
+        selection.reconcile(available: ["personal", "work"], defaultIdentifier: "work")
+        XCTAssertEqual(selection, .selected("work"))
+        selection.reconcile(available: ["work", "personal"], defaultIdentifier: "personal")
+        XCTAssertEqual(selection, .selected("work"))
+        XCTAssertNil(selection.selectedIdentifier(in: ["shared"]), "Return must be safe before the picker updates")
+        selection.reconcile(available: ["shared"], defaultIdentifier: "shared")
+        selection.reconcile(available: ["work", "shared"], defaultIdentifier: "work")
+        XCTAssertEqual(selection, .needsSelection)
+        selection = .selected("shared")
+        XCTAssertEqual(selection.selectedIdentifier(in: ["work", "shared"]), "shared")
     }
 
-    func testPreferredCalendarUsesSystemDefaultThenFirstFallback() throws {
-        XCTAssertEqual(
-            EventDraftDefaults.preferredCalendarIdentifier(
-                currentIdentifier: "missing",
-                defaultIdentifier: "work",
-                availableIdentifiers: ["personal", "work"]
-            ),
-            "work"
-        )
-        XCTAssertEqual(
-            EventDraftDefaults.preferredCalendarIdentifier(
-                currentIdentifier: "missing",
-                defaultIdentifier: nil,
-                availableIdentifiers: ["personal", "work"]
-            ),
-            "personal"
-        )
-        XCTAssertEqual(
-            EventDraftDefaults.preferredCalendarIdentifier(
-                currentIdentifier: "missing",
-                defaultIdentifier: "work",
-                availableIdentifiers: []
-            ),
-            ""
-        )
+    func testDraftCalendarInitiallyUsesFirstWritableWhenSystemDefaultIsMissing() {
+        var selection = DraftCalendarSelection.initial
+        selection.reconcile(available: ["personal", "work"], defaultIdentifier: "missing")
+        XCTAssertEqual(selection, .selected("personal"))
+    }
+
+    func testAllDaySwitchUsesDaysOccupiedByTheTimedInterval() throws {
+        for (zone, year, month, day) in [("Europe/Moscow", 2031, 2, 13), ("America/Santiago", 2026, 9, 5)] {
+            let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: zone)))
+            let start = try XCTUnwrap(calendar.date(from: DateComponents(year: year, month: month, day: day, hour: 23)))
+            let boundary = try XCTUnwrap(calendar.dateInterval(of: .day, for: start)).end
+            for offset in [-60.0, 0, 0.25, 60] {
+                let end = EventDraftDefaults.endDateAfterChangingAllDay(
+                    start: start, end: boundary.addingTimeInterval(offset), isAllDay: true, calendar: calendar
+                )
+                let dates = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: calendar, start: start, end: end, isAllDay: true))
+                let expected = offset > 0 ? try XCTUnwrap(calendar.dateInterval(of: .day, for: boundary)).end : boundary
+                XCTAssertEqual(dates.end, expected, "\(zone), offset \(offset)")
+            }
+        }
+    }
+
+    func testMidnightRoundTripPreservesTheTimeAndAnExplicitSecondDayStillCounts() throws {
+        let day = CalendarDate(year: 2031, monthIndex: 1, day: 13).date(in: calendar)
+        let midnight = try XCTUnwrap(calendar.dateInterval(of: .day, for: day)).end
+        var form = NewEventFormState(dates: (midnight.addingTimeInterval(-3600), midnight))
+        form.isAllDay = true
+        form.updateEndForAllDay(calendar: calendar)
+        XCTAssertTrue(calendar.isDate(form.endDate, inSameDayAs: day))
+        form.isAllDay = false
+        form.updateEndForAllDay(calendar: calendar)
+        XCTAssertEqual(form.endDate, midnight)
+        form.isAllDay = true
+        form.updateEndForAllDay(calendar: calendar)
+        form.endDate = midnight
+        let days = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: calendar, start: form.startDate,
+                                                                    end: form.endDate, isAllDay: true))
+        XCTAssertEqual(days.end, try XCTUnwrap(calendar.dateInterval(of: .day, for: midnight)).end)
     }
 }

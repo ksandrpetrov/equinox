@@ -41,11 +41,14 @@ final class AgendaSectionsTests: XCTestCase {
             var cache = EventFetchCache()
             let plan = try XCTUnwrap(cache.prepareFetchRange(first: day, last: day, refetch: false))
             XCTAssertTrue(cache.commitFetch(mapped, plan: plan, calendar: calendar))
-            cache.applyCalendarFilter(selectedCalendarIDs: ["calendar-1"])
-            XCTAssertEqual(cache.selectedCalendarEvents(calendar: calendar)[day]?.count, count)
-            cache.retainEvents(inside: [(day.addingDays(1), day.addingDays(2))], calendar: calendar)
+            XCTAssertTrue(cache.publishFetchedEvents(inside: [(day, day)]))
+            XCTAssertEqual(cache.selectedCalendarEvents[day]?.count, count)
+            let emptyRange = (day.addingDays(1), day.addingDays(2))
+            let emptyPlan = try XCTUnwrap(cache.prepareFetchRange(first: emptyRange.0, last: emptyRange.1, refetch: false))
+            XCTAssertTrue(cache.commitFetch([:], plan: emptyPlan, calendar: calendar))
+            XCTAssertTrue(cache.publishFetchedEvents(inside: [emptyRange]))
             XCTAssertTrue(cache.eventsForDate.isEmpty)
-            XCTAssertTrue(cache.selectedCalendarEvents(calendar: calendar).isEmpty)
+            XCTAssertTrue(cache.selectedCalendarEvents.isEmpty)
             XCTAssertNotNil(cache.prepareFetchRange(first: day, last: day, refetch: false))
             let evidence = XCTAttachment(string: "Mapped and sorted \(count) synthetic events: \(elapsed)")
             evidence.name = "event-mapping-\(count)"
@@ -121,7 +124,6 @@ final class AgendaSectionsTests: XCTestCase {
             title: "Weekly sync",
             location: nil,
             notes: nil,
-            hasNotes: false,
             url: nil,
             startDate: startDate,
             endDate: startDate.addingTimeInterval(3_600),
@@ -138,12 +140,12 @@ final class AgendaSectionsTests: XCTestCase {
             calendarColorComponents: (red: 1, green: 0, blue: 0, alpha: 1),
             slot: EventDaySlot(
                 dayStart: startDate,
+                segmentStart: startDate,
                 startDate: startDate,
                 endDate: startDate.addingTimeInterval(3_600),
                 displaysAsAllDay: false
             ),
-            joinURL: nil,
-            dayKey: startDate
+            joinURL: nil
         )
 
         XCTAssertTrue(event.isRecurring)
@@ -215,20 +217,20 @@ final class AgendaSectionsTests: XCTestCase {
         )
     }
 
-    func testFinalRecurrenceDayRequiresEveryRuleToEndOnTheSelectedDay() {
+    func testFinalRecurrenceDayRequiresADatedEndOnTheSelectedDay() {
         let calendar = Calendar.equinoxGregorian(timeZone: TimeZone(secondsFromGMT: 0)!)
         let first = CalendarDate(year: 2026, monthIndex: 9, day: 5).date(in: calendar)
         let last = CalendarDate(year: 2026, monthIndex: 9, day: 7).date(in: calendar)
         let end = last.addingTimeInterval(86400 - 1)
-        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: first, ruleEndDates: [end], isDetached: false, calendar: calendar))
-        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: first.addingTimeInterval(86400), ruleEndDates: [end], isDetached: false, calendar: calendar))
-        XCTAssertTrue(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDates: [end], isDetached: false, calendar: calendar))
-        for ends: [Date?] in [[], [nil], [end, nil], [end, end.addingTimeInterval(86400)],
-                              [last.addingTimeInterval(-1)], [Date(timeIntervalSinceReferenceDate: .infinity)]] {
-            XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDates: ends, isDetached: false, calendar: calendar))
+        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: first, ruleEndDate: end, isDetached: false, calendar: calendar))
+        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: first.addingTimeInterval(86400), ruleEndDate: end, isDetached: false, calendar: calendar))
+        XCTAssertTrue(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDate: end, isDetached: false, calendar: calendar))
+        for invalidEnd: Date? in [nil, end.addingTimeInterval(86400), last.addingTimeInterval(-1),
+                                  Date(timeIntervalSinceReferenceDate: .infinity)] {
+            XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDate: invalidEnd, isDetached: false, calendar: calendar))
         }
-        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDates: [end], isDetached: true, calendar: calendar))
-        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: Date(timeIntervalSinceReferenceDate: .nan), ruleEndDates: [end], isDetached: false, calendar: calendar))
+        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: last, ruleEndDate: end, isDetached: true, calendar: calendar))
+        XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: Date(timeIntervalSinceReferenceDate: .nan), ruleEndDate: end, isDetached: false, calendar: calendar))
     }
 
     func testFinalRecurrenceDayUsesTheEventsTimeZoneAcrossDST() {
@@ -237,8 +239,8 @@ final class AgendaSectionsTests: XCTestCase {
             let start = CalendarDate(year: 2026, monthIndex: 10, day: 1).date(in: calendar)
             let nextDay = calendar.date(byAdding: .day, value: 1, to: start)!
             let end = nextDay.addingTimeInterval(-1)
-            XCTAssertTrue(isFinalRecurrenceDay(occurrenceDate: start, ruleEndDates: [end], isDetached: false, calendar: calendar))
-            XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: start, ruleEndDates: [nextDay], isDetached: false, calendar: calendar))
+            XCTAssertTrue(isFinalRecurrenceDay(occurrenceDate: start, ruleEndDate: end, isDetached: false, calendar: calendar))
+            XCTAssertFalse(isFinalRecurrenceDay(occurrenceDate: start, ruleEndDate: nextDay, isDetached: false, calendar: calendar))
         }
     }
 
@@ -277,7 +279,6 @@ final class AgendaSectionsTests: XCTestCase {
                 title: title,
                 location: location,
                 notes: nil,
-                hasNotes: false,
                 url: nil,
                 startDate: startDate,
                 endDate: endDate,
@@ -305,7 +306,7 @@ final class AgendaSectionsTests: XCTestCase {
             makeEvent(on: date, eventIdentifier: "event-a")
                 .representsSameOccurrence(as: makeEvent(on: date, eventIdentifier: "event-b"))
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             makeEvent(on: date, eventIdentifier: "event-a")
                 .representsSameOccurrence(as: makeEvent(on: date.addingDays(1), eventIdentifier: "event-a"))
         )
@@ -324,7 +325,8 @@ final class AgendaSectionsTests: XCTestCase {
         let day2 = start.addingDays(1)
         let sections = AgendaSections.sections(
             from: start,
-            days: 3,
+            through: start.addingDays(2),
+            pinnedDate: nil,
             showEmptyDays: false,
             eventsFor: { date in
                 date == day2 ? [makeEvent(on: date)] : []
@@ -338,7 +340,8 @@ final class AgendaSectionsTests: XCTestCase {
         let start = CalendarDate(year: 2026, monthIndex: 5, day: 14)
         let sections = AgendaSections.sections(
             from: start,
-            days: 2,
+            through: start.addingDays(1),
+            pinnedDate: nil,
             showEmptyDays: true,
             eventsFor: { _ in [] }
         )

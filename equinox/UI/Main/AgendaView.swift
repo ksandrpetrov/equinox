@@ -1,13 +1,5 @@
 import SwiftUI
 
-private struct PendingDeleteEvent: Identifiable {
-    let id: String
-    let eventIdentifier: String
-    let occurrenceStartDate: Date
-    let title: String
-    let isRecurring: Bool
-}
-
 enum AgendaContentState: Equatable {
     case hidden
     case loading
@@ -37,7 +29,7 @@ struct AgendaView: View {
     let metrics: SizeMetrics
     let height: CGFloat
 
-    @State private var pendingDelete: PendingDeleteEvent?
+    @State private var pendingDelete: DayEvent?
     @State private var scrollCoordinator = AgendaScrollCoordinator()
     @State private var sectionHeaderHeight: CGFloat = 0
     @Namespace private var scrollViewport
@@ -48,9 +40,15 @@ struct AgendaView: View {
     }
     var body: some View {
         let displayRange = scrollCoordinator.displayRange(anchor: appState.events.todayDate)
-        let sections = agendaSections
+        let sections = AgendaSections.sections(
+            from: displayRange.first, through: displayRange.last, pinnedDate: appState.events.selectedDate,
+            showEmptyDays: prefs.showDaysWithNoEvents, eventsFor: appState.events.events(for:)
+        )
         let contentState = contentState(hasVisibleEvents: sections.contains { !$0.events.isEmpty })
-        let focusedEventID = agendaFocusEventID(in: displayRange)
+        let today = appState.events.todayDate
+        let focusedEventID = contentState == .content && appState.events.selectedDate == today
+            ? AgendaFocus.focusEventID(from: today, in: sections, now: appState.events.currentTime)
+            : nil
         VStack(spacing: 0) {
             if contentState != .hidden {
                 AgendaHorizonControl(
@@ -90,21 +88,15 @@ struct AgendaView: View {
                                                     appState.panel.isEventDetailPresented = true
                                                 }
                                             )
-                                            .id(AgendaScrollTarget.event(id: event.id))
+                                            .id(AgendaScrollTarget.event(id: event.id, julian: section.date.julian))
                                             .contextMenu {
                                                 Button(String(localized: "Show Details", bundle: .equinox, comment: "Agenda context menu")) {
                                                     appState.panel.selectedEvent = event
                                                     appState.panel.isEventDetailPresented = true
                                                 }
-                                                if event.allowsDeletion, let eventIdentifier = event.eventIdentifier {
+                                                if event.allowsDeletion {
                                                     Button(String(localized: "Delete…", bundle: .equinox, comment: ""), role: .destructive) {
-                                                        pendingDelete = PendingDeleteEvent(
-                                                            id: event.id,
-                                                            eventIdentifier: eventIdentifier,
-                                                            occurrenceStartDate: event.startDate,
-                                                            title: event.title,
-                                                            isRecurring: event.isRecurring
-                                                        )
+                                                        pendingDelete = event
                                                     }
                                                 }
                                             }
@@ -114,6 +106,7 @@ struct AgendaView: View {
                                     AgendaSectionHeader(
                                         date: section.date,
                                         calendar: appState.calendar,
+                                        now: appState.events.currentTime,
                                         metrics: metrics,
                                         eventCount: section.events.count,
                                         isSelected: section.date == appState.events.selectedDate
@@ -192,21 +185,11 @@ struct AgendaView: View {
         .sheet(item: $pendingDelete) { pending in
             ModalConfirmDialog(
                 title: EventDeletionConfirmation.title(isRecurring: pending.isRecurring),
-                message: pending.title,
+                message: EventDeletionConfirmation.message(for: pending, calendar: appState.calendar),
                 confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
                 onConfirm: {
-                    let eventIdentifier = pending.eventIdentifier
-                    let occurrenceStartDate = pending.occurrenceStartDate
                     pendingDelete = nil
-                    Task {
-                        appState.panel.panelFeedback = nil
-                        if let error = await appState.deleteEvent(
-                            identifier: eventIdentifier,
-                            occurrenceStartDate: occurrenceStartDate
-                        ) {
-                            appState.panel.panelFeedback = error
-                        }
-                    }
+                    Task { await appState.deleteEventFromAgenda(pending) }
                 },
                 onCancel: {
                     pendingDelete = nil
@@ -253,9 +236,9 @@ struct AgendaView: View {
             Spacer(minLength: 0)
             if date == appState.events.selectedDate {
                 Button {
-                    presentNewEvent(on: date)
+                    appState.presentNewEvent(on: date)
                 } label: {
-                    Label(String(localized: "New Event", bundle: .equinox, comment: "Agenda empty day action"), systemImage: "plus")
+                    Label(appState.panel.newEventActionTitle, systemImage: "plus")
                 }
                 .buttonStyle(EquinoxButtonStyle(variant: .plain, size: .small))
             }
@@ -280,6 +263,7 @@ struct AgendaView: View {
             AgendaSectionHeader(
                 date: appState.events.selectedDate,
                 calendar: appState.calendar,
+                now: appState.events.currentTime,
                 metrics: metrics,
                 eventCount: 0,
                 isSelected: true
@@ -294,9 +278,9 @@ struct AgendaView: View {
                         .foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                     Button {
-                        presentNewEvent(on: appState.events.selectedDate)
+                        appState.presentNewEvent(on: appState.events.selectedDate)
                     } label: {
-                        Text(String(localized: "New Event", bundle: .equinox, comment: "Empty agenda CTA"))
+                        Text(appState.panel.newEventActionTitle)
                     }
                     .buttonStyle(EquinoxButtonStyle(variant: .prominent, size: .small))
                 }
@@ -343,17 +327,6 @@ struct AgendaView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var agendaSections: [(date: CalendarDate, events: [DayEvent])] {
-        let range = scrollCoordinator.displayRange(anchor: appState.events.todayDate)
-        return AgendaSections.sections(
-            from: range.first,
-            through: range.last,
-            pinnedDate: appState.events.selectedDate,
-            showEmptyDays: prefs.showDaysWithNoEvents,
-            eventsFor: appState.events.events(for:)
-        )
-    }
-
     private func contentState(hasVisibleEvents: Bool) -> AgendaContentState {
         AgendaContentState.resolve(
             accessStatus: appState.events.calendarAccessStatus,
@@ -372,22 +345,6 @@ struct AgendaView: View {
         )
     }
 
-    private func agendaFocusEventID(
-        in range: (first: CalendarDate, last: CalendarDate)
-    ) -> String? {
-        guard appState.events.selectedDate == appState.events.todayDate else { return nil }
-        return AgendaFocus.focusEventID(
-            from: appState.events.todayDate,
-            through: range.last,
-            eventsFor: appState.events.events(for:),
-            now: appState.events.currentTime
-        )
-    }
-
-    private func presentNewEvent(on date: CalendarDate) {
-        appState.panel.newEventInitialDate = date
-        appState.panel.isNewEventSheetPresented = true
-    }
 }
 
 private struct AgendaViewportObservation: Equatable {

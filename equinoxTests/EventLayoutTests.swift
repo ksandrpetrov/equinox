@@ -7,6 +7,83 @@ private actor JoinResolutionRecorder {
 }
 
 final class EventLayoutTests: XCTestCase {
+    func testRowsAndIdentifiersSurviveBothVisitsToTheSameDate() async throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
+        let midnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:00:00Z"))
+        let first = CalendarDate(year: 1987, monthIndex: 9, day: 24)
+        let second = first.addingDays(1)
+        // The clock went from 00:00:59 on the 25th to 23:01 on the 24th.
+        let start = midnight.addingTimeInterval(-30)
+        let end = midnight.addingTimeInterval(3630)
+        let meeting = source(identifier: "meeting", start: start, end: end, notes: "https://zoom.us/j/123")
+        let holiday = source(identifier: "holiday", start: midnight, end: second.addingDays(1).date(in: calendar), isAllDay: true)
+        func fetch(_ lower: CalendarDate, _ upper: CalendarDate) async -> [Date: [DayEvent]] {
+            await DayEventBuilder.buildDayEvents(from: [meeting, holiday], rangeStart: lower.date(in: calendar),
+                                                  rangeEnd: EventFetchRange.queryEnd(after: upper, calendar: calendar),
+                                                  calendar: calendar, resolveNativeJoinURL: { _ in nil })
+        }
+        let together = await fetch(first, second)
+        var ids = Set<String>()
+        for (day, expected) in [(first, [-30, 0, 60, 3600]), (second, [0, 60, 3600, 3630])] {
+            let key = day.date(in: calendar)
+            let rows = try XCTUnwrap(together[key])
+            let times = rows.filter { $0.eventIdentifier == "meeting" }
+            XCTAssertEqual(times.flatMap { [$0.slotStartDate, $0.slotEndDate] }, expected.map { midnight.addingTimeInterval(Double($0)) })
+            XCTAssertTrue(times.allSatisfy { !$0.displaysAsAllDay })
+            XCTAssertEqual(rows.filter { $0.isEventAllDay }.count, day == second ? 1 : 0)
+            XCTAssertEqual(Set(times.map(\.id)).count, times.count)
+            ids.formUnion(times.map(\.id))
+            let separate = await fetch(day, day)
+            XCTAssertEqual(separate[key], rows, "A narrower fetch must keep the complete rows and their identities")
+        }
+        XCTAssertEqual(ids.count, 4)
+    }
+
+    func testEventInsidePreviousEveningRepeatedAfterMidnightKeepsItsDayAndDuration() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
+        // At 00:01 on October 25, 1987 the clock returned to October 24 at 23:01.
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:15:00Z"))
+        let end = start.addingTimeInterval(1800)
+        let localDay = CalendarDate(year: 1987, monthIndex: 9, day: 24)
+        let slots = layoutEventDaySlots(event: .init(startDate: start, endDate: end, isAllDay: false),
+                                        rangeStart: start, rangeEnd: end, calendar: calendar)
+        let rollback = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:01:00Z"))
+        XCTAssertEqual(slots, [EventDaySlot(dayStart: localDay.date(in: calendar), segmentStart: rollback, startDate: start,
+                                           endDate: end, displaysAsAllDay: false)])
+    }
+
+    func testPointEventBelongsToExactlyOneFetchRangeOnAMidnightDSTJump() async throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Havana")))
+        let day = CalendarDate(year: 2026, monthIndex: 2, day: 8)
+        let instant = day.date(in: calendar)
+        XCTAssertEqual(calendar.component(.hour, from: instant), 1)
+        let point = source(identifier: "point", start: instant, end: instant)
+        let preceding = await DayEventBuilder.buildDayEvents(
+            from: [point], rangeStart: day.addingDays(-1).date(in: calendar), rangeEnd: instant,
+            calendar: calendar, resolveNativeJoinURL: { _ in nil }
+        )
+        XCTAssertTrue(preceding.isEmpty)
+        let selected = await DayEventBuilder.buildDayEvents(
+            from: [point], rangeStart: instant, rangeEnd: day.addingDays(1).date(in: calendar),
+            calendar: calendar, resolveNativeJoinURL: { _ in nil }
+        )
+        let event = try XCTUnwrap(selected[instant]?.first)
+        XCTAssertEqual(selected.values.flatMap { $0 }.count, 1)
+        XCTAssertEqual(event.slotStartDate, instant)
+        XCTAssertEqual(event.slotEndDate, instant)
+        XCTAssertFalse(event.displaysAsAllDay)
+    }
+
+    func testReversedEventAndEmptyFetchWindowStayEmpty() {
+        let calendar = Calendar.equinoxGregorian(timeZone: .gmt)
+        let start = CalendarDate(year: 2026, monthIndex: 0, day: 1).date(in: calendar)
+        let end = start.addingTimeInterval(3600)
+        XCTAssertTrue(layoutEventDaySlots(event: .init(startDate: end, endDate: start, isAllDay: false),
+                                          rangeStart: start, rangeEnd: end, calendar: calendar).isEmpty)
+        XCTAssertTrue(layoutEventDaySlots(event: .init(startDate: start, endDate: start, isAllDay: false),
+                                          rangeStart: start, rangeEnd: start, calendar: calendar).isEmpty)
+    }
+
     func testSlotsRespectDayIntervalsAtEveryKnownTimeZoneTransition() throws {
         let formatter = ISO8601DateFormatter()
         let first = try XCTUnwrap(formatter.date(from: "2025-01-01T00:00:00Z"))
@@ -108,7 +185,7 @@ final class EventLayoutTests: XCTestCase {
         DayEventSource(
             fields: EventKitEventFields(
                 eventIdentifier: identifier, calendarItemIdentifier: identifier, title: "QA \(identifier)",
-                location: nil, notes: notes, hasNotes: notes != nil, url: nil,
+                location: nil, notes: notes, url: nil,
                 startDate: start, endDate: end, isAllDay: isAllDay,
                 calendarIdentifier: "work", calendarTitle: "Work", isRecurring: identifier == "series",
                 allowsContentModifications: true, participationRawValue: nil
@@ -157,6 +234,14 @@ final class EventLayoutTests: XCTestCase {
                         event: EventLayoutInput(startDate: start, endDate: end, isAllDay: false),
                         rangeStart: rangeStart, rangeEnd: rangeEnd, calendar: calendar
                     )
+                    if duration == 0 {
+                        let expected = (rangeStart..<rangeEnd).contains(start)
+                            ? [EventDaySlot(dayStart: calendar.startOfDay(for: start), segmentStart: calendar.startOfDay(for: start),
+                                            startDate: start, endDate: start, displaysAsAllDay: false)]
+                            : []
+                        XCTAssertEqual(slots, expected, "\(zone): point at offset \(offset)")
+                        continue
+                    }
                     let expectedStart = max(start, rangeStart)
                     let expectedEnd = min(end, rangeEnd)
                     if expectedStart >= expectedEnd {
@@ -234,6 +319,18 @@ final class EventLayoutTests: XCTestCase {
         let beta = sortKey(isEventAllDay: false, isSlotAllDay: false, calendarTitle: "Beta", startDate: start)
         XCTAssertTrue(precedesInDisplayOrder(alpha, beta))
         XCTAssertFalse(precedesInDisplayOrder(beta, alpha))
+    }
+
+    func testSimultaneousEventsPreserveFoundationOrderForDifferentUnicodeSpellings() {
+        let composed = "Événement"
+        let decomposed = "E\u{301}vénement"
+        let start = Date(timeIntervalSince1970: 100)
+        let first = sortKey(calendarTitle: "Work", startDate: start, title: composed, id: "a")
+        let second = sortKey(calendarTitle: "Work", startDate: start, title: decomposed, id: "z")
+        let collation = composed.localizedStandardCompare(decomposed)
+        // When the platform collates them equally, the stable identifier breaks the tie.
+        XCTAssertEqual(precedesInDisplayOrder(first, second), collation != .orderedDescending)
+        XCTAssertEqual(precedesInDisplayOrder(second, first), collation == .orderedDescending)
     }
 
     func testSimultaneousEventsInSameCalendarSortByTitleThenIdentifier() {

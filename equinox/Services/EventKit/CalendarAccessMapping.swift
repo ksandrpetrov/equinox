@@ -9,6 +9,10 @@ enum CalendarAccessMapping {
         case restricted
         case denied
         case unknown
+
+        var canRequestFullAccess: Bool {
+            self == .notDetermined || self == .writeOnly
+        }
     }
 
     static func accessKind(for status: EKAuthorizationStatus) -> AccessKind {
@@ -28,8 +32,8 @@ enum CalendarAccessMapping {
         }
     }
 
-    static func guiAccessStatus() -> CalendarAccessStatus {
-        guiStatus(for: accessKind(for: EKEventStore.authorizationStatus(for: .event)))
+    static func currentKind() -> AccessKind {
+        accessKind(for: EKEventStore.authorizationStatus(for: .event))
     }
 
     static func guiStatus(for kind: AccessKind) -> CalendarAccessStatus {
@@ -45,11 +49,5 @@ enum CalendarAccessMapping {
         case .unknown:
             return .notDetermined
         }
-    }
-}
-
-extension CalendarAccessStatus {
-    static func from(_ status: EKAuthorizationStatus) -> CalendarAccessStatus {
-        CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.accessKind(for: status))
     }
 }

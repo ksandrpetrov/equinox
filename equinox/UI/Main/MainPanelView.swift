@@ -78,14 +78,27 @@ struct MainPanelView: View {
             PanelCommandBar(appState: appState, metrics: metrics)
                 .padding(.bottom, EquinoxDesign.spacingSM)
 
-            if let feedback = appState.panel.panelFeedback {
+            switch appState.panel.panelFeedback {
+            case .error(let message):
                 EquinoxBanner(
-                    message: feedback,
+                    message: message,
                     style: .error,
                     actionTitle: String(localized: "Dismiss", bundle: .equinox, comment: "Panel error dismiss action"),
-                    action: { appState.panel.panelFeedback = nil }
+                    action: appState.dismissPanelFeedback
                 )
-                    .padding(.bottom, EquinoxDesign.spacingXS)
+                .padding(.bottom, EquinoxDesign.spacingXS)
+            case let .savedToHiddenCalendar(_, title, _):
+                EquinoxBanner(
+                    message: String(format: String(localized: "Event saved to hidden calendar “%@”.", bundle: .equinox,
+                                                   comment: "Saved event is outside the current calendar filter"), title),
+                    style: .info,
+                    actionTitle: String(localized: "Show in agenda", bundle: .equinox, comment: "Reveal the saved event"),
+                    action: { Task { await appState.showSavedEventInAgenda() } },
+                    onDismiss: appState.dismissPanelFeedback
+                )
+                .padding(.bottom, EquinoxDesign.spacingXS)
+            case nil:
+                EmptyView()
             }
 
             PanelStateOverlay(appState: appState)
@@ -111,7 +124,7 @@ private struct PanelLayoutState: Equatable {
     let showsAgenda: Bool
     let calendarRowCount: Int
     let agendaHeightRatio: Double
-    let panelFeedback: String?
+    let panelFeedback: PanelFeedback?
     let accessStatus: Int
     let hasCompletedInitialLoad: Bool
     let fetchError: String?

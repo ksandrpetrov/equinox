@@ -107,6 +107,20 @@ final class AgendaFocusTests: XCTestCase {
         XCTAssertEqual(AgendaFocus.temporalState(for: upcoming, now: now), .upcoming)
     }
 
+    func testOvernightEventHighlightsOnlyTheCurrentAgendaRow() {
+        let midnight = now
+        let start = midnight.addingTimeInterval(-3_600)
+        let end = midnight.addingTimeInterval(3_600)
+        let evening = makeEvent(id: "evening", start: start, end: end, slot: start..<midnight)
+        let morning = makeEvent(id: "morning", start: start, end: end, slot: midnight..<end)
+
+        XCTAssertEqual(AgendaFocus.temporalState(for: evening, now: start), .ongoing)
+        XCTAssertEqual(AgendaFocus.temporalState(for: morning, now: start), .upcoming)
+        XCTAssertEqual(AgendaFocus.temporalState(for: evening, now: midnight), .past)
+        XCTAssertEqual(AgendaFocus.temporalState(for: morning, now: midnight), .ongoing)
+        XCTAssertNil(AgendaFocus.focusEventID(in: [evening], now: midnight))
+    }
+
     func testPrefersEarlierOngoingWhenOverlapping() {
         let first = makeEvent(id: "first", start: now.addingTimeInterval(-1800), end: now.addingTimeInterval(1800))
         let second = makeEvent(id: "second", start: now.addingTimeInterval(-900), end: now.addingTimeInterval(900))
@@ -117,18 +131,38 @@ final class AgendaFocusTests: XCTestCase {
         )
     }
 
+    func testEqualEligibleStartsKeepTheirDisplayOrder() {
+        for offset in [-300.0, 300.0] {
+            let start = now.addingTimeInterval(offset)
+            let first = makeEvent(id: "b", start: start, end: now.addingTimeInterval(900))
+            let second = makeEvent(id: "a", start: start, end: now.addingTimeInterval(1200))
+            XCTAssertEqual(AgendaFocus.focusEventID(in: [first, second], now: now), first.id)
+            XCTAssertEqual(AgendaFocus.focusEventID(in: [second, first], now: now), second.id)
+        }
+    }
+
     // MARK: - Cross-day focus
 
     private let today = CalendarDate(year: 2023, monthIndex: 10, day: 14)
     private let day: TimeInterval = 86_400
 
     private func crossDayFocus(_ eventsByDate: [CalendarDate: [DayEvent]]) -> String? {
-        AgendaFocus.focusEventID(
-            from: today,
-            through: today.addingDays(45),
-            eventsFor: { eventsByDate[$0] ?? [] },
-            now: now
+        let sections = AgendaSections.sections(
+            from: today, through: today.addingDays(45), pinnedDate: today,
+            showEmptyDays: false, eventsFor: { eventsByDate[$0] ?? [] }
         )
+        return AgendaFocus.focusEventID(from: today, in: sections, now: now)
+    }
+
+    func testTodayWhileAgendaStillShowsAFarFutureRangeHasNoFocusedRow() {
+        let last = CalendarDate.maximumSupported
+        let start = last.date(in: .equinoxGregorian(timeZone: .gmt))
+        let meeting = makeEvent(id: "distant", start: start, end: start.addingTimeInterval(3_600))
+        let sections = AgendaSections.sections(
+            from: last.addingDays(-14), through: last, pinnedDate: today,
+            showEmptyDays: true, eventsFor: { $0 == last ? [meeting] : [] }
+        )
+        XCTAssertNil(AgendaFocus.focusEventID(from: today, in: sections, now: now))
     }
 
     func testCrossDayFocusesTomorrowWhenTodayAllPast() {
@@ -180,7 +214,8 @@ final class AgendaFocusTests: XCTestCase {
         end: Date,
         isEventAllDay: Bool = false,
         isSlotAllDay: Bool = false,
-        participationStatus: EventParticipationStatus? = nil
+        participationStatus: EventParticipationStatus? = nil,
+        slot: Range<Date>? = nil
     ) -> DayEvent {
         DayEvent(
             id: id,
@@ -192,8 +227,8 @@ final class AgendaFocusTests: XCTestCase {
             url: nil,
             startDate: start,
             endDate: end,
-            slotStartDate: start,
-            slotEndDate: end,
+            slotStartDate: slot?.lowerBound ?? start,
+            slotEndDate: slot?.upperBound ?? end,
             isEventAllDay: isEventAllDay,
             isSlotAllDay: isSlotAllDay,
             joinURL: nil,

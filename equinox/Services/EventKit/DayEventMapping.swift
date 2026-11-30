@@ -6,14 +6,14 @@ enum DayEventMapping {
         calendarColorComponents: (red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat),
         slot: EventDaySlot,
         joinURL: URL?,
-        dayKey: Date
+        sourceJoinURL: URL? = nil
     ) -> DayEvent {
         let components = calendarColorComponents
-        let syntheticID: String
-        if let eventID = fields.eventIdentifier {
-            syntheticID = "\(dayKey.timeIntervalSince1970)-\(eventID)-\(fields.startDate.timeIntervalSince1970)"
-        } else {
-            syntheticID = "\(dayKey.timeIntervalSince1970)-\(fields.calendarItemIdentifier)-\(fields.startDate.timeIntervalSince1970)"
+        let eventID = fields.eventIdentifier ?? fields.calendarItemIdentifier
+        let occurrence = fields.originalOccurrenceDate ?? fields.startDate
+        var syntheticID = "\(slot.segmentStart.timeIntervalSince1970)-\(eventID)-\(occurrence.timeIntervalSince1970)"
+        if fields.isRecurring && fields.originalOccurrenceDate == nil {
+            syntheticID += "-unresolved-\(fields.calendarItemIdentifier)"
         }
         return DayEvent(
             id: syntheticID,
@@ -38,7 +38,9 @@ enum DayEventMapping {
             calendarColorAlpha: components.alpha,
             isRecurring: fields.isRecurring,
             allowsContentModifications: fields.allowsContentModifications,
-            participationStatus: EventParticipationMapping.status(eventKitRawValue: fields.participationRawValue)
+            participationStatus: EventParticipationMapping.status(eventKitRawValue: fields.participationRawValue),
+            originalOccurrenceDate: fields.originalOccurrenceDate,
+            sourceJoinURL: sourceJoinURL
         )
     }
 }

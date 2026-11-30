@@ -1,5 +1,13 @@
 import Foundation
 
+/// One uninterrupted visit to a local date. The same civil date can have two visits.
+struct CivilDaySegment {
+    let dayStart: Date
+    let start: Date
+    let end: Date
+    let bordersDateRollback: Bool
+}
+
 extension Calendar {
     /// Calendar used for Equinox civil-date arithmetic.
     ///
@@ -15,6 +23,51 @@ extension Calendar {
         calendar.locale = locale
         calendar.timeZone = timeZone
         return calendar
+    }
+
+    /// Foundation's same-day comparison uses a continuous interval and can disagree
+    /// in either direction when a rollback brings back the previous calendar date.
+    func isSameCivilDay(_ first: Date, _ second: Date) -> Bool {
+        startOfDay(for: first) == startOfDay(for: second)
+    }
+
+    /// A rollback can revisit the previous date only if it takes the clock
+    /// back by more than the time elapsed since the first midnight.
+    func repeatedSegment(afterMidnight midnight: Date) -> CivilDaySegment? {
+        let zone = timeZone
+        guard let transition = zone.nextDaylightSavingTimeTransition(after: midnight) else { return nil }
+        let setback = zone.secondsFromGMT(for: midnight) - zone.secondsFromGMT(for: transition)
+        guard transition.timeIntervalSince(midnight) < TimeInterval(setback) else { return nil }
+        return equinoxDaySegment(for: transition)
+    }
+
+    func equinoxDaySegment(for instant: Date) -> CivilDaySegment? {
+        guard let day = dateInterval(of: .day, for: instant) else { return nil }
+        let zone = timeZone
+        let offset = zone.secondsFromGMT(for: day.start)
+        if instant < day.end, offset == zone.secondsFromGMT(for: day.end) {
+            return CivilDaySegment(dayStart: day.start, start: day.start, end: day.end, bordersDateRollback: false)
+        }
+
+        // After a forward jump across midnight Foundation can end the day too late.
+        // After a rollback its end can precede the instant, even by a whole date.
+        var end = startOfDay(for: day.end)
+        if instant >= end {
+            let repeatedSeconds = zone.secondsFromGMT(for: end) - zone.secondsFromGMT(for: instant)
+            let followingDate = CalendarDate(date: instant, calendar: self).addingDays(1).date(in: self)
+            end = max(followingDate, end.addingTimeInterval(Double(repeatedSeconds)))
+        }
+        guard end > instant else { return nil }
+        guard offset > zone.secondsFromGMT(for: end),
+              let rollback = zone.nextDaylightSavingTimeTransition(after: day.start), rollback < end,
+              CalendarDate(date: rollback, calendar: self) < CalendarDate(date: rollback.addingTimeInterval(-1), calendar: self)
+        else { return CivilDaySegment(dayStart: day.start, start: day.start, end: end, bordersDateRollback: false) }
+
+        if instant < rollback {
+            return CivilDaySegment(dayStart: day.start, start: day.start, end: rollback, bordersDateRollback: true)
+        }
+        let repeatedMidnight = day.start.addingTimeInterval(TimeInterval(offset - zone.secondsFromGMT(for: rollback)))
+        return CivilDaySegment(dayStart: day.start, start: max(rollback, repeatedMidnight), end: end, bordersDateRollback: true)
     }
 }
 
@@ -54,18 +107,20 @@ struct CalendarDate: Equatable, Hashable, Sendable {
         CalendarDate(date: Date(), calendar: calendar)
     }
 
+    /// Navigation uses civil dates. Writing a local event additionally requires
+    /// that the time zone actually reached that date (Apia skipped 2011-12-30).
+    func exists(in calendar: Calendar) -> Bool {
+        guard isValid, let resolved = calendar.date(from: midnightComponents) else { return false }
+        return CalendarDate(date: resolved, calendar: calendar) == self
+    }
+
     func date(in calendar: Calendar) -> Date {
-        var components = DateComponents()
-        components.era = 1
-        components.year = year
-        components.month = monthIndex + 1
-        components.day = day
-        components.hour = 0
-        components.minute = 0
-        components.second = 0
-        components.nanosecond = 0
-        let nsDate = calendar.date(from: components)!
-        return calendar.startOfDay(for: nsDate)
+        calendar.startOfDay(for: calendar.date(from: midnightComponents)!)
+    }
+
+    private var midnightComponents: DateComponents {
+        DateComponents(era: 1, year: year, month: monthIndex + 1, day: day,
+                       hour: 0, minute: 0, second: 0, nanosecond: 0)
     }
 
     func addingDays(_ days: Int) -> CalendarDate {

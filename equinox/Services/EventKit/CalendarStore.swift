@@ -2,7 +2,8 @@ import EventKit
 import Foundation
 
 actor CalendarStore: CalendarEventStore {
-    private let store = EKEventStore()
+    private let store: EKEventStore
+    private let currentAccessKind: @Sendable () -> CalendarAccessMapping.AccessKind
     private let calendar: Calendar
     private let isNativeAppInstalled: NativeAppInstalledChecker
     private var externalChangeHandler: (@Sendable () -> Void)?
@@ -10,23 +11,25 @@ actor CalendarStore: CalendarEventStore {
     private nonisolated(unsafe) var storeObserver: NSObjectProtocol?
 
     private var fetchCache = EventFetchCache()
-    private var calendarSelection = CalendarSelectionService()
+    private var calendarSelection: CalendarSelectionService
     private var previousAccessStatus: CalendarAccessStatus?
     private var needsPreparation = true
     private var hasCompletedInitialLoad = false
 
-    var hasCalendarAccess: Bool {
+    private var hasCalendarAccess: Bool {
         accessStatus() == .authorized
     }
 
-    func accessStatus() -> CalendarAccessStatus {
-        let status = CalendarAccessMapping.guiAccessStatus()
-        if status != previousAccessStatus {
-            previousAccessStatus = status
+    private func accessStatus(for kind: CalendarAccessMapping.AccessKind? = nil) -> CalendarAccessStatus {
+        let status = CalendarAccessMapping.guiStatus(for: kind ?? currentAccessKind())
+        guard status != previousAccessStatus else { return status }
+        previousAccessStatus = status
+        if status.isAuthorized {
             invalidateEvents()
-        }
-        if !status.isAuthorized {
+        } else {
             fetchCache.clearEvents()
+            calendarSelection.clearEntries()
+            needsPreparation = true
             hasCompletedInitialLoad = false
         }
         return status
@@ -34,14 +37,20 @@ actor CalendarStore: CalendarEventStore {
 
     init(
         calendar: Calendar,
-        isNativeAppInstalled: @escaping NativeAppInstalledChecker = NativeJoinURLResolver.defaultInstalledChecker
+        isNativeAppInstalled: @escaping NativeAppInstalledChecker = NativeJoinURLResolver.defaultInstalledChecker,
+        store: sending EKEventStore = EKEventStore(),
+        calendarSelection: sending CalendarSelectionService = CalendarSelectionService(),
+        currentAccessKind: @escaping @Sendable () -> CalendarAccessMapping.AccessKind = CalendarAccessMapping.currentKind
     ) {
         self.calendar = calendar
         self.isNativeAppInstalled = isNativeAppInstalled
+        self.store = store
+        self.calendarSelection = calendarSelection
+        self.currentAccessKind = currentAccessKind
 
         storeObserver = NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
-            object: nil,
+            object: store,
             queue: .main
         ) { [weak self] _ in
             Task { await self?.handleExternalChange() }
@@ -66,12 +75,13 @@ actor CalendarStore: CalendarEventStore {
         let status = accessStatus()
         return CalendarStoreSnapshot(
             accessStatus: status,
-            eventsByDate: status.isAuthorized ? fetchCache.selectedCalendarEvents(calendar: calendar) : [:],
+            eventsByDate: status.isAuthorized ? fetchCache.selectedCalendarEvents : [:],
             calendarEntries: status.isAuthorized ? calendarSelection.calendarEntries : [],
             defaultCalendarIdentifier: status.isAuthorized ? defaultCalendarIdentifierForNewEvents() : nil,
             hasSelectedCalendars: status.isAuthorized && calendarSelection.hasSelectedCalendars(),
             lastFetchError: fetchCache.lastFetchError,
-            hasCompletedInitialLoad: hasCompletedInitialLoad
+            hasCompletedInitialLoad: hasCompletedInitialLoad,
+            fetchedDayJulians: fetchCache.fetchedDayJulians
         )
     }
 
@@ -82,30 +92,19 @@ actor CalendarStore: CalendarEventStore {
     }
 
     func requestCalendarAccessIfNeeded() async -> Bool {
-        switch accessStatus() {
-        case .authorized:
-            return true
-        case .denied, .restricted:
-            fetchCache.clearEvents()
-            return false
-        case .notDetermined:
-            break
-        }
+        // Write-only permission still allows a full-access request for this read/write UI.
+        let kind = currentAccessKind()
+        let status = accessStatus(for: kind)
+        guard kind.canRequestFullAccess else { return status.isAuthorized }
 
-        let granted = await withCheckedContinuation { continuation in
+        return await withCheckedContinuation { continuation in
             store.requestFullAccessToEvents { @Sendable granted, _ in
                 continuation.resume(returning: granted)
             }
         }
-
-        if granted {
-            return true
-        }
-        fetchCache.clearEvents()
-        return false
     }
 
-    func fetchEvents(first: CalendarDate, last: CalendarDate, refetch: Bool = false) async -> Bool {
+    func fetchEvents(first: CalendarDate, last: CalendarDate, refetch: Bool) async -> Bool {
         guard first.isValid, last.isValid, first <= last else { return false }
         guard hasCalendarAccess else { return false }
         if needsPreparation || refetch { prepareStore() }
@@ -117,26 +116,20 @@ actor CalendarStore: CalendarEventStore {
         )
         guard primarySucceeded, fetchCache.revision == revision else { return false }
 
-        let today = CalendarDate.today(calendar: calendar)
-        let meetingMonitorLast = min(today.addingDays(1), CalendarDate.maximumSupported)
+        let meetingDays = EventFetchRange.meetingMonitorDays(now: Date(), calendar: calendar)
         var retainedRanges = [(first: first, last: last)]
-        if today < first || meetingMonitorLast > last {
+        if meetingDays.first < first || meetingDays.last > last {
             let todaySucceeded = await fetchEventsWithStartDate(
-                today,
-                endDate: meetingMonitorLast,
-                refetch: refetch
+                meetingDays.first,
+                endDate: meetingDays.last,
+                refetch: false
             )
             guard todaySucceeded, fetchCache.revision == revision else { return false }
-            retainedRanges.append((first: today, last: meetingMonitorLast))
+            retainedRanges.append(meetingDays)
         }
-        fetchCache.retainEvents(inside: retainedRanges, calendar: calendar)
-        applyCalendarFilter()
+        guard fetchCache.publishFetchedEvents(inside: retainedRanges) else { return false }
         hasCompletedInitialLoad = true
         return true
-    }
-
-    func refetchAll(first: CalendarDate, last: CalendarDate) async -> Bool {
-        await fetchEvents(first: first, last: last, refetch: true)
     }
 
     func createEvent(from draft: NewEventDraft) throws {
@@ -151,21 +144,32 @@ actor CalendarStore: CalendarEventStore {
         let event = EKEvent(eventStore: store)
         EventKitMutation.applyCreate(from: draft, to: event, calendar: ekCalendar)
 
-        try store.save(event, span: .thisEvent, commit: true)
-        invalidateEvents()
+        try commit(reportingLostReplyAs: .saveUnconfirmed) {
+            try store.save(event, span: .thisEvent, commit: true)
+        }
     }
 
-    func deleteEvent(identifier: String, occurrenceStartDate: Date) throws {
+    func deleteEvent(_ target: EventDeletionTarget) throws {
         guard hasCalendarAccess else { throw CalendarStoreError.calendarAccessRequired }
-        guard occurrenceStartDate.timeIntervalSinceReferenceDate.isFinite else {
+        guard target.startDate.timeIntervalSinceReferenceDate.isFinite,
+              target.occurrenceDate?.timeIntervalSinceReferenceDate.isFinite != false else {
             throw CalendarStoreError.eventNotFound
         }
-        guard let event = eventOccurrence(
-            identifier: identifier,
-            occurrenceStartDate: occurrenceStartDate
-        ) else {
+        guard let initial = eventOccurrence(matching: target) else {
             throw CalendarStoreError.eventNotFound
         }
+        let deletion = try EventKitMutation.deletion(of: initial, calendar: calendar,
+                                                    matching: { $0.matchesDeletionTarget(target) }) { window in
+            let predicate = store.predicateForEvents(withStart: window.start, end: window.end, calendars: [initial.calendar])
+            let itemID = initial.calendarItemIdentifier
+            let externalID = initial.calendarItemExternalIdentifier
+            return store.events(matching: predicate).filter { candidate in
+                candidate.eventIdentifier == target.identifier ||
+                    candidate.calendarItemIdentifier == itemID ||
+                    (externalID != nil && candidate.calendarItemExternalIdentifier == externalID)
+            }
+        }
+        let event = deletion.event
         if EventParticipationMapping.isDeclinedParticipation(
             eventKitRawValue: event.equinoxParticipationRawValue
         ) {
@@ -174,19 +178,9 @@ actor CalendarStore: CalendarEventStore {
         guard event.calendar.allowsContentModifications else {
             throw CalendarStoreError.readOnlyCalendar
         }
-        var eventCalendar = calendar
-        if let timeZone = event.timeZone { eventCalendar.timeZone = timeZone }
-        let isFinalDay = isFinalRecurrenceDay(
-            occurrenceDate: event.occurrenceDate ?? occurrenceStartDate,
-            ruleEndDates: (event.recurrenceRules ?? []).map { $0.recurrenceEnd?.endDate },
-            isDetached: event.isDetached,
-            calendar: eventCalendar
-        )
-        // On macOS, removing the final dated occurrence with .thisEvent can restore
-        // excluded earlier dates as a standalone event. Truncation preserves those
-        // exclusions and affects only this occurrence when every rule ends on its day.
-        try store.remove(event, span: isFinalDay ? .futureEvents : .thisEvent, commit: true)
-        invalidateEvents()
+        try commit(reportingLostReplyAs: .deletionUnconfirmed) {
+            try store.remove(event, span: deletion.span, commit: true)
+        }
     }
 
     func updateSelectedCalendar(identifier: String, selected: Bool) async {
@@ -196,7 +190,7 @@ actor CalendarStore: CalendarEventStore {
     }
 
     func resetCalendarSelection() {
-        calendarSelection = CalendarSelectionService()
+        calendarSelection.clearEntries()
         invalidateEvents()
         guard hasCalendarAccess else {
             applyCalendarFilter()
@@ -213,6 +207,17 @@ actor CalendarStore: CalendarEventStore {
     }
 
     // MARK: - Private
+
+    private func commit(reportingLostReplyAs unconfirmed: CalendarStoreError, _ write: () throws -> Void) throws {
+        do {
+            try write()
+        } catch {
+            guard EventKitMutation.lostReply(error as NSError) else { throw error }
+            invalidateEvents()
+            throw unconfirmed
+        }
+        invalidateEvents()
+    }
 
     private func invalidateEvents() {
         fetchCache.invalidate()
@@ -231,7 +236,11 @@ actor CalendarStore: CalendarEventStore {
     private func prepareStore() {
         fetchCache.invalidate()
         refreshEventKitStore()
+        let previousSelection = calendarSelection.selectedCalendarIDs()
         calendarSelection.refresh(from: store)
+        if calendarSelection.selectedCalendarIDs() != previousSelection {
+            applyCalendarFilter()
+        }
         needsPreparation = false
     }
 
@@ -240,23 +249,22 @@ actor CalendarStore: CalendarEventStore {
         store.refreshSourcesIfNecessary()
     }
 
-    private func eventOccurrence(identifier: String, occurrenceStartDate: Date) -> EKEvent? {
-        if let directMatch = store.event(withIdentifier: identifier),
-           directMatch.startDate == occurrenceStartDate {
+    private func eventOccurrence(matching target: EventDeletionTarget) -> EKEvent? {
+        if let directMatch = store.event(withIdentifier: target.identifier),
+           directMatch.refresh(),
+           directMatch.matchesDeletionTarget(target) {
             return directMatch
         }
 
-        // EventKit documents `event(withIdentifier:)` as returning the first matching
-        // occurrence. Query around the captured start date so deleting a recurring event
-        // removes the occurrence the user actually selected.
+        // Identifier lookup returns the first repeat. A detached occurrence can share
+        // its displayed start with another repeat, so also verify the original date.
+        guard let sourceCalendar = store.calendar(withIdentifier: target.calendarIdentifier) else { return nil }
         let predicate = store.predicateForEvents(
-            withStart: occurrenceStartDate.addingTimeInterval(-1),
-            end: occurrenceStartDate.addingTimeInterval(1),
-            calendars: nil
+            withStart: target.startDate.addingTimeInterval(-1),
+            end: target.startDate.addingTimeInterval(1),
+            calendars: [sourceCalendar]
         )
-        return store.events(matching: predicate).first {
-            $0.eventIdentifier == identifier && $0.startDate == occurrenceStartDate
-        }
+        return store.events(matching: predicate).first { $0.matchesDeletionTarget(target) }
     }
 
     private func fetchEventsWithStartDate(
@@ -276,35 +284,37 @@ actor CalendarStore: CalendarEventStore {
         }
 
         let revision = fetchCache.revision
-        let cals = calendarSelection.validCalendars(from: store)
-        var newEventsForDate: [Date: [DayEvent]] = [:]
-        if !cals.isEmpty {
-            for chunk in EventFetchRange.chunks(first: fetchRange.fetchStart, last: fetchRange.fetchEnd) {
-                let rangeStart = chunk.first.date(in: calendar)
-                let rangeEnd = chunk.last.addingDays(1).date(in: calendar)
-                let predicate = store.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: cals)
-                let sources = store.events(matching: predicate).map(DayEventSource.extract(from:))
-                let chunkEvents = await DayEventBuilder.buildDayEvents(
-                    from: sources,
-                    rangeStart: rangeStart,
-                    rangeEnd: rangeEnd,
-                    calendar: calendar,
-                    resolveNativeJoinURL: { [isNativeAppInstalled] url in
-                        await NativeJoinURLResolver.resolveNativeJoinURL(from: url, isAppInstalled: isNativeAppInstalled)
-                    }
-                )
-                guard hasCalendarAccess, fetchCache.revision == revision else { return false }
-                newEventsForDate.merge(chunkEvents) { _, new in new }
-            }
-        }
-        guard fetchCache.commitFetch(newEventsForDate, plan: fetchRange, calendar: calendar) else {
+        guard let cals = calendarSelection.validCalendars(resolve: store.calendar(withIdentifier:)) else {
+            fetchCache.lastFetchError = CalendarStoreError.calendarNotFound.localizedDescription
             return false
         }
-        return true
+        if cals.isEmpty {
+            return fetchCache.commitFetch(chunks: [], plan: fetchRange, calendar: calendar)
+        }
+        var results: [EventFetchCache.QueryResult] = []
+        for chunk in fetchRange.queryChunks {
+            let rangeStart = chunk.first.date(in: calendar)
+            let rangeEnd = EventFetchRange.queryEnd(after: chunk.last, calendar: calendar)
+            guard rangeStart < rangeEnd else { continue } // A time-zone change can skip a whole civil day.
+            let predicate = store.predicateForEvents(withStart: rangeStart, end: rangeEnd, calendars: cals)
+            let sources = DayEventSource.extract(from: store.events(matching: predicate))
+            let chunkEvents = await DayEventBuilder.buildDayEvents(
+                from: sources,
+                rangeStart: rangeStart,
+                rangeEnd: rangeEnd,
+                calendar: calendar,
+                resolveNativeJoinURL: { [isNativeAppInstalled] url in
+                    await NativeJoinURLResolver.resolveNativeJoinURL(from: url, isAppInstalled: isNativeAppInstalled)
+                }
+            )
+            guard hasCalendarAccess, fetchCache.revision == revision else { return false }
+            results.append(.init(days: IndexSet(integersIn: chunk.first.julian...chunk.last.julian), events: chunkEvents))
+        }
+        return fetchCache.commitFetch(chunks: results, plan: fetchRange, calendar: calendar)
     }
 
     private func applyCalendarFilter() {
-        fetchCache.applyCalendarFilter(selectedCalendarIDs: calendarSelection.selectedCalendarIDs())
+        fetchCache.hideUnselectedCalendars(selectedIDs: calendarSelection.selectedCalendarIDs())
     }
 
 }

@@ -8,6 +8,11 @@ enum ModalBannerStyle {
 }
 
 enum EventDeletionConfirmation {
+    static func message(for event: DayEvent, calendar: Calendar) -> String {
+        guard event.isRecurring else { return event.title }
+        return "\(EquinoxFormatters.eventInterval(for: event, calendar: calendar))\n\(event.title)"
+    }
+
     static func title(isRecurring: Bool) -> String {
         if isRecurring {
             return String(
@@ -48,7 +53,9 @@ struct EventDrawerScaffold<Content: View>: View {
     var destructiveTitle: String?
     var isDestructiveInProgress = false
     var isCancelShortcutEnabled = true
+    var cancelLabel = String(localized: "Close event panel", bundle: .equinox, comment: "Close only the event drawer, keeping the calendar open")
     let onCancel: () -> Void
+    var onCollapse: (() -> Void)?
     var onConfirm: (() -> Void)?
     var onDestructive: (() -> Void)?
     @ViewBuilder let content: () -> Content
@@ -65,12 +72,12 @@ struct EventDrawerScaffold<Content: View>: View {
                 Spacer(minLength: 0)
                 PanelIconButton(
                     symbol: "xmark",
-                    help: String(localized: "Close event panel", bundle: .equinox, comment: "Close only the event drawer, keeping the calendar open"),
+                    help: cancelLabel,
                     buttonSize: metrics.toolbarButtonSize,
                     action: onCancel
                 )
                 .disabled(isBusy)
-                .keyboardShortcut(isCancelShortcutEnabled ? .cancelAction : nil)
+                .keyboardShortcut(isCancelShortcutEnabled && onCollapse == nil ? .cancelAction : nil)
             }
             .padding(EquinoxDesign.panelPadding)
             Divider()
@@ -100,7 +107,7 @@ struct EventDrawerScaffold<Content: View>: View {
         }
         .frame(width: metrics.sheetWidth)
         .overlay(alignment: .trailing) {
-            Button(action: onCancel) {
+            Button(action: onCollapse ?? onCancel) {
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -116,6 +123,7 @@ struct EventDrawerScaffold<Content: View>: View {
             }
             .buttonStyle(.plain)
             .disabled(isBusy)
+            .keyboardShortcut(isCancelShortcutEnabled && onCollapse != nil ? .cancelAction : nil)
             .accessibilityLabel(String(localized: "Collapse event panel", bundle: .equinox, comment: "Close the event drawer"))
             .help(String(localized: "Collapse event panel", bundle: .equinox, comment: "Close the event drawer"))
             .offset(x: metrics.toolbarButtonSize / 2)

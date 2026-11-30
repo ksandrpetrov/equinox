@@ -188,10 +188,13 @@ final class DesignSystemComplianceTests: XCTestCase {
     }
 
     func testRussianAppearanceAndErrorStringsAreLocalized() throws {
-        let bundle = Bundle.equinox
-        let locale = Locale(identifier: "ru")
-        let localized: (String.LocalizationValue) -> String = {
-            String(localized: $0, bundle: bundle, locale: locale)
+        if let requested = ProcessInfo.processInfo.environment["EQUINOX_TEST_LANGUAGE"] {
+            XCTAssertEqual(Bundle.equinox.preferredLocalizations.first, requested)
+        }
+        let russianURL = try XCTUnwrap(Bundle.equinox.url(forResource: "ru", withExtension: "lproj"))
+        let russianBundle = try XCTUnwrap(Bundle(url: russianURL))
+        func localized(_ key: String) -> String {
+            russianBundle.localizedString(forKey: key, value: nil, table: nil)
         }
 
         XCTAssertEqual(localized("Calendar rows"), "Строки календаря")
@@ -209,6 +212,10 @@ final class DesignSystemComplianceTests: XCTestCase {
             "Значок камеры, когда встреча скоро начнётся"
         )
         XCTAssertEqual(localized("Could not delete event"), "Не удалось удалить событие.")
+        let deletionWarning = "Deleting this occurrence could affect other events in the series. Review the series in Calendar."
+        XCTAssertEqual(CalendarStoreError.cannotDeleteSingleOccurrence.localizedDescription,
+                       Bundle.equinox.localizedString(forKey: deletionWarning, value: nil, table: nil))
+        XCTAssertEqual(localized(deletionWarning), "Удаление этого события может затронуть другие повторы. Проверьте серию в Календаре.")
         XCTAssertEqual(
             localized("End date must be after start date."),
             "Дата окончания должна быть позже даты начала."
@@ -229,10 +236,8 @@ final class DesignSystemComplianceTests: XCTestCase {
         XCTAssertEqual(formattedEventCount(5, format: eventCountFormat, locale: russianLocale), "5 событий")
         XCTAssertEqual(formattedEventCount(21, format: eventCountFormat, locale: russianLocale), "21 событие")
 
-        let englishLocalizationPath = try XCTUnwrap(
-            bundle.path(forResource: "en", ofType: "lproj")
-        )
-        let englishBundle = try XCTUnwrap(Bundle(path: englishLocalizationPath))
+        let englishURL = try XCTUnwrap(Bundle.equinox.url(forResource: "en", withExtension: "lproj"))
+        let englishBundle = try XCTUnwrap(Bundle(url: englishURL))
         let englishEventCountFormat = englishBundle.localizedString(
             forKey: "%lld events",
             value: nil,

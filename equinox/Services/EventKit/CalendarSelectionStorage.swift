@@ -1,12 +1,9 @@
 import Foundation
 
 enum CalendarSelectionStorage {
-    static func hasStoredSelection(in defaults: UserDefaults = .standard) -> Bool {
-        defaults.array(forKey: kSelectedCalendars) as? [String] != nil
-    }
-
-    static func loadSelectedIDs(from defaults: UserDefaults = .standard) -> [String] {
-        defaults.array(forKey: kSelectedCalendars) as? [String] ?? []
+    /// A missing selection uses the discovery default. An empty array hides every calendar.
+    static func loadSelectedIDs(from defaults: UserDefaults = .standard) -> [String]? {
+        defaults.array(forKey: kSelectedCalendars) as? [String]
     }
 
     static func saveSelectedIDs(_ ids: [String], to defaults: UserDefaults = .standard) {

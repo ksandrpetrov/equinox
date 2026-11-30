@@ -3,7 +3,9 @@
 import argparse
 import collections
 import difflib
+import fcntl
 import hashlib
+import itertools
 import json
 import locale
 import os
@@ -13,7 +15,9 @@ import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import time
+from contextlib import contextmanager
 
 ROOT = Path(__file__).resolve().parents[1]
 MUTER_REVISION = '5c854098e61d1a093ef9c4e53a5ebc6de07b3a32'
@@ -50,10 +54,52 @@ def source_files():
     return sorted({name for name in names.decode().split('\0') if name and (ROOT / name).is_file()})
 
 
-def input_hashes(files):
-    return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files
+def input_hashes(files, root):
+    return {name: hashlib.sha256((root / name).read_bytes()).hexdigest() for name in files
             if name.startswith(('equinox/', 'equinoxTests/', 'equinoxGraphicsTests/', 'equinoxGraphicsHost/',
-                                'equinox.xcodeproj/', 'scripts/')) or name == 'muter.conf.yml'}
+                                'equinox.xcodeproj/', 'scripts/')) or name in ('Project.xcconfig', 'LICENSE.txt', 'muter.conf.yml')}
+
+
+@contextmanager
+def audit_lock(directory):
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / 'audit.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def prepare_snapshot(folder, files, manifest):
+    snapshot = folder / 'source'
+    if snapshot.is_dir():
+        cached = (str(path.relative_to(snapshot)) for path in snapshot.rglob('*') if path.is_file())
+        if input_hashes(cached, snapshot) != manifest['files']:
+            return None
+        return snapshot
+    if (folder / 'mutations.json').exists() or (folder / 'results.json').exists():
+        return None
+    with tempfile.TemporaryDirectory(dir=folder) as staging:
+        source = Path(staging) / 'source'
+        for name in files:
+            destination = source / name
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(ROOT / name, destination)
+        if input_hashes(files, source) != manifest['files']:
+            raise RuntimeError('Build inputs changed while copying the audit snapshot')
+        write_json(folder / 'manifest.json', manifest)
+        source.rename(snapshot)
+    return snapshot
+
+
+@contextmanager
+def locked_snapshot(folder, files, manifest):
+    for index in itertools.count():
+        directory = folder if index == 0 else folder.with_name(f'{folder.name}-{index}')
+        with audit_lock(directory):
+            snapshot = prepare_snapshot(directory, files, manifest)
+            if snapshot is not None:
+                yield snapshot
+                return
+        print(f'Cached build inputs changed in {directory}; preserving the old evidence.', flush=True)
 
 
 def tool():
@@ -173,10 +219,10 @@ def evaluate(work, folder, configuration, suite, timeout):
     code, elapsed = run(command, work, log, timeout)
     summaries = list((result / 'results').glob('*-summary.json'))
     text = log.read_text(errors='replace')
-    # The shell runner prints only the tail after failures. Earlier runtime
-    # diagnostics or test-host restarts must still disqualify an assertion kill.
+    # The shell prints only the tail. Keep full test diagnostics and the build
+    # error when package resolution failed before XCTest produced a summary.
     for native_log in (result / 'results').glob('*.log'):
-        if not native_log.name.endswith('-build.log'):
+        if not summaries or not native_log.name.endswith('-build.log'):
             text += '\n' + native_log.read_text(errors='replace')
     summary = json.loads(summaries[0].read_text()) if summaries else None
     return {'status': classify(code, summary, text), 'seconds': elapsed, 'log': str(log)}
@@ -199,6 +245,8 @@ def classify(code, summary, log):
     if code == 'timeout':
         return 'timeout'
     if '** TEST BUILD FAILED **' in log or '** BUILD FAILED **' in log:
+        if 'xcodebuild: error: Could not resolve package dependencies:' in log:
+            return 'infrastructure-error'
         return 'compile-error'
     if (runtime_diagnostics(log) or not summary or not summary.get('totalTestCount') or summary.get('skippedTests')
             or summary.get('expectedFailures') or summary.get('runtimeWarnings')):
@@ -235,9 +283,10 @@ def main():
     args = parser.parse_args()
     if args.limit is not None and args.limit < 1:
         parser.error('--limit must be positive')
-    binary = tool()
+    with audit_lock(ROOT / 'build/Tools'):
+        binary = tool()
     files = source_files()
-    hashes = input_hashes(files)
+    hashes = input_hashes(files, ROOT)
     environment = {'muter': MUTER_REVISION, 'binary': hashlib.sha256(binary.read_bytes()).hexdigest(),
                    'xcode': subprocess.check_output(['xcodebuild', '-version']).decode(),
                    'configuration': args.configuration, 'timeout': args.timeout,
@@ -245,14 +294,13 @@ def main():
                    'testEnvironment': {k: os.environ.get(k) for k in ['TZ', 'EQUINOX_TEST_ORDER', 'EQUINOX_TEST_LANGUAGE', 'EQUINOX_TEST_TIMEZONE']}}
     identity = hashlib.sha256(json.dumps([hashes, environment], sort_keys=True).encode()).hexdigest()
     folder = ROOT / 'build/MutationAudit' / identity[:16]
-    folder.mkdir(parents=True, exist_ok=True)
-    snapshot = folder / 'source'
-    if not snapshot.exists():
-        for name in files:
-            destination = snapshot / name
-            destination.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(ROOT / name, destination)
-        write_json(folder / 'manifest.json', {'identity': identity, 'files': hashes, 'environment': environment})
+    # Runs of the same snapshot share a work tree, a build arena and result files.
+    with locked_snapshot(folder, files, {'identity': identity, 'files': hashes, 'environment': environment}) as snapshot:
+        run_mutations(args, parser, binary, snapshot, hashes)
+
+
+def run_mutations(args, parser, binary, snapshot, hashes):
+    folder = snapshot.parent
     mutations = (json.loads((folder / 'mutations.json').read_text()) if (folder / 'mutations.json').exists()
                  else discover(snapshot, binary, folder))
     print(f'{len(mutations)} mutations. Evidence: {folder}', flush=True)
@@ -279,7 +327,7 @@ def main():
         if mutation['id'] not in selected:
             continue
         key = mutation['id']
-        if key in results:
+        if key in results and args.mutation_id is None and results[key]['status'] not in ('infrastructure-error', 'timeout'):
             continue
         evidence = folder / key
         evidence.mkdir(exist_ok=True)
@@ -323,7 +371,7 @@ def main():
                 check = evaluate(work, final, configuration, suite, args.timeout)
                 if check['status'] != 'survived':
                     raise RuntimeError(f'Final unmutated verification failed: {check}')
-    current_hashes = input_hashes(source_files())
+    current_hashes = input_hashes(source_files(), ROOT)
     changed_files = sorted(name for name in hashes.keys() | current_hashes.keys()
                            if hashes.get(name) != current_hashes.get(name))
     counts = dict(collections.Counter(result['status'] for result in results.values()))

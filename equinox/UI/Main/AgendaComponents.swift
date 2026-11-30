@@ -3,23 +3,22 @@ import SwiftUI
 struct AgendaSectionHeader: View {
     let date: CalendarDate
     let calendar: Calendar
+    let now: Date
     let metrics: SizeMetrics
     let eventCount: Int
     let isSelected: Bool
 
     var body: some View {
-        let nsDate = date.date(in: calendar)
-        let isToday = calendar.isDateInToday(nsDate)
-        let isTomorrow = calendar.isDateInTomorrow(nsDate)
-        let context = sectionContext(isToday: isToday, isTomorrow: isTomorrow, nsDate: nsDate)
+        let label = EquinoxFormatters.agendaHeader(date, locale: calendar.locale ?? .autoupdatingCurrent)
+        let relativeLabel = EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar)
 
         HStack(spacing: EquinoxDesign.spacingSM) {
             HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-                Text(agendaSectionTitle(isToday: isToday, isTomorrow: isTomorrow, nsDate: nsDate))
+                Text(relativeLabel ?? label)
                     .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize))
                     .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.action : .primary)
-                if !context.isEmpty {
-                    Text(context)
+                if relativeLabel != nil {
+                    Text(label)
                         .font(EquinoxDesign.agendaSectionSubtitleFont(size: metrics.fontSize))
                         .foregroundStyle(.secondary)
                 }
@@ -47,18 +46,6 @@ struct AgendaSectionHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    private func agendaSectionTitle(isToday: Bool, isTomorrow: Bool, nsDate: Date) -> String {
-        if isToday { return String(localized: "Today", bundle: .equinox, comment: "") }
-        if isTomorrow { return String(localized: "Tomorrow", bundle: .equinox, comment: "Agenda section header") }
-        return EquinoxFormatters.agendaHeader(nsDate)
-    }
-
-    private func sectionContext(isToday: Bool, isTomorrow: Bool, nsDate: Date) -> String {
-        if isToday || isTomorrow {
-            return EquinoxFormatters.agendaHeader(nsDate)
-        }
-        return ""
-    }
 }
 
 struct AgendaHorizonControl: View {
@@ -94,6 +81,7 @@ struct AgendaHorizonControl: View {
                 .padding(.horizontal, EquinoxDesign.spacingSM)
                 .frame(minHeight: metrics.toolbarButtonSize)
                 .contentShape(Rectangle())
+                .accessibilityRepresentation { Text(String(localized: "Adjust agenda height", bundle: .equinox, comment: "Agenda horizon accessibility")) }
             }
             .menuIndicator(.hidden)
             .buttonStyle(PanelButtonStyle())
@@ -218,10 +206,7 @@ struct AgendaEventCard: View {
                     metrics: metrics,
                     isProminent: isJoinUrgent
                 ) {
-                    let fallback = JoinURLDetection.detectJoinURL(
-                        location: event.location, url: event.url?.absoluteString, notes: event.notes
-                    )
-                    showsOpenError = !URLOpener.open(url, fallback: fallback)
+                    showsOpenError = !URLOpener.open(url, fallback: event.sourceJoinURL)
                 }
                 .padding(.trailing, EquinoxDesign.spacingSM)
             }
@@ -356,9 +341,9 @@ struct AgendaEventCard: View {
         switch temporalState {
         case .ongoing:
             return EquinoxFormatters.relativeTimeDuringEvent()
-        case .upcoming where Calendar.autoupdatingCurrent.isDate(event.startDate, inSameDayAs: now):
-            return EquinoxFormatters.relativeTime(until: event.startDate, from: now)
-        case .notApplicable, .past, .upcoming:
+        case .upcoming:
+            return EquinoxFormatters.relativeTime(until: event.slotStartDate, from: now)
+        case .notApplicable, .past:
             return nil
         }
     }

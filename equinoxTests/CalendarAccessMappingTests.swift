@@ -20,7 +20,16 @@ final class CalendarAccessMappingTests: XCTestCase {
         ]
         for (status, kind, expected) in cases {
             XCTAssertEqual(CalendarAccessMapping.accessKind(for: status), kind, "\(status)")
-            XCTAssertEqual(CalendarAccessStatus.from(status), expected, "\(status)")
+            XCTAssertEqual(CalendarAccessMapping.guiStatus(for: kind), expected, "\(status)")
+        }
+    }
+
+    func testWriteOnlyCanUpgradeToFullAccessWhileDeniedAndRestrictedCannotPrompt() {
+        for kind: CalendarAccessMapping.AccessKind in [.notDetermined, .writeOnly] {
+            XCTAssertTrue(kind.canRequestFullAccess)
+        }
+        for kind: CalendarAccessMapping.AccessKind in [.fullAccess, .denied, .restricted, .unknown] {
+            XCTAssertFalse(kind.canRequestFullAccess)
         }
     }
 }

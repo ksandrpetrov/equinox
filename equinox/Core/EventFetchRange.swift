@@ -5,6 +5,23 @@ enum EventFetchRange {
     /// the user jumped to another date, so the latest range supersedes stale pending work.
     static let maximumCoalescedSpanDays = 370
 
+    /// The next local day can skip a civil date when a time zone crosses the date line.
+    static func meetingMonitorDays(now: Date, calendar: Calendar) -> (first: CalendarDate, last: CalendarDate) {
+        let today = CalendarDate(date: now, calendar: calendar)
+        let boundary = calendar.equinoxDaySegment(for: now)?.end ?? now
+        let nextDay = CalendarDate(date: boundary, calendar: calendar)
+        return (max(min(today, nextDay), .minimumSupported), min(max(today, nextDay), .maximumSupported))
+    }
+
+    /// A rollback just after midnight can bring back the previous evening.
+    /// Include its second segment; the cache publishes only the requested civil days.
+    static func queryEnd(after day: CalendarDate, calendar: Calendar) -> Date {
+        let firstMidnight = day.addingDays(1).date(in: calendar)
+        guard let evening = calendar.repeatedSegment(afterMidnight: firstMidnight),
+              CalendarDate(date: evening.start, calendar: calendar) == day else { return firstMidnight }
+        return evening.end
+    }
+
     /// EventKit truncates predicates longer than four years. Keep each query well below that limit.
     static func chunks(first: CalendarDate, last: CalendarDate) -> [(first: CalendarDate, last: CalendarDate)] {
         guard first.isValid, last.isValid, first <= last else { return [] }

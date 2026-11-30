@@ -10,9 +10,9 @@ final class StubCalendarEventStore: CalendarEventStore {
     var deleteError: CalendarStoreError?
     var createdDrafts: [NewEventDraft] = []
     var onCreate: (@MainActor (NewEventDraft) async throws -> Void)?
-    var onDelete: (@MainActor (String, Date) async throws -> Void)?
+    var onDelete: (@MainActor (EventDeletionTarget) async throws -> Void)?
     var onFetch: (@MainActor (CalendarDate, CalendarDate, Bool) async -> Bool)?
-    var deletedOccurrences: [(identifier: String, start: Date)] = []
+    var deletedOccurrences: [EventDeletionTarget] = []
     var accessRequestCount = 0
     var accessGranted = true
     var fetchResult = true
@@ -30,14 +30,16 @@ final class StubCalendarEventStore: CalendarEventStore {
         calendarEntries: [CalendarListEntry] = [],
         hasSelectedCalendars: Bool = true,
         hasCompletedInitialLoad: Bool = true,
-        lastFetchError: String? = nil
+        lastFetchError: String? = nil,
+        fetchedDayJulians: IndexSet = []
     ) -> CalendarStoreSnapshot {
         CalendarStoreSnapshot(
             accessStatus: status, eventsByDate: status.isAuthorized ? events : [:],
             calendarEntries: status.isAuthorized ? calendarEntries : [],
             defaultCalendarIdentifier: status.isAuthorized ? "work" : nil,
             hasSelectedCalendars: status.isAuthorized && hasSelectedCalendars, lastFetchError: lastFetchError,
-            hasCompletedInitialLoad: status.isAuthorized && hasCompletedInitialLoad
+            hasCompletedInitialLoad: status.isAuthorized && hasCompletedInitialLoad,
+            fetchedDayJulians: status.isAuthorized ? fetchedDayJulians : []
         )
     }
     func snapshot() async -> CalendarStoreSnapshot {
@@ -50,15 +52,14 @@ final class StubCalendarEventStore: CalendarEventStore {
         return accessGranted
     }
     func fetchEvents(first: CalendarDate, last: CalendarDate, refetch: Bool) async -> Bool {
-        fetchedRanges.append((first, last))
+        if refetch {
+            operations.append("refetch")
+            refetchedRanges.append((first, last))
+        } else {
+            fetchedRanges.append((first, last))
+        }
         if let onFetch { return await onFetch(first, last, refetch) }
-        return fetchResult
-    }
-    func refetchAll(first: CalendarDate, last: CalendarDate) async -> Bool {
-        operations.append("refetch")
-        refetchedRanges.append((first, last))
-        if let onFetch { return await onFetch(first, last, true) }
-        return refetchResult
+        return refetch ? refetchResult : fetchResult
     }
     func invalidateTimeContext() async {
         timeInvalidationCount += 1
@@ -70,10 +71,10 @@ final class StubCalendarEventStore: CalendarEventStore {
         try await onCreate?(draft)
         if let createError { throw createError }
     }
-    func deleteEvent(identifier: String, occurrenceStartDate: Date) async throws {
+    func deleteEvent(_ target: EventDeletionTarget) async throws {
         operations.append("delete")
-        deletedOccurrences.append((identifier, occurrenceStartDate))
-        try await onDelete?(identifier, occurrenceStartDate)
+        deletedOccurrences.append(target)
+        try await onDelete?(target)
         if let deleteError { throw deleteError }
     }
     func updateSelectedCalendar(identifier: String, selected: Bool) async {

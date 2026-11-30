@@ -6,7 +6,6 @@ enum EquinoxButtonVariant {
     case prominent
     case bordered
     case plain
-    case destructive
 }
 
 enum EquinoxButtonSize {
@@ -36,9 +35,6 @@ struct EquinoxButtonStyle: PrimitiveButtonStyle {
         case .plain:
             Button(role: configuration.role, action: configuration.trigger) { configuration.label }
                 .buttonStyle(.borderless)
-        case .destructive:
-            Button(role: .destructive, action: configuration.trigger) { configuration.label }
-                .buttonStyle(.bordered)
         }
     }
 }
@@ -46,9 +42,7 @@ struct EquinoxButtonStyle: PrimitiveButtonStyle {
 // MARK: - Card modifier
 
 enum EquinoxCardStyle {
-    case secondary
     case subtle
-    case raised
     case row
     case timeline
     case activeTimeline
@@ -76,12 +70,8 @@ struct EquinoxCardModifier: ViewModifier {
 
     private var fillColor: Color {
         switch style {
-        case .secondary:
-            EquinoxDesign.ColorToken.surfaceSecondary.opacity(EquinoxDesign.StateOpacity.disabled)
         case .subtle:
             EquinoxDesign.ColorToken.interactionSubtle
-        case .raised:
-            EquinoxDesign.ColorToken.surfaceRaised
         case .row:
             isHovered ? EquinoxDesign.ColorToken.interactionHover : EquinoxDesign.ColorToken.interactionSubtle
         case .timeline:
@@ -155,6 +145,7 @@ struct EquinoxBanner: View {
     var presentation: EquinoxBannerPresentation = .card
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    var onDismiss: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: EquinoxDesign.spacingSM) {
@@ -170,6 +161,11 @@ struct EquinoxBanner: View {
             if let actionTitle, let action {
                 Button(actionTitle, action: action)
                     .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
+            }
+            if let onDismiss {
+                Button(action: onDismiss) { Image(systemName: "xmark") }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(String(localized: "Dismiss", bundle: .equinox, comment: "Dismiss panel feedback"))
             }
         }
         .padding(.horizontal, EquinoxDesign.spacingMD)

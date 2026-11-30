@@ -2,9 +2,6 @@ import Foundation
 
 @MainActor
 final class EventFetchCoordinator {
-    typealias AccessOperation = @MainActor () async -> Bool
-    typealias FetchOperation = @MainActor (CalendarDate, CalendarDate) async -> Bool
-
     private struct PendingFetch {
         var first: CalendarDate
         var last: CalendarDate
@@ -37,60 +34,36 @@ final class EventFetchCoordinator {
         }
     }
 
-    private let requestCalendarAccess: AccessOperation
-    private let fetchEvents: FetchOperation
-    private let refetchEvents: FetchOperation
+    private let calendarStore: any CalendarEventStore
     private let loadingIndicator = LoadingIndicatorController()
 
     private var pendingFetch: PendingFetch?
     private var isDrainingQueue = false
     private var hasPreparedCalendarAccess = false
     private var pendingNavigation: Task<Void, Never>?
-    private let navigationDelay: @MainActor () async throws -> Void
+    private var pendingStoreChange: Task<Void, Never>?
+    private let coalescingDelay: @MainActor () async throws -> Void
 
     var onPresentationUpdate: ((_ shouldShowLoadingIndicator: Bool, _ isFetchingEvents: Bool) -> Void)?
     var onSyncComplete: ((_ successfulFetch: Bool) async -> Void)?
 
-    convenience init(
+    init(
         calendarStore: any CalendarEventStore,
         navigationDelay: @escaping @MainActor () async throws -> Void = {
             try await Task.sleep(for: AgendaFocus.navigationCoalescingDelay)
         }
     ) {
-        self.init(
-            requestCalendarAccess: {
-                await calendarStore.requestCalendarAccessIfNeeded()
-            },
-            fetchEvents: { first, last in
-                await calendarStore.fetchEvents(first: first, last: last, refetch: false)
-            },
-            refetchEvents: { first, last in
-                await calendarStore.refetchAll(first: first, last: last)
-            },
-            navigationDelay: navigationDelay
-        )
-    }
-
-    init(
-        requestCalendarAccess: @escaping AccessOperation,
-        fetchEvents: @escaping FetchOperation,
-        refetchEvents: @escaping FetchOperation,
-        navigationDelay: @escaping @MainActor () async throws -> Void = {
-            try await Task.sleep(for: AgendaFocus.navigationCoalescingDelay)
-        }
-    ) {
-        self.requestCalendarAccess = requestCalendarAccess
-        self.fetchEvents = fetchEvents
-        self.refetchEvents = refetchEvents
-        self.navigationDelay = navigationDelay
+        self.calendarStore = calendarStore
+        self.coalescingDelay = navigationDelay
         loadingIndicator.onUpdate = { [weak self] shouldShow, isFetching in
             self?.onPresentationUpdate?(shouldShow, isFetching)
         }
     }
 
     func scheduleNavigationFetch(range: (first: CalendarDate, last: CalendarDate)) {
+        guard range.first.isValid, range.last.isValid, range.first <= range.last else { return }
         pendingNavigation?.cancel()
-        let delay = navigationDelay
+        let delay = coalescingDelay
         pendingNavigation = Task { [weak self] in
             do {
                 try await delay()
@@ -99,6 +72,19 @@ final class EventFetchCoordinator {
             }
             guard !Task.isCancelled else { return }
             self?.scheduleFetch(range: range)
+        }
+    }
+
+    /// EventKit has already invalidated the cache. Read the current screen after a
+    /// short window measured from the first notice, even if notices keep arriving.
+    func scheduleStoreChangeRefresh(_ refresh: @escaping @MainActor () -> Void) {
+        guard pendingStoreChange == nil else { return }
+        let delay = coalescingDelay
+        pendingStoreChange = Task { [weak self] in
+            try? await delay()
+            guard let self, !Task.isCancelled else { return }
+            self.pendingStoreChange = nil
+            refresh()
         }
     }
 
@@ -136,11 +122,15 @@ final class EventFetchCoordinator {
         preparesCalendarAccess: Bool,
         completion: CheckedContinuation<Bool, Never>?
     ) {
-        pendingNavigation?.cancel()
-        pendingNavigation = nil
         guard range.first.isValid, range.last.isValid, range.first <= range.last else {
             completion?.resume(returning: false)
             return
+        }
+        pendingNavigation?.cancel()
+        pendingNavigation = nil
+        if refetch {
+            pendingStoreChange?.cancel()
+            pendingStoreChange = nil
         }
 
         if pendingFetch != nil {
@@ -178,7 +168,7 @@ final class EventFetchCoordinator {
             let shouldPrepareAccess = request.preparesCalendarAccess || !hasPreparedCalendarAccess
             let hasAccess: Bool
             if shouldPrepareAccess {
-                hasAccess = await requestCalendarAccess()
+                hasAccess = await calendarStore.requestCalendarAccessIfNeeded()
                 hasPreparedCalendarAccess = true
             } else {
                 hasAccess = true
@@ -187,10 +177,10 @@ final class EventFetchCoordinator {
             let successfulFetch: Bool
             if !hasAccess {
                 successfulFetch = false
-            } else if request.refetch {
-                successfulFetch = await refetchEvents(request.first, request.last)
             } else {
-                successfulFetch = await fetchEvents(request.first, request.last)
+                successfulFetch = await calendarStore.fetchEvents(
+                    first: request.first, last: request.last, refetch: request.refetch
+                )
             }
 
             await onSyncComplete?(successfulFetch)

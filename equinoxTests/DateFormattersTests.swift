@@ -2,6 +2,42 @@ import XCTest
 @testable import EquinoxKit
 
 final class DateFormattersTests: XCTestCase {
+    func testRepeatedEveningUsesTheSameDateForDetailsAndRelativeTime() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay"))
+        let calendar = Calendar.equinoxGregorian(timeZone: zone)
+        let midnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:00:00Z"))
+        let now = midnight.addingTimeInterval(900)
+        let evening = midnight.addingTimeInterval(3000)
+        let nextDay = midnight.addingTimeInterval(3660)
+        XCTAssertNotNil(EquinoxFormatters.relativeTime(until: evening, from: now, calendar: calendar))
+        XCTAssertNil(EquinoxFormatters.relativeTime(until: nextDay, from: now, calendar: calendar))
+        let formatter = EquinoxFormatters.makeFormatter(locale: .autoupdatingCurrent, timeZone: zone) {
+            $0.dateStyle = .medium
+            $0.timeStyle = .short
+        }
+        XCTAssertEqual(EquinoxFormatters.mediumDateTime(from: now, to: evening, timeZone: zone),
+                       "\(formatter.string(from: now)) – \(EquinoxFormatters.shortTime(evening, timeZone: zone))")
+        XCTAssertEqual(EquinoxFormatters.mediumDateTime(from: now, to: nextDay, timeZone: zone),
+                       "\(formatter.string(from: now)) – \(formatter.string(from: nextDay))")
+    }
+
+    func testSkippedCivilDateKeepsItsOwnLabelAndOnlyTheNextExistingDayIsTomorrow() throws {
+        let locale = Locale(identifier: "en_US")
+        let zone = try XCTUnwrap(TimeZone(identifier: "Pacific/Apia"))
+        let calendar = Calendar.equinoxGregorian(locale: locale, timeZone: zone)
+        let now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2011-12-30T09:00:00Z"))
+        let skipped = CalendarDate(year: 2011, monthIndex: 11, day: 30)
+
+        XCTAssertFalse(skipped.exists(in: calendar))
+        XCTAssertEqual(EquinoxFormatters.fullDate(skipped, locale: locale), "Friday, December 30, 2011")
+        XCTAssertEqual(EquinoxFormatters.agendaHeader(skipped, locale: locale), "Dec 30")
+        XCTAssertNil(EquinoxFormatters.relativeDayLabel(skipped, now: now, calendar: calendar))
+        XCTAssertEqual(EquinoxFormatters.relativeDayLabel(skipped.addingDays(-1), now: now, calendar: calendar),
+                       String(localized: "Today", bundle: .equinox, comment: ""))
+        XCTAssertEqual(EquinoxFormatters.relativeDayLabel(skipped.addingDays(1), now: now, calendar: calendar),
+                       String(localized: "Tomorrow", bundle: .equinox, comment: "Agenda section header"))
+    }
+
     func testConcurrentFormattingAndCacheInvalidationKeepStableResults() async {
         let date = Date(timeIntervalSince1970: 1_791_000_000)
         let expected = EquinoxFormatters.shortTime(date)

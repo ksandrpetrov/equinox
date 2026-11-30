@@ -1,5 +1,31 @@
 import Foundation
 
+enum DraftCalendarSelection: Equatable {
+    case initial
+    case selected(String)
+    case needsSelection
+
+    func selectedIdentifier(in available: [String]) -> String? {
+        guard case let .selected(id) = self, available.contains(id) else { return nil }
+        return id
+    }
+
+    mutating func reconcile(available: [String], defaultIdentifier: String?) {
+        switch self {
+        case .initial:
+            if let id = defaultIdentifier, available.contains(id) {
+                self = .selected(id)
+            } else if let first = available.first {
+                self = .selected(first)
+            }
+        case .selected(let id) where !available.contains(id):
+            self = .needsSelection
+        default:
+            break
+        }
+    }
+}
+
 enum RecurrenceFrequency: Sendable, Equatable {
     case daily
     case weekly

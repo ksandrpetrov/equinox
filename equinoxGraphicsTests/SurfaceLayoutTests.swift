@@ -202,23 +202,19 @@ final class SurfaceLayoutTests: XCTestCase {
         try await waitForLayout(window)
         let point = NSPoint(x: EquinoxDesign.panelPadding + EquinoxDesign.spacingMD,
                            y: EquinoxDesign.panelPadding + EquinoxDesign.spacingMD)
-        let mouseUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 1, clickCount: 1, pressure: 0))
-        let mouseDown = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: 1))
-        NSApp.postEvent(mouseUp, atStart: true)
-        window.sendEvent(mouseDown)
-        try await waitUntil("Deletion confirmation attached") { window.attachedSheet != nil }
-        let sheet = try XCTUnwrap(window.attachedSheet)
+        try click(at: point, in: window)
+        func confirmationSheet() -> NSWindow? {
+            NSApp.windows.first { $0.isSheet && $0.sheetParent === window }
+        }
+        try await waitUntil("Deletion confirmation belongs to the detail window") { confirmationSheet() != nil }
+        let sheet = try XCTUnwrap(confirmationSheet())
         let confirm = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
             characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
         let suspended = expectation(description: "Deletion awaiting store")
         var release: CheckedContinuation<Void, Never>?
         defer { release?.resume() }
-        context.store.onDelete = { _, _ in
+        context.store.onDelete = { _ in
             await withCheckedContinuation { release = $0; suspended.fulfill() }
         }
         XCTAssertTrue(sheet.performKeyEquivalent(with: confirm))
@@ -250,6 +246,9 @@ final class SurfaceLayoutTests: XCTestCase {
         let state = context.appState
         let isRussian = Bundle.equinox.preferredLocalizations.first == "ru"
         let language = isRussian ? "ru" : "en"
+        if let requested = ProcessInfo.processInfo.environment["EQUINOX_TEST_LANGUAGE"] {
+            XCTAssertEqual(language, requested, "Store screenshots must use the requested bundle localization")
+        }
         func copy(_ russian: String, _ english: String) -> String { isRussian ? russian : english }
         let day = CalendarDate(year: 2026, monthIndex: 8, day: 29)
         let base = day.date(in: Calendar.equinoxGregorian(timeZone: .current))
@@ -403,6 +402,96 @@ final class SurfaceLayoutTests: XCTestCase {
         add(attachment)
     }
 
+    func testCollapsedDraftResumesWithItsFieldsAndBlocksReturnAfterCalendarReplacement() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        func entry(_ id: String) -> CalendarListEntry {
+            .calendar(SelectableCalendar(id: id, title: id, sourceTitle: "QA", isSelected: true,
+                                         colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true))
+        }
+        var entries = [entry("work")]
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: entries) }
+        await context.finishInitialization()
+        state.preferences.sizePreference = SizePreference.medium.rawValue
+        state.preferences.hasSeenShortcutTip = true
+        state.panel.isPanelVisible = true
+        state.panel.isNewEventSheetPresented = true
+
+        let metrics = SizeMetrics.metrics(for: .medium)
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth + metrics.sheetWidth, height: 750),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: MainPanelView(appState: state))
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        func key(_ chars: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws -> Bool {
+            window.performKeyEquivalent(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: modifiers, timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)))
+        }
+        try await waitUntil("New title receives focus") { (window.firstResponder as? NSTextView)?.isFieldEditor == true }
+        let title = "Unfinished meeting"
+        let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+        disableAutomaticTextServices(in: editor)
+        editor.insertText(title, replacementRange: NSRange(location: NSNotFound, length: 0))
+        try await waitForLayout(window)
+        let edge = view.convert(NSPoint(x: metrics.sheetWidth - EquinoxDesign.spacingMicro, y: view.bounds.midY), to: nil)
+        try click(at: edge, in: window)
+        try await waitUntil("Clicking the drawer handle collapses the form") { !state.panel.isModalSheetPresented }
+        XCTAssertEqual(state.panel.collapsedNewEvent?.title, title)
+        try await waitForLayout(window)
+        XCTAssertTrue(try key("n", 45, .command))
+        try await waitUntil("Restored title receives focus") { (window.firstResponder as? NSTextView)?.string == title }
+        entries = [entry("shared")]
+        await state.refreshCalendarAccessStatus()
+        try await waitForLayout(window)
+        XCTAssertFalse(try key("\r", 36))
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+        XCTAssertTrue(state.panel.isNewEventSheetPresented)
+        XCTAssertTrue(try key("\u{1b}", 53))
+        XCTAssertEqual(state.panel.collapsedNewEvent?.calendarSelection, .needsSelection)
+        state.presentNewEvent(on: state.events.selectedDate)
+        state.dismissEventDrawer()
+        XCTAssertFalse(state.panel.isModalSheetPresented)
+        XCTAssertNil(state.panel.collapsedNewEvent, "Explicit cancellation must discard the collapsed draft too")
+    }
+
+    func testPinnedToolbarDragHandleReceivesMouseDownWithoutCoveringNeighboringControls() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        state.isPinned = true
+        let metrics = SizeMetrics.metrics(for: .small)
+        let window = DragTrackingWindow(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth, height: metrics.commandBarHeight),
+                                        styleMask: [.borderless], backing: .buffered, defer: false)
+        let view = NSHostingView(rootView: PanelCommandBar(appState: state, metrics: metrics))
+        window.contentView = view
+        defer { window.contentView = nil }
+        try await waitForLayout(window)
+        func handle(in root: NSView) -> PanelDragHandle.DragView? {
+            if let grip = root as? PanelDragHandle.DragView { return grip }
+            return root.subviews.lazy.compactMap { handle(in: $0) }.first
+        }
+        let grip = try XCTUnwrap(handle(in: view))
+        let rect = view.convert(grip.bounds, from: grip)
+        XCTAssertGreaterThanOrEqual(rect.width, metrics.toolbarButtonSize)
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        let hit = view.hitTest(view.convert(center, to: view.superview))
+        XCTAssertIdentical(hit, grip)
+        let neighbor = NSPoint(x: rect.maxX + metrics.toolbarButtonSize / 2, y: rect.midY)
+        XCTAssertNotIdentical(view.hitTest(view.convert(neighbor, to: view.superview)), grip)
+        let down = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: view.convert(center, to: nil),
+            modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        hit?.mouseDown(with: down)
+        XCTAssertIdentical(window.dragEvent, down)
+        state.isPinned = false
+        try await waitForLayout(window)
+        XCTAssertNil(handle(in: view))
+    }
+
     func testNewEventFormSubmitsTheEnteredDraftAndClosesOnSuccess() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -413,15 +502,16 @@ final class SurfaceLayoutTests: XCTestCase {
                 allowsContentModifications: true
             ))
         }
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: entries) }
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized) }
         await context.finishInitialization()
         let state = context.appState
         let selectedDay = CalendarDate(year: 2026, monthIndex: 8, day: 14)
         state.panel.newEventInitialDate = selectedDay
         state.panel.isNewEventSheetPresented = true
+        state.preferences.sizePreference = SizePreference.medium.rawValue
         let metrics = SizeMetrics.metrics(for: .medium)
-        let view = NSHostingView(rootView: NewEventSheet(appState: state, metrics: metrics))
-        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth, height: 750),
+        let view = NSHostingView(rootView: MainPanelView(appState: state))
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth + metrics.panelWidth, height: 750),
                                   styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
         defer { window.orderOut(nil); window.contentView = nil }
@@ -440,17 +530,30 @@ final class SurfaceLayoutTests: XCTestCase {
         editor.insertText("  Audit event  ", replacementRange: NSRange(location: NSNotFound, length: 0))
         try await waitForLayout(window)
 
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized) }
-        await state.refreshCalendarAccessStatus()
-        try await waitForLayout(window)
-        XCTAssertFalse(window.performKeyEquivalent(with: confirm), "Losing writable calendars must disable Add")
+        XCTAssertFalse(window.performKeyEquivalent(with: confirm), "The form must wait for a writable destination")
         XCTAssertTrue(context.store.createdDrafts.isEmpty)
         XCTAssertTrue(state.panel.isNewEventSheetPresented)
         context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: entries) }
         await state.refreshCalendarAccessStatus()
         try await waitForLayout(window)
 
-        XCTAssertTrue(window.performKeyEquivalent(with: confirm))
+        var finishSave: CheckedContinuation<Void, Never>?
+        defer { finishSave?.resume() }
+        context.store.onCreate = { _ in
+            await withCheckedContinuation { finishSave = $0 }
+        }
+        let closeButton = NSPoint(
+            x: metrics.sheetWidth - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2,
+            y: window.contentLayoutRect.height - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2
+        )
+        // Hold the discard button, submit with Return, then release the button.
+        try click(at: closeButton, in: window) {
+            XCTAssertTrue(window.performKeyEquivalent(with: confirm))
+        }
+        XCTAssertTrue(state.panel.isNewEventSheetPresented, "A discard released after Return must keep the saving draft open")
+        try await waitUntil("Save is pending") { finishSave != nil }
+        finishSave?.resume()
+        finishSave = nil
         try await waitUntil("Successful save closes the event form") {
             !state.panel.isNewEventSheetPresented && context.store.createdDrafts.count == 1
         }
@@ -467,6 +570,68 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertNil(draft.alertOffset)
         XCTAssertNil(state.panel.newEventInitialDate)
         XCTAssertEqual(context.store.operations, ["create", "refetch"])
+    }
+
+    func testUnconfirmedSaveRequiresExplicitRetryAfterCollapsingTheDraft() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let calendar = SelectableCalendar(id: "work", title: "QA", sourceTitle: "QA", isSelected: true,
+                                         colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1,
+                                         allowsContentModifications: true)
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: [.calendar(calendar)]) }
+        await context.finishInitialization()
+        let state = context.appState
+        var form = NewEventFormState(dates: (context.now, context.now.addingTimeInterval(3_600)))
+        form.title = "Unconfirmed fixture"
+        state.panel.collapsedNewEvent = form
+        let metrics = SizeMetrics.metrics(for: .small)
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth, height: 700),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil); window.contentView = nil }
+        func openDraft() async throws {
+            state.presentNewEvent(on: state.events.selectedDate)
+            window.contentView = NSHostingView(rootView: NewEventSheet(appState: state, metrics: metrics))
+            window.makeKeyAndOrderFront(nil)
+            try await waitForLayout(window)
+        }
+        func key(_ characters: String, code: UInt16) throws -> Bool {
+            window.performKeyEquivalent(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+        }
+        func formScrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = formScrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+
+        context.store.createError = .saveUnconfirmed
+        try await openDraft()
+        XCTAssertTrue(try key("\r", code: 36))
+        // Deliver both shortcuts before SwiftUI updates the disabled buttons.
+        _ = try key("\u{1b}", code: 53)
+        XCTAssertTrue(state.panel.isNewEventSheetPresented, "Escape must keep the saving draft open")
+        try await waitUntil("The unconfirmed write triggers a read") {
+            context.store.operations.contains("refetch")
+        }
+        try await waitForLayout(window)
+        XCTAssertFalse(try key("\r", code: 36))
+        XCTAssertTrue(try key("\u{1b}", code: 53))
+        XCTAssertEqual(state.panel.collapsedNewEvent?.requiresSaveVerification, true)
+        window.contentView = nil
+        try await openDraft()
+        XCTAssertFalse(try key("\r", code: 36))
+        XCTAssertEqual(context.store.createdDrafts.count, 1)
+        context.store.createError = nil
+        // The retry action sits immediately above the form. Locate it relative to the
+        // actual scroll view so translated warnings may wrap to a different height.
+        let scroll = try XCTUnwrap(window.contentView.flatMap { formScrollView(in: $0) })
+        let frame = scroll.convert(scroll.bounds, to: nil)
+        try click(at: NSPoint(x: frame.midX, y: frame.maxY + 2 * EquinoxDesign.spacingSM), in: window)
+        try await waitUntil("Explicit retry completes the restored draft") { !state.panel.isNewEventSheetPresented }
+        XCTAssertEqual(context.store.createdDrafts.map(\.title), [form.title, form.title])
     }
 
     func testWritableCalendarFormAcrossSizesAndThemes() async throws {
@@ -1108,14 +1273,7 @@ final class SurfaceLayoutTests: XCTestCase {
                         x: metrics.sheetWidth - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2,
                         y: window.contentLayoutRect.height - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2
                     )
-                    let mouseUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                        eventNumber: 1, clickCount: 1, pressure: 0))
-                    let mouseDown = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                        eventNumber: 0, clickCount: 1, pressure: 1))
-                    NSApp.postEvent(mouseUp, atStart: true)
-                    window.sendEvent(mouseDown)
+                    try click(at: point, in: window)
                     try await waitUntil("Header closes drawer") {
                         !state.panel.isModalSheetPresented && abs(window.frame.width - metrics.panelWidth) <= 1
                     }
@@ -1298,6 +1456,16 @@ final class SurfaceLayoutTests: XCTestCase {
                 state.preferences.sizePreference = size.rawValue
                 let metrics = SizeMetrics.metrics(for: size)
                 let agendaHeight: CGFloat = 180
+                if snapshot.accessStatus == .notDetermined {
+                    // The panel asks AppKit for its fitting height before it resizes the window.
+                    let proposal = ProposedViewSize(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding, height: 0)
+                    let text = try renderedText(in: PanelStateOverlay(appState: state), proposal: proposal)
+                    let disclosure = String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.",
+                                            bundle: .equinox, comment: "Permission banner body")
+                    let fullText = try renderedText(in: Text(verbatim: disclosure).font(.caption).fixedSize())
+                    XCTAssertFalse(fullText.isEmpty)
+                    XCTAssertTrue(text.contains(fullText), "\(size): \(text)")
+                }
                 let agenda = NSHostingView(rootView: AgendaView(appState: state, metrics: metrics, height: agendaHeight))
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth, height: 250),
                                       styleMask: [.borderless], backing: .buffered, defer: true)
@@ -1420,14 +1588,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let rowPoint = NSPoint(x: metrics.panelWidth / 3,
                               y: view.isFlipped ? rowCenterY : view.bounds.height - rowCenterY)
         let point = view.convert(rowPoint, to: nil)
-        let mouseUp = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseUp, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 1, clickCount: 1, pressure: 0))
-        let mouseDown = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [],
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            eventNumber: 0, clickCount: 1, pressure: 1))
-        NSApp.postEvent(mouseUp, atStart: true)
-        window.sendEvent(mouseDown)
+        try click(at: point, in: window)
         try await waitUntil("Clicking the first Today event opens its details") { state.panel.isEventDetailPresented }
         XCTAssertEqual(state.panel.selectedEvent?.id, try XCTUnwrap(events[today]?.first).id)
     }
@@ -1533,6 +1694,24 @@ final class SurfaceLayoutTests: XCTestCase {
                           width: 850, height: 700, scheme: scheme, name: "settings-\(tab)-\(scheme)")
                 XCTAssertEqual(context.appState.panel.settingsInitialTab, tab)
             }
+        }
+    }
+
+    private func click(at point: NSPoint, in window: NSWindow, beforeMouseUp: (() -> Void)? = nil) throws {
+        func event(_ type: NSEvent.EventType, number: Int, pressure: Float) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: number, clickCount: 1, pressure: pressure))
+        }
+        let down = try event(.leftMouseDown, number: 0, pressure: 1)
+        let up = try event(.leftMouseUp, number: 1, pressure: 0)
+        // AppKit tracking controls consume the queued release during mouseDown.
+        // SwiftUI controls can return immediately and receive it in the next event dispatch.
+        NSApp.postEvent(up, atStart: true)
+        window.sendEvent(down)
+        if let queued = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true) {
+            beforeMouseUp?()
+            window.sendEvent(queued)
         }
     }
 
@@ -1672,6 +1851,12 @@ private struct AgendaGeometryRecorder: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {
         probe.frames = frames
     }
+}
+
+@MainActor
+private final class DragTrackingWindow: NSWindow {
+    var dragEvent: NSEvent?
+    override func performDrag(with event: NSEvent) { dragEvent = event }
 }
 
 @MainActor

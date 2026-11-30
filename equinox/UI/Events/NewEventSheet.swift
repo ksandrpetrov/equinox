@@ -9,22 +9,7 @@ struct NewEventSheet: View {
         case title
     }
 
-    @State private var title = ""
-    @State private var location = ""
-    @State private var urlString = ""
-    @State private var notes = ""
-    @State private var isAllDay = false
-    @State private var startDate = Date()
-    @State private var endDate = Date().addingTimeInterval(3600)
-    @State private var recurrenceIndex = 0
-    @State private var recurrenceEndIndex = 0
-    @State private var recurrenceEndDate = Date()
-    @State private var alertIndex = 0
-    @State private var selectedCalendarIdentifier = ""
-    @State private var showLocationSection = false
-    @State private var showRepeatSection = false
-    @State private var showAlertSection = false
-    @State private var showNotesSection = false
+    @State private var draft: NewEventFormState
     @State private var isSaving = false
     @State private var isDatePickerPresented = false
     @State private var saveError: String?
@@ -33,10 +18,8 @@ struct NewEventSheet: View {
         self.appState = appState
         self.metrics = metrics
 
-        let defaults = appState.smartDefaultEventDates()
-        _startDate = State(initialValue: defaults.start)
-        _endDate = State(initialValue: defaults.end)
-        _recurrenceEndDate = State(initialValue: defaults.start)
+        _draft = State(initialValue: appState.panel.collapsedNewEvent
+            ?? NewEventFormState(dates: appState.smartDefaultEventDates()))
     }
 
     private let recurrenceOptions = [
@@ -67,21 +50,49 @@ struct NewEventSheet: View {
     ]
 
     var body: some View {
+        let saveDisabled = draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || selectedCalendarIdentifier == nil || isSaving
         EventDrawerScaffold(
             title: String(localized: "New Event", bundle: .equinox, comment: ""),
             metrics: metrics,
             confirmTitle: String(localized: "Add", bundle: .equinox, comment: ""),
-            confirmDisabled: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !hasModifiableCalendars || isSaving,
+            confirmDisabled: saveDisabled,
             isConfirming: isSaving,
             isCancelShortcutEnabled: !isDatePickerPresented,
-            onCancel: { close() },
-            onConfirm: { save() }
+            cancelLabel: String(localized: "Discard draft", bundle: .equinox, comment: "Close the new event without saving"),
+            // A second input can arrive before SwiftUI disables the buttons.
+            onCancel: {
+                guard !isSaving else { return }
+                appState.dismissEventDrawer()
+            },
+            onCollapse: {
+                guard !isSaving else { return }
+                appState.collapseNewEvent(draft)
+            },
+            onConfirm: draft.requiresSaveVerification ? nil : { save(afterCheckingCalendar: false) }
         ) {
             VStack(spacing: EquinoxDesign.spacingSM) {
                 if let saveError {
                     ModalErrorBanner(message: saveError)
                         .padding(.horizontal, EquinoxDesign.spacingMD)
                         .padding(.top, EquinoxDesign.spacingSM)
+                }
+                if draft.requiresSaveVerification {
+                    VStack(spacing: EquinoxDesign.spacingXS) {
+                        ModalErrorBanner(message: CalendarStoreError.saveUnconfirmed.localizedDescription, style: .warning)
+                        if isSaving {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button(String(localized: "Event is missing in Calendar. Try again", bundle: .equinox,
+                                          comment: "Explicit retry after checking an unconfirmed save")) {
+                                save(afterCheckingCalendar: true)
+                            }
+                            .buttonStyle(EquinoxButtonStyle(size: .small))
+                            .disabled(saveDisabled)
+                        }
+                    }
+                    .padding(.horizontal, EquinoxDesign.spacingMD)
+                    .padding(.top, EquinoxDesign.spacingSM)
                 }
                 formContent
                     .disabled(isSaving)
@@ -102,53 +113,55 @@ struct NewEventSheet: View {
         }
     }
 
-    private var hasModifiableCalendars: Bool {
-        !modifiableCalendars.isEmpty
-    }
-
     private var formContent: some View {
         Form {
             Section(String(localized: "Event", bundle: .equinox, comment: "")) {
-                TextField(String(localized: "Title", bundle: .equinox, comment: ""), text: $title)
+                TextField(String(localized: "Title", bundle: .equinox, comment: ""), text: $draft.title)
                     .focused($focusedField, equals: .title)
             }
 
             Section(String(localized: "Date & Time", bundle: .equinox, comment: "")) {
-                Toggle(String(localized: "All-day", bundle: .equinox, comment: ""), isOn: $isAllDay)
-                    .onChange(of: isAllDay) { _, isAllDay in
-                        endDate = EventDraftDefaults.endDateAfterChangingAllDay(
-                            start: startDate, end: endDate, isAllDay: isAllDay, calendar: appState.calendar
-                        )
+                Toggle(String(localized: "All-day", bundle: .equinox, comment: ""), isOn: $draft.isAllDay)
+                    .onChange(of: draft.isAllDay) { _, _ in
+                        draft.updateEndForAllDay(calendar: appState.calendar)
                     }
 
-                eventDatePicker(String(localized: "Starts", bundle: .equinox, comment: ""), selection: $startDate,
-                                range: supportedDates, showsTime: !isAllDay)
-                    .onChange(of: startDate) { old, new in
-                        endDate = EventDraftDefaults.endDatePreservingDuration(
+                eventDatePicker(String(localized: "Starts", bundle: .equinox, comment: ""), selection: $draft.startDate,
+                                range: supportedDates, showsTime: !draft.isAllDay)
+                    .onChange(of: draft.startDate) { old, new in
+                        draft.endDate = EventDraftDefaults.endDatePreservingDuration(
                             previousStart: old,
-                            previousEnd: endDate,
+                            previousEnd: draft.endDate,
                             newStart: new,
                             calendar: appState.calendar,
-                            isAllDay: isAllDay
+                            isAllDay: draft.isAllDay
                         )
-                        endDate = min(endDate, latestEndDate)
+                        draft.endDate = min(draft.endDate, latestEndDate)
                         let earliestRecurrenceEnd = appState.calendar.startOfDay(for: new)
-                        if recurrenceEndDate < earliestRecurrenceEnd {
-                            recurrenceEndDate = earliestRecurrenceEnd
+                        if draft.recurrenceEndDate < earliestRecurrenceEnd {
+                            draft.recurrenceEndDate = earliestRecurrenceEnd
                         }
                     }
 
-                eventDatePicker(String(localized: "Ends", bundle: .equinox, comment: ""), selection: $endDate,
-                                range: supportedDates.lowerBound...latestEndDate, showsTime: !isAllDay)
+                eventDatePicker(String(localized: "Ends", bundle: .equinox, comment: ""), selection: $draft.endDate,
+                                range: supportedDates.lowerBound...latestEndDate, showsTime: !draft.isAllDay)
             }
 
             Section(String(localized: "Calendar", bundle: .equinox, comment: "")) {
                 let calendars = modifiableCalendars
                 if !calendars.isEmpty {
                     Picker(String(localized: "Calendar", bundle: .equinox, comment: ""), selection: Binding(
-                        get: { resolvedCalendarIdentifier(in: calendars) },
-                        set: { selectedCalendarIdentifier = $0 }
+                        get: { draft.calendarSelection.selectedIdentifier(in: calendars.map(\.id)) },
+                        set: { id in
+                            guard let id, modifiableCalendarIdentifiers.contains(id) else { return }
+                            draft.calendarSelection = .selected(id)
+                            saveError = nil
+                        }
                     )) {
+                        if selectedCalendarIdentifier == nil {
+                            Text(String(localized: "Choose a calendar", bundle: .equinox, comment: "Choose a writable destination"))
+                                .tag(nil as String?)
+                        }
                         ForEach(calendars) { calendar in
                             HStack {
                                 Circle()
@@ -156,42 +169,50 @@ struct NewEventSheet: View {
                                     .frame(width: EquinoxDesign.ControlWidth.calendarColorDot, height: EquinoxDesign.ControlWidth.calendarColorDot)
                                 Text(calendar.title)
                             }
-                            .tag(calendar.id)
+                            .tag(Optional(calendar.id))
                         }
+                    }
+                    if draft.calendarSelection == .needsSelection {
+                        ModalErrorBanner(
+                            message: String(localized: "The previous calendar is no longer writable. Choose a calendar to save this event.",
+                                            bundle: .equinox, comment: "Calendar access changed while editing"),
+                            style: .warning
+                        )
                     }
                 } else {
                     ModalErrorBanner(
-                        message: String(
-                            localized: "No writable calendars available. Check Calendar access in Privacy settings.",
-                            bundle: .equinox, comment: "New event empty calendar warning"
-                        ),
+                        message: appState.events.calendarAccessStatus.isAuthorized
+                            ? String(localized: "Add a calendar you can edit in the Calendar app, then return here.",
+                                     bundle: .equinox, comment: "Full system access but no writable calendar")
+                            : String(localized: "No writable calendars available. Check Calendar access in Privacy settings.",
+                                     bundle: .equinox, comment: "New event empty calendar warning"),
                         style: .warning
                     )
                 }
             }
 
-            DisclosureGroup(String(localized: "Location & URL", bundle: .equinox, comment: "New event section"), isExpanded: $showLocationSection) {
-                TextField(String(localized: "Location", bundle: .equinox, comment: ""), text: $location)
-                TextField(String(localized: "URL", bundle: .equinox, comment: ""), text: $urlString)
+            DisclosureGroup(String(localized: "Location & URL", bundle: .equinox, comment: "New event section"), isExpanded: $draft.showLocationSection) {
+                TextField(String(localized: "Location", bundle: .equinox, comment: ""), text: $draft.location)
+                TextField(String(localized: "URL", bundle: .equinox, comment: ""), text: $draft.urlString)
             }
 
-            DisclosureGroup(String(localized: "Repeat", bundle: .equinox, comment: ""), isExpanded: $showRepeatSection) {
-                Picker(String(localized: "Repeat", bundle: .equinox, comment: ""), selection: $recurrenceIndex) {
+            DisclosureGroup(String(localized: "Repeat", bundle: .equinox, comment: ""), isExpanded: $draft.showRepeatSection) {
+                Picker(String(localized: "Repeat", bundle: .equinox, comment: ""), selection: $draft.recurrenceIndex) {
                     ForEach(recurrenceOptions.indices, id: \.self) { i in
                         Text(recurrenceOptions[i]).tag(i)
                     }
                 }
 
-                if recurrenceIndex > 0 {
-                    Picker(String(localized: "End repeat", bundle: .equinox, comment: ""), selection: $recurrenceEndIndex) {
+                if draft.recurrenceIndex > 0 {
+                    Picker(String(localized: "End repeat", bundle: .equinox, comment: ""), selection: $draft.recurrenceEndIndex) {
                         ForEach(recurrenceEndOptions.indices, id: \.self) { i in
                             Text(recurrenceEndOptions[i]).tag(i)
                         }
                     }
-                    if recurrenceEndIndex == 1 {
+                    if draft.recurrenceEndIndex == 1 {
                         eventDatePicker(
                             String(localized: "End date", bundle: .equinox, comment: ""),
-                            selection: $recurrenceEndDate,
+                            selection: $draft.recurrenceEndDate,
                             range: earliestRecurrenceEndDate...supportedDates.upperBound,
                             showsTime: false
                         )
@@ -199,26 +220,22 @@ struct NewEventSheet: View {
                 }
             }
 
-            DisclosureGroup(String(localized: "Alert", bundle: .equinox, comment: ""), isExpanded: $showAlertSection) {
-                Picker(String(localized: "Alert", bundle: .equinox, comment: ""), selection: $alertIndex) {
+            DisclosureGroup(String(localized: "Alert", bundle: .equinox, comment: ""), isExpanded: $draft.showAlertSection) {
+                Picker(String(localized: "Alert", bundle: .equinox, comment: ""), selection: $draft.alertIndex) {
                     ForEach(regularAlerts.indices, id: \.self) { i in
                         Text(regularAlerts[i]).tag(i)
                     }
                 }
             }
 
-            DisclosureGroup(String(localized: "Notes", bundle: .equinox, comment: ""), isExpanded: $showNotesSection) {
-                TextField(String(localized: "Notes", bundle: .equinox, comment: ""), text: $notes, axis: .vertical)
+            DisclosureGroup(String(localized: "Notes", bundle: .equinox, comment: ""), isExpanded: $draft.showNotesSection) {
+                TextField(String(localized: "Notes", bundle: .equinox, comment: ""), text: $draft.notes, axis: .vertical)
                     .lineLimit(3...6)
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
         .scrollIndicators(.hidden)
-    }
-
-    private func close() {
-        appState.dismissEventDrawer()
     }
 
     private func eventDatePicker(_ title: String, selection: Binding<Date>, range: ClosedRange<Date>, showsTime: Bool) -> some View {
@@ -228,10 +245,8 @@ struct NewEventSheet: View {
     }
 
     private var modifiableCalendars: [SelectableCalendar] {
-        appState.events.calendarEntries.compactMap { entry in
-            guard case .calendar(let cal) = entry, cal.allowsContentModifications else { return nil }
-            return cal
-        }
+        guard appState.events.calendarAccessStatus.isAuthorized else { return [] }
+        return appState.events.calendarEntries.compactMap(\.calendar).filter(\.allowsContentModifications)
     }
 
     private var modifiableCalendarIdentifiers: [String] {
@@ -239,7 +254,7 @@ struct NewEventSheet: View {
     }
 
     private var earliestRecurrenceEndDate: Date {
-        appState.calendar.startOfDay(for: startDate)
+        appState.calendar.startOfDay(for: draft.startDate)
     }
 
     private var supportedDates: ClosedRange<Date> {
@@ -247,47 +262,37 @@ struct NewEventSheet: View {
     }
 
     private var latestEndDate: Date {
-        supportedDates.upperBound.addingTimeInterval(isAllDay ? 0 : 1)
+        supportedDates.upperBound.addingTimeInterval(draft.isAllDay ? 0 : 1)
     }
 
-    // A snapshot can remove the selected calendar before onChange runs. Resolve
-    // against the picker's own options, including while an old picker disappears.
-    private func resolvedCalendarIdentifier(in calendars: [SelectableCalendar]) -> String {
-        EventDraftDefaults.preferredCalendarIdentifier(
-            currentIdentifier: selectedCalendarIdentifier,
-            defaultIdentifier: appState.events.defaultCalendarIdentifierForNewEvents,
-            availableIdentifiers: calendars.map(\.id)
-        )
+    private var selectedCalendarIdentifier: String? {
+        draft.calendarSelection.selectedIdentifier(in: modifiableCalendarIdentifiers)
     }
 
     private func reconcileSelectedCalendar() {
-        selectedCalendarIdentifier = resolvedCalendarIdentifier(in: modifiableCalendars)
+        draft.calendarSelection.reconcile(available: modifiableCalendarIdentifiers,
+                                          defaultIdentifier: appState.events.defaultCalendarIdentifierForNewEvents)
     }
 
-    private func save() {
-        guard !isSaving else { return }
-        let calendars = modifiableCalendars
-        let calendarIdentifier = resolvedCalendarIdentifier(in: calendars)
-        guard let calendar = calendars.first(where: { $0.id == calendarIdentifier }) else {
-            saveError = String(localized: "The calendar could not be found.", bundle: .equinox, comment: "Create event error")
-            return
-        }
-        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    private func save(afterCheckingCalendar: Bool) {
+        guard !isSaving, !draft.requiresSaveVerification || afterCheckingCalendar,
+              let calendarIdentifier = selectedCalendarIdentifier else { return }
+        let trimmedTitle = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedTitle.isEmpty else {
             saveError = String(localized: "Enter an event title.", bundle: .equinox, comment: "Create event title validation error")
             return
         }
         guard let normalizedDates = EventDraftDefaults.normalizedDates(
             calendar: appState.calendar,
-            start: startDate,
-            end: endDate,
-            isAllDay: isAllDay
+            start: draft.startDate,
+            end: draft.endDate,
+            isAllDay: draft.isAllDay
         ) else {
             saveError = String(localized: "End date must be after start date.", bundle: .equinox, comment: "Create event validation error")
             return
         }
-        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        let trimmedURL = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedNotes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedURL = draft.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         let eventURL: URL?
         if trimmedURL.isEmpty {
             eventURL = nil
@@ -299,39 +304,39 @@ struct NewEventSheet: View {
         }
 
         var recurrence: RecurrenceDraft?
-        if recurrenceIndex > 0 {
+        if draft.recurrenceIndex > 0 {
             let recurrenceEnd: Date
-            if recurrenceEndIndex == 1 {
+            if draft.recurrenceEndIndex == 1 {
                 guard let normalizedEnd = EventDraftDefaults.normalizedRecurrenceEnd(
                     calendar: appState.calendar,
                     eventStart: normalizedDates.start,
-                    selectedEnd: recurrenceEndDate
+                    selectedEnd: draft.recurrenceEndDate
                 ) else {
                     saveError = String(localized: "Repeat end date cannot be before event start.", bundle: .equinox, comment: "Create event recurrence validation error")
                     return
                 }
                 recurrenceEnd = normalizedEnd
             } else {
-                recurrenceEnd = recurrenceEndDate
+                recurrenceEnd = draft.recurrenceEndDate
             }
             recurrence = EventDraftDefaults.recurrenceDraft(
-                fromIndex: recurrenceIndex,
-                endDateIndex: recurrenceEndIndex,
+                fromIndex: draft.recurrenceIndex,
+                endDateIndex: draft.recurrenceEndIndex,
                 endDate: recurrenceEnd
             )
         }
 
-        let alertOffset = EventDraftDefaults.alertOffset(forPickerIndex: alertIndex)
+        let alertOffset = EventDraftDefaults.alertOffset(forPickerIndex: draft.alertIndex)
 
-        let draft = NewEventDraft(
+        let event = NewEventDraft(
             title: trimmedTitle,
-            location: location.trimmingCharacters(in: .whitespacesAndNewlines),
+            location: draft.location.trimmingCharacters(in: .whitespacesAndNewlines),
             url: eventURL,
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes,
-            isAllDay: isAllDay,
+            isAllDay: draft.isAllDay,
             startDate: normalizedDates.start,
             endDate: normalizedDates.end,
-            calendarIdentifier: calendar.id,
+            calendarIdentifier: calendarIdentifier,
             recurrence: recurrence,
             alertOffset: alertOffset
         )
@@ -339,12 +344,14 @@ struct NewEventSheet: View {
         saveError = nil
         isSaving = true
         Task {
-            if let error = await appState.createEvent(from: draft) {
-                saveError = error
-                isSaving = false
-            } else {
-                isSaving = false
-                close()
+            defer { isSaving = false }
+            do {
+                try await appState.createEvent(from: event)
+                appState.dismissEventDrawer()
+            } catch CalendarStoreError.saveUnconfirmed {
+                draft.requiresSaveVerification = true
+            } catch {
+                saveError = error.localizedDescription
             }
         }
     }
@@ -377,7 +384,8 @@ struct EventDatePicker: View {
                 }
                 .buttonStyle(EquinoxButtonStyle(size: .small))
                 .accessibilityLabel(title)
-                .accessibilityValue(selection.formatted(date: .complete, time: .omitted))
+                .accessibilityValue(EquinoxFormatters.fullDate(CalendarDate(date: selection, calendar: calendar),
+                                                              locale: calendar.locale ?? .autoupdatingCurrent))
                 .popover(isPresented: $isCalendarPresented, arrowEdge: .trailing) {
                     EventDateCalendar(selection: $selection, range: range, calendar: calendar,
                                       weekStartWeekday: weekStartWeekday, metrics: metrics,
@@ -485,7 +493,7 @@ struct EventDateCalendar: View {
                             .buttonStyle(PanelButtonStyle(isSelected: day == selectedDay))
                             .disabled(!isSelectable(day))
                             .focusable(false)
-                            .accessibilityLabel(day.date(in: calendar).formatted(date: .complete, time: .omitted))
+                            .accessibilityLabel(EquinoxFormatters.fullDate(day, locale: calendar.locale ?? .autoupdatingCurrent))
                             .accessibilityAddTraits(day == selectedDay ? .isSelected : [])
                         }
                     }
@@ -505,7 +513,10 @@ struct EventDateCalendar: View {
                 case .return: onClose(); return .handled
                 default: return .ignored
                 }
-                let next = selectedDay.addingDays(offset)
+                var next = selectedDay.addingDays(offset)
+                while next >= firstDay, next <= lastDay, !next.exists(in: calendar) {
+                    next = next.addingDays(offset)
+                }
                 if isSelectable(next) { select(next); month = next }
                 return .handled
             }
@@ -527,7 +538,7 @@ struct EventDateCalendar: View {
     }
 
     private func isSelectable(_ day: CalendarDate) -> Bool {
-        day.isValid && day.julian >= firstDay.julian && day.julian <= lastDay.julian
+        day >= firstDay && day <= lastDay && day.exists(in: calendar)
     }
 
     private func select(_ day: CalendarDate) {

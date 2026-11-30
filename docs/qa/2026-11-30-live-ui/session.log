@@ -1,0 +1,175 @@
+macOS 27.2.1 (26B131) arm64
+Git HEAD 93891b172e51fe3fed73f50ade42e7b78c798dd2
+
+$ ./run.sh
+exit=74
+xcodebuild: error: Could not resolve package dependencies:
+  <unknown>:0: error: cannot open file '/Users/ksandrpetrov/Library/Caches/org.swift.swiftpm/manifests/ManifestLoading/keyboardshortcuts.dia' for diagnostics emission (Operation not permitted)
+
+$ xcodebuild (Release; separate DerivedData, -packageCachePath in /private/tmp; pinned Package.resolved)
+exit=74
+xcodebuild: error: Could not resolve package dependencies:
+  <unknown>:0: error: cannot open file '/Users/ksandrpetrov/Library/Caches/org.swift.swiftpm/manifests/ManifestLoading/keyboardshortcuts.dia' for diagnostics emission (Operation not permitted)
+
+[Previously built local application]
+configuration=Release
+{
+  "at": "2026-11-30T07:44:37+03:00",
+  "candidate_source": "build/audit-draft-7rt123dw/candidate",
+  "package": "build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app",
+  "project_inputs_compared": 134,
+  "differing_inputs": [],
+  "extra_candidate_app_files": [],
+  "version": "1.0.0",
+  "build": "5",
+  "bundle_id": "com.equinox.equinoxApp",
+  "arch": "arm64",
+  "sha256_main": "ac7cf389fbdb789800466197da24b402beb5fef60c18d746407a163492e0fab1",
+  "codesign_exit": 0,
+  "codesign_result": "build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app: valid on disk\nbuild/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app: satisfies its Designated Requirement"
+}
+
+[Display, Accessibility and capture preflights in the command session]
+2026-11-30T07:43:39+03:00
+CGGetOnlineDisplayList.status=0
+CGGetOnlineDisplayList.count=0
+CGGetActiveDisplayList.status=0
+CGGetActiveDisplayList.count=0
+CGPreflightScreenCaptureAccess=False
+CGPreflightPostEventAccess=False
+AXIsProcessTrusted=False
+AppKit.exit=0
+AppKit={"screens":0,"equinoxVisibleProcesses":0,"calendarVisibleProcesses":0}
+screencapture.1pixel.exit=1
+screencapture.1pixel.message=rect (0.0, 0.0, 1.0, 1.0) does not intersect any displays
+
+[Launch Services in the same session]
+2026-11-30T07:44:55+03:00 open (local signed Release) /Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app
+exit=1
+The application cannot be opened for an unexpected reason, error=Error Domain=NSOSStatusErrorDomain Code=-10827 "kLSNoExecutableErr: The executable is missing" UserInfo={_LSLine=4357, _LSFunction=_LSOpenStuffCallLocal, _LSFile=LSOpenCore.mm, _LSErrorMessage=kLSNoExecutableErr}
+2026-11-30T07:44:55+03:00 open (Apple Calendar control)
+exit=1
+The application cannot be opened for an unexpected reason, error=Error Domain=NSOSStatusErrorDomain Code=-10827 "kLSNoExecutableErr: The executable is missing" UserInfo={_LSLine=4357, _LSFunction=_LSOpenStuffCallLocal, _LSFile=LSOpenCore.mm, _LSErrorMessage=kLSNoExecutableErr}
+2026-11-30T07:44:56+03:00 processes visible, bundle identifiers only
+exit=0
+{"equinox":0,"calendar":0}
+
+[Direct launch of the executable in the local Release bundle]
+{
+  "at": "2026-11-30T07:47:04+03:00",
+  "app": "/Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app",
+  "pid": 17930,
+  "exit": -9,
+  "observation": "exit"
+}
+process_output_bytes=0
+
+[Computer Use in the desktop session: app list and window request results]
+{
+  "collectedAt": "2026-11-30T04:47:23.646Z",
+  "calendarListedRunning": true,
+  "windowRequests": [
+    {
+      "target": "/Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app",
+      "ok": false,
+      "message": "Computer Use was not approved to use Equinox"
+    },
+    {
+      "target": "com.apple.iCal",
+      "ok": false,
+      "message": "Computer Use was not approved to use Calendar"
+    }
+  ]
+}
+
+[Access recheck]
+{"at":"2026-11-30T07:49:57+03:00","CGGetActiveDisplayList":{"status":0,"count":0},"AXIsProcessTrusted":false,"CGPreflightPostEventAccess":false,"CGPreflightScreenCaptureAccess":false,"Equinox":"Computer Use was not approved to use Equinox","Calendar":"Computer Use was not approved to use Calendar"}
+{"at":"2026-11-30T04:50:27.420Z","Equinox":"Computer Use was not approved to use Equinox","Calendar":"Computer Use was not approved to use Calendar","activeDisplayCount":0,"AXIsProcessTrusted":false}
+
+[New launch requested on 2026-11-30; local Release 1.0.0 (5)]
+{"at":"2026-11-30T04:51:17.716Z","checks":[{"ok":false,"app":"/Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app","message":"Computer Use was not approved to use Equinox"},{"ok":false,"app":"com.apple.iCal","message":"Computer Use was not approved to use Calendar"}]}
+{"at":"2026-11-30T07:51:47+03:00","command":["/usr/bin/open","/Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app"],"exit":1,"response":"The application cannot be opened for an unexpected reason, error=Error Domain=NSOSStatusErrorDomain Code=-10827 \"kLSNoExecutableErr: The executable is missing\" UserInfo={_LSLine=4357, _LSFunction=_LSOpenStuffCallLocal, _LSFile=LSOpenCore.mm, _LSErrorMessage=kLSNoExecutableErr}"}
+
+[Repeat requested at 07:52 MSK; macOS command session: 0 active displays, AX/screen capture/post events all false]
+{"time":"2026-11-30T04:53:06.269Z","windows":[{"name":"Equinox","access":false,"error":"Computer Use was not approved to use Equinox"},{"name":"Apple Calendar","access":false,"error":"Computer Use was not approved to use Calendar"}]}
+{"at":"2026-11-30T07:53:26+03:00","run.sh":{"exit":74,"diagnostics":["xcodebuild: error: Could not resolve package dependencies:","<unknown>:0: error: cannot open file '/Users/ksandrpetrov/Library/Caches/org.swift.swiftpm/manifests/ManifestLoading/keyboardshortcuts.dia' for diagnostics emission (Operation not permitted)"]},"open_verified_release":{"exit":1,"message":"The application cannot be opened for an unexpected reason, error=Error Domain=NSOSStatusErrorDomain Code=-10827 \"kLSNoExecutableErr: The executable is missing\" UserInfo={_LSLine=4357, _LSFunction=_LSOpenStuffCallLocal, _LSFile=LSOpenCore.mm, _LSErrorMessage=kLSNoExecutableErr}"}}
+
+[Requested launch at 08:38 MSK]
+{
+  "execution": {
+    "now": "2026-11-30T08:37:10+03:00",
+    "displayStatus": 0,
+    "displays": 0,
+    "AXIsProcessTrusted": false,
+    "CGPreflightPostEventAccess": false,
+    "CGPreflightScreenCaptureAccess": false
+  },
+  "package": {
+    "matchedInputs": 134,
+    "differences": [],
+    "version": "1.0.0",
+    "build": "5",
+    "strictSignatureExit": 0
+  },
+  "computerUse": {
+    "at": "2026-11-30T05:37:33.500Z",
+    "status": [
+      {
+        "app": "Equinox",
+        "accessible": false,
+        "error": "Computer Use was not approved to use Equinox"
+      },
+      {
+        "app": "Apple Calendar",
+        "accessible": false,
+        "error": "Computer Use was not approved to use Calendar"
+      }
+    ]
+  },
+  "open": {
+    "at": "2026-11-30T08:38:06+03:00",
+    "launcher": "/usr/bin/open",
+    "app": "/Users/ksandrpetrov/Developer/equinox/build/audit-draft-7rt123dw/after/app/Build/Products/Release/equinox.app",
+    "exit": 1,
+    "diagnostic": "The application cannot be opened for an unexpected reason, error=Error Domain=NSOSStatusErrorDomain Code=-10827 \"kLSNoExecutableErr: The executable is missing\" UserInfo={_LSLine=4357, _LSFunction=_LSOpenStuffCallLocal, _LSFile=LSOpenCore.mm, _LSErrorMessage=kLSNoExecutableErr}"
+  }
+}
+
+[Codex Computer Use diagnostics after user verified the Any App switch]
+{
+  "settingsAndHelper": {
+    "recordedAt": "2026-11-30T08:47:42+03:00",
+    "userConfig": {
+      "file": "~/.codex/config.toml",
+      "line": 5,
+      "value": "never"
+    },
+    "lastEffectivePolicyForThisChat": [
+      "2026-11-30T05:36:54.200Z",
+      {
+        "resolvedApprovalPolicy": "never",
+        "resolvedApprovalsReviewer": "user"
+      }
+    ],
+    "configuredHelperUnderCurrentHome": true,
+    "helperExecutableExists": true,
+    "helperVersion": "26.1119.1002056",
+    "helperStrictCodesignExit": 0,
+    "configuredSurfaces": "browser,computer"
+  },
+  "appStateRequest": {
+    "at": "2026-11-30T05:43:11.397Z",
+    "durationMs": 64,
+    "available": false,
+    "error": "Computer Use was not approved to use Equinox"
+  },
+  "appListRequest": {
+    "at": "2026-11-30T05:47:13.938Z",
+    "appListAvailable": true,
+    "appleCalendarListed": true,
+    "appleCalendarRunning": true
+  }
+}
+
+[Check during the same turn, after the user asked about their selection]
+{"time":"2026-11-30T05:48:31.932Z","durationMs":28,"available":false,"error":"Computer Use was not approved to use Equinox","lastLoggedTurnStart":"2026-11-30T05:36:54.200Z","lastLoggedApprovalPolicy":"never"}

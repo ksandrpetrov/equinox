@@ -98,6 +98,58 @@ final class EventFetchCoordinatorTests: XCTestCase {
         XCTAssertEqual(store.refetchedRanges.first?.last, day.addingDays(60))
     }
 
+    func testStoreChangeBurstReadsLatestRangeOnceAndExplicitRefetchCanCoverIt() async {
+        let day = CalendarDate.minimumSupported
+        for manualRefresh in [false, true] {
+            let store = StubCalendarEventStore()
+            let delay = ManualNavigationDelay()
+            let coordinator = EventFetchCoordinator(calendarStore: store, navigationDelay: delay.wait)
+            var visibleDay = day
+            var changeRefreshes = 0
+            let loaded = expectation(description: "Refreshed the latest range")
+            coordinator.onSyncComplete = { _ in loaded.fulfill() }
+            func notify() {
+                coordinator.scheduleStoreChangeRefresh {
+                    changeRefreshes += 1
+                    coordinator.scheduleFetch(range: (visibleDay, visibleDay), refetch: true)
+                }
+            }
+            notify()
+            await fulfillment(of: [delay.suspended], timeout: 2)
+            visibleDay = day.addingDays(42)
+            for _ in 0..<12 { notify() }
+            XCTAssertTrue(store.refetchedRanges.isEmpty)
+            if manualRefresh {
+                let success = await coordinator.fetch(range: (visibleDay, visibleDay), refetch: true)
+                XCTAssertTrue(success)
+            }
+            delay.resumeAll()
+            await fulfillment(of: [delay.completed, loaded], timeout: 2)
+            XCTAssertEqual(changeRefreshes, manualRefresh ? 0 : 1)
+            XCTAssertEqual(store.refetchedRanges.count, 1)
+            XCTAssertEqual(store.refetchedRanges.first?.first, visibleDay)
+        }
+    }
+
+    func testInvalidRequestDoesNotCancelNavigationToAValidDay() async {
+        let day = CalendarDate.minimumSupported
+        let store = StubCalendarEventStore()
+        let delay = ManualNavigationDelay()
+        let coordinator = EventFetchCoordinator(calendarStore: store, navigationDelay: delay.wait)
+        let loaded = expectation(description: "Valid destination fetched")
+        coordinator.onSyncComplete = { _ in loaded.fulfill() }
+        coordinator.scheduleNavigationFetch(range: (day, day))
+        await fulfillment(of: [delay.suspended], timeout: 2)
+        let invalid = (first: day.addingDays(1), last: day)
+        coordinator.scheduleNavigationFetch(range: invalid)
+        let result = await coordinator.fetch(range: invalid, refetch: true)
+        XCTAssertFalse(result)
+        delay.resumeAll()
+        await fulfillment(of: [loaded], timeout: 2)
+        XCTAssertEqual(store.fetchedRanges.count, 1)
+        XCTAssertEqual(store.fetchedRanges.first?.first, day)
+    }
+
     func testAccessCanBePreparedAgainAfterDenial() async {
         let store = StubCalendarEventStore()
         store.accessGranted = false
@@ -146,18 +198,17 @@ final class EventFetchCoordinatorTests: XCTestCase {
             let activeCompleted = expectation(description: "Active request completed")
             let pendingCompleted = expectation(description: "Superseded request completed before active fetch")
             let secondFetched = expectation(description: "Second fetch completed")
-            let coordinator = EventFetchCoordinator(
-                requestCalendarAccess: { true },
-                fetchEvents: { _, _ in
-                    fetchCalls += 1
-                    if fetchCalls == 1 {
-                        await withCheckedContinuation { release = $0; firstSuspended.fulfill() }
-                    }
-                    if fetchCalls == 2 { secondFetched.fulfill() }
-                    return true
-                },
-                refetchEvents: { _, _ in true }
-            )
+            let store = StubCalendarEventStore()
+            let coordinator = EventFetchCoordinator(calendarStore: store)
+            store.onFetch = { _, _, refetch in
+                XCTAssertFalse(refetch)
+                fetchCalls += 1
+                if fetchCalls == 1 {
+                    await withCheckedContinuation { release = $0; firstSuspended.fulfill() }
+                }
+                if fetchCalls == 2 { secondFetched.fulfill() }
+                return true
+            }
             var activeSucceeded: Bool?
             let active = Task {
                 activeSucceeded = await coordinator.fetch(range: (day, day))
@@ -201,39 +252,30 @@ final class EventFetchCoordinatorTests: XCTestCase {
             last: CalendarDate(year: 2026, monthIndex: 8, day: 1)
         )
 
-        var operations: [String] = []
         var cachedDates = Set<CalendarDate>()
         var syncedSnapshots: [Set<CalendarDate>] = []
         var releaseFirstFetch: CheckedContinuation<Void, Never>?
-        var fetchCalls = 0
         let firstSuspended = expectation(description: "First fetch suspended")
         let allSynced = expectation(description: "Both snapshots synchronized")
         let allCompleted = expectation(description: "All callers receive the fetch result")
         allCompleted.expectedFulfillmentCount = 3
 
-        let coordinator = EventFetchCoordinator(
-            requestCalendarAccess: {
-                operations.append("access")
-                return true
-            },
-            fetchEvents: { first, last in
-                fetchCalls += 1
-                operations.append("fetch:\(first.julian)-\(last.julian)")
-                if fetchCalls == 1 {
-                    await withCheckedContinuation { continuation in
-                        releaseFirstFetch = continuation
-                        firstSuspended.fulfill()
-                    }
+        let store = StubCalendarEventStore()
+        let coordinator = EventFetchCoordinator(calendarStore: store)
+        store.onFetch = { [unowned store] first, last, refetch in
+            if refetch {
+                XCTAssertEqual(store.accessRequestCount, 2)
+                cachedDates = [firstRange.first, first, last]
+            } else {
+                XCTAssertEqual(store.accessRequestCount, 1)
+                await withCheckedContinuation { continuation in
+                    releaseFirstFetch = continuation
+                    firstSuspended.fulfill()
                 }
                 cachedDates.insert(firstRange.first)
-                return true
-            },
-            refetchEvents: { first, last in
-                operations.append("refetch:\(first.julian)-\(last.julian)")
-                cachedDates = [firstRange.first, first, last]
-                return true
             }
-        )
+            return true
+        }
         coordinator.onSyncComplete = { successfulFetch in
             XCTAssertTrue(successfulFetch)
             syncedSnapshots.append(cachedDates)
@@ -268,23 +310,22 @@ final class EventFetchCoordinatorTests: XCTestCase {
         }
         await fulfillment(of: [thirdStarted], timeout: 2)
 
-        XCTAssertEqual(
-            operations,
-            ["access", "fetch:\(firstRange.first.julian)-\(firstRange.last.julian)"],
-            "pending work must not start while the first fetch is suspended"
-        )
+        XCTAssertEqual(store.accessRequestCount, 1)
+        XCTAssertEqual(store.fetchedRanges.count, 1)
+        XCTAssertEqual(store.fetchedRanges.first?.first, firstRange.first)
+        XCTAssertEqual(store.fetchedRanges.first?.last, firstRange.last)
+        XCTAssertTrue(store.refetchedRanges.isEmpty)
 
         releaseFirstFetch?.resume()
         releaseFirstFetch = nil
         await fulfillment(of: [allSynced, allCompleted], timeout: 2)
         XCTAssertEqual(results, [true, true, true])
 
-        XCTAssertEqual(
-            operations,
-            ["access", "fetch:\(firstRange.first.julian)-\(firstRange.last.julian)",
-             "access", "refetch:\(thirdRange.first.julian)-\(thirdRange.last.julian)"],
-            "Pending ranges must be unioned and upgraded to refetch and access preparation"
-        )
+        XCTAssertEqual(store.accessRequestCount, 2)
+        XCTAssertEqual(store.fetchedRanges.count, 1)
+        XCTAssertEqual(store.refetchedRanges.count, 1)
+        XCTAssertEqual(store.refetchedRanges.first?.first, thirdRange.first)
+        XCTAssertEqual(store.refetchedRanges.first?.last, thirdRange.last)
         XCTAssertEqual(syncedSnapshots.count, 2)
         XCTAssertTrue(
             syncedSnapshots.first?.contains(firstRange.first) == true,
@@ -297,20 +338,11 @@ final class EventFetchCoordinatorTests: XCTestCase {
     }
 
     func testAccessFailureSkipsFetchButStillSynchronizesPresentation() async {
-        var didFetch = false
+        let store = StubCalendarEventStore()
+        store.accessGranted = false
         var syncResults: [Bool] = []
         let date = CalendarDate(year: 2026, monthIndex: 7, day: 1)
-        let coordinator = EventFetchCoordinator(
-            requestCalendarAccess: { false },
-            fetchEvents: { _, _ in
-                didFetch = true
-                return true
-            },
-            refetchEvents: { _, _ in
-                didFetch = true
-                return true
-            }
-        )
+        let coordinator = EventFetchCoordinator(calendarStore: store)
         coordinator.onSyncComplete = { success in
             syncResults.append(success)
         }
@@ -322,17 +354,15 @@ final class EventFetchCoordinatorTests: XCTestCase {
         )
 
         XCTAssertFalse(success)
-        XCTAssertFalse(didFetch)
+        XCTAssertEqual(store.accessRequestCount, 1)
+        XCTAssertTrue(store.fetchedRanges.isEmpty)
+        XCTAssertTrue(store.refetchedRanges.isEmpty)
         XCTAssertEqual(syncResults, [false])
     }
 
     func testInvalidRangeDoesNotRequestAccessOrFetch() async {
-        var operations = 0
-        let coordinator = EventFetchCoordinator(
-            requestCalendarAccess: { operations += 1; return true },
-            fetchEvents: { _, _ in operations += 1; return true },
-            refetchEvents: { _, _ in operations += 1; return true }
-        )
+        let store = StubCalendarEventStore()
+        let coordinator = EventFetchCoordinator(calendarStore: store)
         let day = CalendarDate.minimumSupported
         let ranges = [(day.addingDays(1), day), (day.addingDays(-1), day)]
         let completed = expectation(description: "Invalid requests return without fetching")
@@ -347,6 +377,8 @@ final class EventFetchCoordinatorTests: XCTestCase {
         defer { tasks.forEach { $0.cancel() } }
         await fulfillment(of: [completed], timeout: 2)
         XCTAssertEqual(results, [false, false])
-        XCTAssertEqual(operations, 0)
+        XCTAssertEqual(store.accessRequestCount, 0)
+        XCTAssertTrue(store.fetchedRanges.isEmpty)
+        XCTAssertTrue(store.refetchedRanges.isEmpty)
     }
 }

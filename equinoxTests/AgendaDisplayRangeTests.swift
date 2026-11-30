@@ -123,7 +123,7 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         defer { delay.resumeAll() }
         let coordinator = AgendaScrollCoordinator(now: { fixture.now }, navigationDelay: { try await delay.wait() })
         coordinator.scrollToFocus(events: state.events)
-        XCTAssertEqual(coordinator.requestedTarget, .event(id: ongoing.id), "Initial presentation still focuses the current meeting")
+        XCTAssertEqual(coordinator.requestedTarget, .event(id: ongoing.id, julian: today.julian), "Initial presentation still focuses the current meeting")
 
         state.goToNextMonth()
         coordinator.scrollToFocus(events: state.events)
@@ -138,7 +138,7 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         XCTAssertEqual(coordinator.scrolledTarget, header)
 
         delay = ManualNavigationDelay()
-        coordinator.scrolledTarget = .event(id: ongoing.id)
+        coordinator.scrolledTarget = .event(id: ongoing.id, julian: today.julian)
         state.goToToday()
         coordinator.scheduleScrollToFocus(events: state.events)
         await fulfillment(of: [delay.suspended], timeout: 2)
@@ -148,7 +148,7 @@ final class AgendaScrollBoundaryTests: XCTestCase {
 
         state.selectDate(today)
         coordinator.scrollToFocus(events: state.events)
-        XCTAssertEqual(coordinator.requestedTarget, .event(id: ongoing.id), "A later calendar selection uses its usual focus")
+        XCTAssertEqual(coordinator.requestedTarget, .event(id: ongoing.id, julian: today.julian), "A later calendar selection uses its usual focus")
     }
 
     func testTodayHeaderRemainsTargetWhenMeetingsLoadLater() async throws {
@@ -189,7 +189,7 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         let ongoing = fixture.event(start: now.addingTimeInterval(-300))
         context.eventsByDate[today] = [ongoing]
         coordinator.scrollToFocus(events: context)
-        XCTAssertEqual(coordinator.scrolledTarget, .event(id: ongoing.id))
+        XCTAssertEqual(coordinator.scrolledTarget, .event(id: ongoing.id, julian: today.julian))
     }
 
     func testRapidNavigationCoalescesAgendaFocusAndUserGestureCanCancelIt() async throws {
@@ -386,14 +386,15 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         let context = SparseAgendaContext(today: today)
         context.eventsByDate = [past: [pastEvent], future: [futureEvent]]
         let cases = [
-            (id: pastEvent.id, first: -44, last: 45),
-            (id: futureEvent.id, first: -14, last: 75),
-            (id: "missing", first: -14, last: 45),
+            (id: pastEvent.id, day: past, first: -44, last: 45),
+            (id: futureEvent.id, day: future, first: -14, last: 75),
+            (id: "missing", day: future, first: -14, last: 45),
+            (id: futureEvent.id, day: past, first: -14, last: 45),
         ]
         for item in cases {
             let coordinator = AgendaScrollCoordinator()
             coordinator.bootstrapRangeIfNeeded(anchor: today)
-            coordinator.handleAgendaScroll(to: .event(id: item.id), anchor: today, events: context)
+            coordinator.handleAgendaScroll(to: .event(id: item.id, julian: item.day.julian), anchor: today, events: context)
 
             let range = coordinator.displayRange(anchor: today)
             XCTAssertEqual(range.first, today.addingDays(item.first), item.id)

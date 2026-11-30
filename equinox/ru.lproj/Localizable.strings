@@ -96,6 +96,7 @@
 /* System theme name */
 "System" = "Системная";
 "The event could not be found." = "Событие не найдено.";
+"Deleting this occurrence could affect other events in the series. Review the series in Calendar." = "Удаление этого события может затронуть другие повторы. Проверьте серию в Календаре.";
 "Theme" = "Тема";
 "Thursday" = "Четверг";
 "Title" = "Название";
@@ -207,8 +208,12 @@
 /* Create event errors */
 "The calendar could not be found." = "Календарь не найден.";
 "This calendar is read-only." = "Этот календарь доступен только для чтения.";
+"Calendar did not confirm the save. Before trying again, check whether the event appears in Calendar." = "Календарь не подтвердил сохранение. Перед повторной попыткой проверьте, появилось ли в нём событие.";
+"Calendar did not confirm the deletion. Check whether the event is still in Calendar before trying again." = "Календарь не подтвердил удаление. Перед повторной попыткой проверьте, осталось ли в нём событие.";
+"Event is missing in Calendar. Try again" = "События в Календаре нет. Повторить";
 "End date must be after start date." = "Дата окончания должна быть позже даты начала.";
 "Enter an event title." = "Введите название события.";
+"This date was skipped in this time zone. Choose another day." = "В этом часовом поясе такой даты не было. Выберите другой день.";
 "Enter a valid URL including its scheme." = "Введите полный URL, например https://example.com.";
 "Repeat end date cannot be before event start." = "Дата окончания повтора не может быть раньше начала события.";
 /* General settings */
@@ -268,3 +273,12 @@
 "Support" = "Поддержка";
 "Licenses" = "Лицензии";
 "Licenses could not be loaded." = "Не удалось загрузить лицензии.";
+"Choose a calendar" = "Выберите календарь";
+"The previous calendar is no longer writable. Choose a calendar to save this event." = "В выбранный календарь больше нельзя записывать события. Выберите другой календарь.";
+"Add a calendar you can edit in the Calendar app, then return here." = "Добавьте календарь с правом записи в приложении «Календарь», затем вернитесь сюда.";
+"Event saved to hidden calendar “%@”." = "Событие сохранено в скрытом календаре «%@».";
+"Show in agenda" = "Показать в расписании";
+"Resume draft" = "Вернуться к черновику";
+"Resume draft   ⌘N" = "Вернуться к черновику   ⌘N";
+"Discard draft" = "Отменить создание события";
+"Drag to move the pinned panel" = "Потяните, чтобы переместить закреплённую панель";

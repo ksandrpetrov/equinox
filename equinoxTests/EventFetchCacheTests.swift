@@ -1,6 +1,14 @@
 import XCTest
 @testable import EquinoxKit
 
+// Most cache fixtures model one query. The multi-query regression supplies separate results.
+extension EventFetchCache {
+    @discardableResult
+    mutating func commitFetch(_ rows: [Date: [DayEvent]], plan: FetchPlan, calendar: Calendar) -> Bool {
+        commitFetch(chunks: [QueryResult(days: plan.dayJulians, events: rows)], plan: plan, calendar: calendar)
+    }
+}
+
 final class EventFetchCacheTests: XCTestCase {
     private let calendar = Calendar(identifier: .gregorian)
 
@@ -35,21 +43,21 @@ final class EventFetchCacheTests: XCTestCase {
                 let obsolete = try XCTUnwrap(cache.prepareFetchRange(first: days[lower], last: days[upper], refetch: true))
                 cache.invalidate()
                 loaded.removeAll()
+                expected.removeAll()
                 XCTAssertFalse(cache.commitFetch([:], plan: obsolete, calendar: calendar))
             case 1:
                 cache.clearEvents()
                 loaded.removeAll()
                 expected.removeAll()
+                visible.removeAll()
             case 2:
-                cache.retainEvents(inside: [(days[lower], days[upper]), (days[0], days[1])], calendar: calendar)
                 let retained = Set(range + Array(days[0...1]))
-                loaded.formIntersection(retained)
-                expected = expected.filter { retained.contains($0.key) }
-                visible = visible.filter { retained.contains($0.key) }
-                let retainedSnapshot = cache.selectedCalendarEvents(calendar: calendar)
-                guard retainedSnapshot == visible else {
-                    XCTFail("Retained selected snapshot mismatch before refiltering: seed \(initialSeed), first \(first), iteration \(iteration)")
-                    return
+                let canPublish = retained.isSubset(of: loaded)
+                XCTAssertEqual(cache.publishFetchedEvents(inside: [(days[lower], days[upper]), (days[0], days[1])]), canPublish)
+                if canPublish {
+                    loaded = retained
+                    expected = expected.filter { retained.contains($0.key) }
+                    visible = expected
                 }
             default:
                 let force = next(2) == 0
@@ -57,7 +65,9 @@ final class EventFetchCacheTests: XCTestCase {
                 XCTAssertEqual(plan == nil, !force && range.allSatisfy { loaded.contains($0) })
                 if let plan {
                     var incoming: [Date: [DayEvent]] = [:]
-                    for day in days where day >= plan.fetchStart && day <= plan.fetchEnd {
+                    let expectedDays = range.filter { force || !loaded.contains($0) }
+                    XCTAssertEqual(plan.dayJulians, IndexSet(expectedDays.map(\.julian)))
+                    for day in expectedDays {
                         // Empty days also replace previously cached events.
                         let events = next(3) == 0 ? [] : [makeEvent(calendarID: next(2) == 0 ? "work" : "personal", on: day)]
                         if events.isEmpty { expected.removeValue(forKey: day) }
@@ -66,14 +76,20 @@ final class EventFetchCacheTests: XCTestCase {
                     }
                     XCTAssertTrue(cache.commitFetch(incoming, plan: plan, calendar: calendar))
                 }
+                if next(2) == 0 {
+                    XCTAssertTrue(cache.publishFetchedEvents(inside: [(days[lower], days[upper])]))
+                    loaded = Set(range)
+                    expected = expected.filter { loaded.contains($0.key) }
+                    visible = expected
+                }
             }
             let selected: Set<String> = next(2) == 0 ? ["work"] : ["work", "personal"]
-            cache.applyCalendarFilter(selectedCalendarIDs: selected)
-            visible = expected.compactMapValues { events -> [DayEvent]? in
+            cache.hideUnselectedCalendars(selectedIDs: selected)
+            visible = visible.compactMapValues { events -> [DayEvent]? in
                 let filtered = events.filter { selected.contains($0.calendarIdentifier) }
                 return filtered.isEmpty ? nil : filtered
             }
-            let actual = cache.selectedCalendarEvents(calendar: calendar)
+            let actual = cache.selectedCalendarEvents
             guard actual == visible else {
                 XCTFail("Visible cache mismatch: seed \(initialSeed), first \(first), iteration \(iteration); actual \(actual), expected \(visible)")
                 return
@@ -136,6 +152,48 @@ final class EventFetchCacheTests: XCTestCase {
         XCTAssertNotNil(cache.prepareFetchRange(first: first, last: last, refetch: false))
     }
 
+    func testPartialPreviousEveningInNextDaysQueryCannotReplaceACompleteCachedDay() throws {
+        let civil = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
+        let first = CalendarDate(year: 1987, monthIndex: 9, day: 24)
+        let next = first.addingDays(1)
+        let repeatedEvening = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:15:00Z"))
+        XCTAssertGreaterThan(repeatedEvening, next.date(in: civil))
+        XCTAssertEqual(CalendarDate(date: repeatedEvening, calendar: civil), first)
+        let firstKey = civil.startOfDay(for: repeatedEvening)
+        let ordinary = makeEvent(calendarID: "ordinary", on: first)
+        let repeated = makeEvent(calendarID: "repeated", on: first)
+        let tomorrow = makeEvent(calendarID: "tomorrow", on: next)
+
+        var cache = EventFetchCache()
+        let full = try XCTUnwrap(cache.prepareFetchRange(first: first, last: next, refetch: false))
+        XCTAssertTrue(cache.commitFetch([firstKey: [ordinary, repeated], next.date(in: civil): [tomorrow]],
+                                        plan: full, calendar: civil))
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(first, first)]))
+        let extensionPlan = try XCTUnwrap(cache.prepareFetchRange(first: first, last: next, refetch: false))
+        XCTAssertEqual(extensionPlan.dayJulians, IndexSet(integer: next.julian))
+        // Only the repeated part of the previous evening fell inside this predicate.
+        XCTAssertTrue(cache.commitFetch([firstKey: [repeated], next.date(in: civil): [tomorrow]],
+                                        plan: extensionPlan, calendar: civil))
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(first, next)]))
+        XCTAssertEqual(cache.selectedCalendarEvents[first], [ordinary, repeated])
+        XCTAssertEqual(cache.selectedCalendarEvents[next], [tomorrow])
+
+        let longPlan = try XCTUnwrap(cache.prepareFetchRange(first: first.addingDays(-365), last: next, refetch: true))
+        let chunks = longPlan.queryChunks
+        XCTAssertEqual(chunks.map(\.last), [first, next])
+        let results = chunks.map { chunk in
+            let rows = chunk.last == first ? [firstKey: [ordinary, repeated]]
+                : [firstKey: [repeated], next.date(in: civil): [tomorrow]]
+            return EventFetchCache.QueryResult(days: IndexSet(integersIn: chunk.first.julian...chunk.last.julian), events: rows)
+        }
+        for order in [results, Array(results.reversed())] {
+            XCTAssertTrue(cache.commitFetch(chunks: order, plan: longPlan, calendar: civil))
+            XCTAssertTrue(cache.publishFetchedEvents(inside: [(first, next)]))
+            XCTAssertEqual(cache.selectedCalendarEvents[first], [ordinary, repeated])
+            XCTAssertEqual(cache.selectedCalendarEvents[next], [tomorrow])
+        }
+    }
+
     func testPrepareRefetchKeepsLastSuccessfulSnapshotUntilCommit() throws {
         var cache = EventFetchCache()
         let first = CalendarDate(year: 2026, monthIndex: 5, day: 1)
@@ -147,10 +205,10 @@ final class EventFetchCacheTests: XCTestCase {
         cache.commitFetch([dayStart: [oldEvent]], plan: initialPlan, calendar: calendar)
 
         let refetchPlan = try XCTUnwrap(cache.prepareFetchRange(first: first, last: last, refetch: true))
-        XCTAssertEqual(cache.eventsForDate[dayStart]?.map(\.calendarIdentifier), ["old"])
+        XCTAssertEqual(cache.eventsForDate[first]?.map(\.calendarIdentifier), ["old"])
 
         cache.commitFetch([:], plan: refetchPlan, calendar: calendar)
-        XCTAssertNil(cache.eventsForDate[dayStart])
+        XCTAssertNil(cache.eventsForDate[first])
     }
 
     func testPrepareFetchRangeExtendsPartiallyFetchedRange() throws {
@@ -159,14 +217,38 @@ final class EventFetchCacheTests: XCTestCase {
         let weekMid = CalendarDate(year: 2026, monthIndex: 5, day: 3)
         let weekEnd = CalendarDate(year: 2026, monthIndex: 5, day: 7)
 
-        let firstFetch = cache.prepareFetchRange(first: weekStart, last: weekMid, refetch: false)
-        XCTAssertEqual(firstFetch?.fetchStart, weekStart)
-        XCTAssertEqual(firstFetch?.fetchEnd, weekMid)
-        cache.commitFetch([:], plan: try XCTUnwrap(firstFetch), calendar: calendar)
+        let firstFetch = try XCTUnwrap(cache.prepareFetchRange(first: weekStart, last: weekMid, refetch: false))
+        XCTAssertEqual(firstFetch.dayJulians, IndexSet(integersIn: weekStart.julian...weekMid.julian))
+        cache.commitFetch([:], plan: firstFetch, calendar: calendar)
 
-        let secondFetch = cache.prepareFetchRange(first: weekStart, last: weekEnd, refetch: false)
-        XCTAssertEqual(secondFetch?.fetchStart, weekMid.addingDays(1))
-        XCTAssertEqual(secondFetch?.fetchEnd, weekEnd)
+        let secondFetch = try XCTUnwrap(cache.prepareFetchRange(first: weekStart, last: weekEnd, refetch: false))
+        XCTAssertEqual(secondFetch.dayJulians, IndexSet(integersIn: (weekMid.julian + 1)...weekEnd.julian))
+    }
+
+    func testWideningBothEndsReadsOnlyMissingWeeksAndPreservesCoveredEvents() throws {
+        let first = CalendarDate(year: 2026, monthIndex: 5, day: 1)
+        let last = first.addingDays(41)
+        let earlier = first.addingDays(-7)
+        let later = last.addingDays(7)
+        let event = makeEvent(calendarID: "work", on: first)
+        var cache = EventFetchCache()
+        let initial = try XCTUnwrap(cache.prepareFetchRange(first: first, last: last, refetch: false))
+        cache.commitFetch([first.date(in: calendar): [event]], plan: initial, calendar: calendar)
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(first, last)]))
+
+        let extensionPlan = try XCTUnwrap(cache.prepareFetchRange(first: earlier, last: later, refetch: false))
+        XCTAssertEqual(extensionPlan.queryChunks.map { $0.first.julian...$0.last.julian },
+                       [earlier.julian...(first.julian - 1), (last.julian + 1)...later.julian])
+        cache.commitFetch([:], plan: extensionPlan, calendar: calendar)
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(earlier, later)]))
+        XCTAssertEqual(cache.selectedCalendarEvents[first], [event])
+
+        cache.invalidate()
+        let full = try XCTUnwrap(cache.prepareFetchRange(first: earlier, last: later, refetch: false))
+        XCTAssertEqual(full.queryChunks.map { $0.first.julian...$0.last.julian }, [earlier.julian...later.julian])
+        cache.commitFetch([:], plan: full, calendar: calendar)
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(earlier, later)]))
+        XCTAssertNil(cache.selectedCalendarEvents[first])
     }
 
     func testMergeEventsOverwritesExistingDates() throws {
@@ -181,7 +263,7 @@ final class EventFetchCacheTests: XCTestCase {
         let refetchPlan = try XCTUnwrap(cache.prepareFetchRange(first: date, last: date, refetch: true))
         cache.commitFetch([dayStart: [newEvent]], plan: refetchPlan, calendar: calendar)
 
-        XCTAssertEqual(cache.eventsForDate[dayStart]?.map(\.calendarIdentifier), ["new"])
+        XCTAssertEqual(cache.eventsForDate[date]?.map(\.calendarIdentifier), ["new"])
     }
 
     func testRefetchPreservesCachedEventsOutsideRequestedRange() throws {
@@ -201,8 +283,8 @@ final class EventFetchCacheTests: XCTestCase {
         let refetchPlan = try XCTUnwrap(cache.prepareFetchRange(first: distant, last: distant, refetch: true))
         cache.commitFetch([:], plan: refetchPlan, calendar: calendar)
 
-        XCTAssertNotNil(cache.eventsForDate[first.date(in: calendar)])
-        XCTAssertNil(cache.eventsForDate[distant.date(in: calendar)])
+        XCTAssertNotNil(cache.eventsForDate[first])
+        XCTAssertNil(cache.eventsForDate[distant])
     }
 
     func testRetainEventsKeepsPrimaryAndTodayRangesOnly() throws {
@@ -217,16 +299,15 @@ final class EventFetchCacheTests: XCTestCase {
         })
         let plan = try XCTUnwrap(cache.prepareFetchRange(first: stale, last: primary.addingDays(3), refetch: false))
         cache.commitFetch(events, plan: plan, calendar: calendar)
-        cache.applyCalendarFilter(selectedCalendarIDs: ["work"])
-
-        cache.retainEvents(
-            inside: [(first: primary, last: primary.addingDays(2)), (first: today, last: today.addingDays(1))],
-            calendar: calendar
-        )
+        XCTAssertTrue(cache.publishFetchedEvents(
+            inside: [(first: primary, last: primary.addingDays(2)), (first: today, last: today.addingDays(1))]
+        ))
 
         let retained = Set([today, today.addingDays(1), primary, primary.addingDays(1), primary.addingDays(2)])
-        XCTAssertEqual(cache.eventsForDate, events.filter { retained.contains(CalendarDate(date: $0.key, calendar: calendar)) })
-        XCTAssertEqual(cache.selectedCalendarEvents(calendar: calendar),
+        XCTAssertEqual(Set(cache.eventsForDate.keys), retained)
+        XCTAssertEqual(cache.fetchedDayJulians, IndexSet(retained.map(\.julian)))
+        cache.hideUnselectedCalendars(selectedIDs: ["work"])
+        XCTAssertEqual(cache.selectedCalendarEvents,
                        Dictionary(uniqueKeysWithValues: retained.map { ($0, [makeEvent(calendarID: "work", on: $0)]) }))
         for day in days {
             XCTAssertEqual(cache.prepareFetchRange(first: day, last: day, refetch: false) == nil,
@@ -246,9 +327,10 @@ final class EventFetchCacheTests: XCTestCase {
             ],
         ], plan: plan, calendar: calendar)
 
-        cache.applyCalendarFilter(selectedCalendarIDs: ["work"])
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(date, date)]))
+        cache.hideUnselectedCalendars(selectedIDs: ["work"])
 
-        XCTAssertEqual(cache.selectedCalendarEvents(calendar: calendar)[date]?.map(\.calendarIdentifier), ["work"])
+        XCTAssertEqual(cache.selectedCalendarEvents[date]?.map(\.calendarIdentifier), ["work"])
     }
 
     func testSelectedCalendarEventsMapsDateKeysToCalendarDate() throws {
@@ -261,9 +343,10 @@ final class EventFetchCacheTests: XCTestCase {
             plan: plan,
             calendar: calendar
         )
-        cache.applyCalendarFilter(selectedCalendarIDs: ["work"])
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(date, date)]))
+        cache.hideUnselectedCalendars(selectedIDs: ["work"])
 
-        let result = cache.selectedCalendarEvents(calendar: calendar)
+        let result = cache.selectedCalendarEvents
         XCTAssertEqual(result.keys.sorted { $0.julian < $1.julian }, [date])
     }
 
@@ -281,11 +364,14 @@ final class EventFetchCacheTests: XCTestCase {
         let date = CalendarDate(year: 2026, monthIndex: 5, day: 10)
         let plan = try XCTUnwrap(cache.prepareFetchRange(first: date, last: date, refetch: false))
         let key = date.date(in: calendar)
-        cache.commitFetch([key: [makeEvent(calendarID: "work", on: date)]], plan: plan, calendar: calendar)
+        let row = makeEvent(calendarID: "work", on: date)
+        cache.commitFetch([key: [row]], plan: plan, calendar: calendar)
+        XCTAssertTrue(cache.publishFetchedEvents(inside: [(date, date)]))
         cache.invalidate()
 
         XCTAssertFalse(cache.commitFetch([:], plan: plan, calendar: calendar))
-        XCTAssertEqual(cache.eventsForDate[key]?.count, 1)
+        XCTAssertEqual(cache.selectedCalendarEvents[date], [row])
+        XCTAssertTrue(cache.eventsForDate.isEmpty)
         XCTAssertNotNil(cache.prepareFetchRange(first: date, last: date, refetch: false))
     }
 
@@ -301,15 +387,47 @@ final class EventFetchCacheTests: XCTestCase {
         XCTAssertTrue(cache.eventsForDate.isEmpty)
     }
 
+    func testFailedSecondRangeAfterSelectionChangeCannotPublishPartialOrHiddenEvents() throws {
+        var cache = EventFetchCache()
+        let today = CalendarDate(year: 2026, monthIndex: 0, day: 1)
+        let primary = today.addingDays(100)
+        let retained = [(today, today), (primary, primary)]
+        let old = makeEvent(calendarID: "visible", on: primary)
+        let hidden = makeEvent(calendarID: "hidden", on: primary)
+        let initial = try XCTUnwrap(cache.prepareFetchRange(first: today, last: primary, refetch: false))
+        XCTAssertTrue(cache.commitFetch([primary.date(in: calendar): [old, hidden]], plan: initial, calendar: calendar))
+        XCTAssertTrue(cache.publishFetchedEvents(inside: retained))
+
+        cache.invalidate()
+        cache.hideUnselectedCalendars(selectedIDs: ["visible"])
+        XCTAssertTrue(cache.eventsForDate.isEmpty, "An unavailable source must not keep hidden calendars' payloads alive")
+        XCTAssertEqual(cache.selectedCalendarEvents[primary], [old])
+        let partial = try XCTUnwrap(cache.prepareFetchRange(first: primary, last: primary, refetch: false))
+        XCTAssertTrue(cache.commitFetch([:], plan: partial, calendar: calendar))
+        cache.lastFetchError = "synthetic unavailable source"
+        XCTAssertFalse(cache.publishFetchedEvents(inside: retained))
+        XCTAssertTrue(cache.fetchedDayJulians.isEmpty)
+        XCTAssertEqual(cache.selectedCalendarEvents[primary], [old])
+
+        let recovery = try XCTUnwrap(cache.prepareFetchRange(first: today, last: today, refetch: false))
+        XCTAssertTrue(cache.commitFetch([:], plan: recovery, calendar: calendar))
+        XCTAssertTrue(cache.publishFetchedEvents(inside: retained))
+        XCTAssertEqual(cache.fetchedDayJulians, IndexSet([today.julian, primary.julian]))
+        XCTAssertNil(cache.lastFetchError)
+        XCTAssertTrue(cache.selectedCalendarEvents.isEmpty)
+    }
+
     func testRetainingRangeDoesNotMarkUnfetchedDaysAsLoaded() throws {
         var cache = EventFetchCache()
         let first = CalendarDate(year: 2026, monthIndex: 5, day: 10)
         let last = first.addingDays(10)
         let plan = try XCTUnwrap(cache.prepareFetchRange(first: first, last: first, refetch: false))
         cache.commitFetch([:], plan: plan, calendar: calendar)
-        cache.retainEvents(inside: [(first, last)], calendar: calendar)
+        XCTAssertFalse(cache.publishFetchedEvents(inside: [(first, last)]))
+        XCTAssertTrue(cache.fetchedDayJulians.isEmpty)
         XCTAssertNil(cache.prepareFetchRange(first: first, last: first, refetch: false))
-        XCTAssertEqual(cache.prepareFetchRange(first: first, last: last, refetch: false)?.fetchStart, first.addingDays(1))
+        let remaining = try XCTUnwrap(cache.prepareFetchRange(first: first, last: last, refetch: false))
+        XCTAssertEqual(remaining.dayJulians, IndexSet(integersIn: (first.julian + 1)...last.julian))
     }
 
     func testInvalidRangesAreRejected() throws {

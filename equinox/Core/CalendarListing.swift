@@ -1,18 +1,7 @@
 import Foundation
 
-struct CalendarListItem: Sendable, Equatable {
-    let id: String
-    let title: String
-    let sourceTitle: String
-    let sourceIdentifier: String
-    let colorHex: String
-    let allowsContentModifications: Bool
-    let isSubscribed: Bool
-    let type: String
-}
-
 enum CalendarListing {
-    static func sortCalendarsForDisplay(_ items: [CalendarListItem]) -> [CalendarListItem] {
+    static func sortCalendarsForDisplay(_ items: [SelectableCalendar]) -> [SelectableCalendar] {
         items.sorted { lhs, rhs in
             let sourceComparison = lhs.sourceTitle.localizedStandardCompare(rhs.sourceTitle)
             if sourceComparison != .orderedSame {

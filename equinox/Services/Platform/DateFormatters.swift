@@ -1,6 +1,9 @@
 import Foundation
 
 enum EquinoxFormatters {
+    // A civil label must retain its weekday and numeral even when a time zone
+    // skipped the whole date. UTC is only the carrier for these date-only strings.
+    private static let civilCalendar = Calendar.equinoxGregorian(timeZone: .gmt)
     private static let cacheLock = NSLock()
     private nonisolated(unsafe) static var cachedLocaleIdentifier: String?
     private nonisolated(unsafe) static var cachedTimeZoneIdentifier: String?
@@ -64,25 +67,49 @@ enum EquinoxFormatters {
         "\(shortTime(start)) – \(shortTime(end))"
     }
 
-    static func shortTime(_ date: Date) -> String {
-        formatter(key: "time.short") { $0.timeStyle = .short; $0.dateStyle = .none }
+    static func shortTime(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        formatter(key: "time.short", timeZone: timeZone) { $0.timeStyle = .short; $0.dateStyle = .none }
             .string(from: date)
     }
 
-    static func mediumDateTime(from start: Date, to end: Date) -> String {
-        let formatter = formatter(key: "datetime.medium") {
+    static func mediumDateTime(from start: Date, to end: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        let formatter = formatter(key: "datetime.medium", timeZone: timeZone) {
             $0.dateStyle = .medium
             $0.timeStyle = .short
         }
-        if formatter.calendar.isDate(start, inSameDayAs: end) {
-            return "\(formatter.string(from: start)) – \(shortTime(end))"
+        if formatter.calendar.isSameCivilDay(start, end) {
+            return "\(formatter.string(from: start)) – \(shortTime(end, timeZone: timeZone))"
         }
         return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
     }
 
-    static func agendaHeader(_ date: Date) -> String {
-        let formatter = formatter(key: "agenda.header") { $0.setLocalizedDateFormatFromTemplate("MMMd") }
-        return formatter.string(from: date)
+    static func eventInterval(for event: DayEvent, calendar: Calendar) -> String {
+        guard event.isEventAllDay else {
+            return mediumDateTime(from: event.startDate, to: event.endDate, timeZone: calendar.timeZone)
+        }
+        let formatter = formatter(key: "date.medium", timeZone: calendar.timeZone) { $0.dateStyle = .medium }
+        let lastDay = inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: calendar)
+        let first = formatter.string(from: event.startDate)
+        let dates = calendar.isSameCivilDay(event.startDate, lastDay)
+            ? first : "\(first) – \(formatter.string(from: lastDay))"
+        return "\(String(localized: "All-day", bundle: .equinox, comment: "")) · \(dates)"
+    }
+
+    static func fullDate(_ day: CalendarDate, locale: Locale = .autoupdatingCurrent) -> String {
+        let style = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: civilCalendar, timeZone: .gmt)
+        return style.format(day.date(in: civilCalendar))
+    }
+
+    static func agendaHeader(_ day: CalendarDate, locale: Locale = .autoupdatingCurrent) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt).month(.abbreviated).day()
+        return style.format(day.date(in: civilCalendar))
+    }
+
+    static func relativeDayLabel(_ day: CalendarDate, now: Date, calendar: Calendar) -> String? {
+        let today = CalendarDate(date: now, calendar: calendar)
+        if day == today { return String(localized: "Today", bundle: .equinox, comment: "") }
+        guard day > today, day == CalendarDate(date: today.addingDays(1).date(in: calendar), calendar: calendar) else { return nil }
+        return String(localized: "Tomorrow", bundle: .equinox, comment: "Agenda section header")
     }
 
     static func weekdaySymbols() -> [String] {
@@ -90,7 +117,7 @@ enum EquinoxFormatters {
     }
 
     static func relativeTime(until eventStart: Date, from now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String? {
-        guard calendar.isDate(eventStart, inSameDayAs: now) else { return nil }
+        guard calendar.isSameCivilDay(eventStart, now) else { return nil }
         if eventStart <= now {
             return nil
         }

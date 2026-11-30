@@ -28,20 +28,15 @@ enum EventParticipationStatus: Int, Sendable, Equatable, CaseIterable {
             return String(localized: "Participation in progress", bundle: .equinox, comment: "RSVP detail status")
         }
     }
-
-    static func fromEventKitRawValue(_ rawValue: Int) -> EventParticipationStatus? {
-        EventParticipationStatus(rawValue: rawValue)
-    }
 }
 
 enum EventParticipationMapping {
     static func status(eventKitRawValue: Int?) -> EventParticipationStatus? {
         guard let rawValue = eventKitRawValue else { return nil }
-        return EventParticipationStatus.fromEventKitRawValue(rawValue) ?? .unknown
+        return EventParticipationStatus(rawValue: rawValue) ?? .unknown
     }
 
     static func isDeclinedParticipation(eventKitRawValue: Int?) -> Bool {
-        guard let rawValue = eventKitRawValue else { return false }
-        return rawValue == EventParticipationStatus.declined.rawValue
+        status(eventKitRawValue: eventKitRawValue) == .declined
     }
 }

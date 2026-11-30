@@ -16,15 +16,8 @@ final class EventsCoordinator {
         didSet { navigation.isPanelVisible = isPanelVisible }
     }
 
-    var monthDate: CalendarDate {
-        get { navigation.monthDate }
-        set { navigation.monthDate = newValue }
-    }
-
-    var selectedDate: CalendarDate {
-        get { navigation.selectedDate }
-        set { navigation.selectedDate = newValue }
-    }
+    var monthDate: CalendarDate { navigation.monthDate }
+    var selectedDate: CalendarDate { navigation.selectedDate }
 
     var todayDate: CalendarDate {
         get { navigation.todayDate }
@@ -43,6 +36,7 @@ final class EventsCoordinator {
     var calendarAccessStatus: CalendarAccessStatus = .notDetermined
     var lastFetchError: String?
     var hasCompletedInitialEventLoad = false
+    private(set) var fetchedDayJulians = IndexSet()
 
     var agendaScrollToken: Int { navigation.agendaScrollToken }
     var agendaFocusesDayStart: Bool { navigation.agendaFocusesDayStart }
@@ -61,11 +55,7 @@ final class EventsCoordinator {
 
     private var snapshotGeneration = 0
 
-    private struct DeletionKey: Hashable {
-        let identifier: String
-        let occurrenceStartDate: Date
-    }
-    private var pendingDeletions: [DeletionKey: Task<String?, Never>] = [:]
+    private var pendingDeletions: [EventDeletionTarget: Task<Void, Error>] = [:]
 
     private var agendaVisibleFirst: CalendarDate?
     private var agendaVisibleLast: CalendarDate?
@@ -114,14 +104,11 @@ final class EventsCoordinator {
     }
 
     func requestCalendarAccessIfNeeded() {
-        let range = updateCurrentFetchRange()
-        Task {
-            _ = await fetchCoordinator.fetch(
-                range: range,
-                refetch: true,
-                preparesCalendarAccess: true
-            )
-        }
+        fetchCoordinator.scheduleFetch(
+            range: updateCurrentFetchRange(),
+            refetch: true,
+            preparesCalendarAccess: true
+        )
     }
 
     func refreshCalendarAccessStatus() async {
@@ -136,6 +123,10 @@ final class EventsCoordinator {
         )
     }
 
+    func calendarStoreDidChange() {
+        fetchCoordinator.scheduleStoreChangeRefresh { [weak self] in self?.retryFetchEvents() }
+    }
+
     func syncFromCalendarStore() async {
         snapshotGeneration &+= 1
         let generation = snapshotGeneration
@@ -148,30 +139,27 @@ final class EventsCoordinator {
         hasSelectedCalendars = snapshot.hasSelectedCalendars
         hasCompletedInitialEventLoad = snapshot.hasCompletedInitialLoad
         lastFetchError = snapshot.lastFetchError
-        updateMeetingIndicator()
+        fetchedDayJulians = snapshot.fetchedDayJulians
+        updateMeetingIndicator(at: now())
         onEventsSnapshotChanged()
     }
 
-    func refreshFetchRange(reason: FetchRangeRefreshReason) {
-        switch reason {
-        case .visibleGrid(let first, let last):
-            applyFetchRange(coveringGridFrom: first, through: last)
-        case .agendaBounds:
-            applyAgendaFetchExtensionIfNeeded()
-        }
-    }
-
-    func updateVisibleRange(first: CalendarDate, last: CalendarDate) {
-        refreshFetchRange(reason: .visibleGrid(first: first, last: last))
+    private func updateVisibleRange(first: CalendarDate, last: CalendarDate) {
+        visibleGridRange = (first, last)
+        let range = fetchRange(coveringGridFrom: first, through: last)
+        currentFetchRange = range
+        fetchCoordinator.scheduleNavigationFetch(range: range)
     }
 
     func updateAgendaVisibleRange(first: CalendarDate, last: CalendarDate) {
-        guard first <= last else { return }
+        // A settling scroll can still report the old agenda after a deep link.
+        // Its dates must not be joined to the newly selected month's fetch.
+        guard first <= selectedDate, selectedDate <= last else { return }
         let changed = agendaVisibleFirst != first || agendaVisibleLast != last
         agendaVisibleFirst = first
         agendaVisibleLast = last
         if changed {
-            refreshFetchRange(reason: .agendaBounds)
+            applyAgendaFetchExtensionIfNeeded()
         }
     }
 
@@ -219,69 +207,69 @@ final class EventsCoordinator {
         eventsByDate[date] ?? []
     }
 
-    func updateMeetingIndicator(now: Date? = nil) {
+    private func updateMeetingIndicator(at instant: Date) {
+        currentTime = instant
         shouldShowMeetingIndicator = MeetingIndicator.shouldShow(
             eventsByDate: eventsByDate,
-            now: now ?? self.now(),
+            now: instant,
             calendar: calendar
         )
         onMeetingIndicatorChanged()
     }
 
     func refreshTodayAndMeetingIndicator() {
-        currentTime = now()
+        let instant = now()
         let previousToday = navigation.todayDate
-        navigation.refreshTodayIfNeeded()
+        navigation.refreshTodayIfNeeded(at: instant)
         if navigation.todayDate != previousToday {
             retryFetchEvents()
         }
-        updateMeetingIndicator(now: currentTime)
+        updateMeetingIndicator(at: instant)
     }
 
     func refreshAfterSignificantTimeChange() {
-        currentTime = now()
-        navigation.refreshTodayIfNeeded()
+        let instant = now()
+        navigation.refreshTodayIfNeeded(at: instant)
         Task {
             await calendarStore.invalidateTimeContext()
             await syncFromCalendarStore()
             retryFetchEvents()
         }
-        updateMeetingIndicator(now: currentTime)
+        updateMeetingIndicator(at: instant)
     }
 
-    func createEvent(from draft: NewEventDraft) async -> String? {
+    func createEvent(from draft: NewEventDraft) async throws {
+        let selectionRevision = navigation.selectionRevision
         do {
             try await calendarStore.createEvent(from: draft)
-            selectDate(CalendarDate(date: draft.startDate, calendar: calendar))
-            _ = await reloadCurrentEvents()
-            return nil
-        } catch {
-            return error.localizedDescription
+        } catch CalendarStoreError.saveUnconfirmed {
+            retryFetchEvents()
+            throw CalendarStoreError.saveUnconfirmed
         }
+        if navigation.selectionRevision == selectionRevision {
+            selectDate(CalendarDate(date: draft.startDate, calendar: calendar))
+        }
+        _ = await reloadCurrentEvents()
     }
 
-    func deleteEvent(identifier: String, occurrenceStartDate: Date) async -> String? {
-        let key = DeletionKey(identifier: identifier, occurrenceStartDate: occurrenceStartDate)
-        if let pending = pendingDeletions[key] {
-            return await pending.value
+    func deleteEvent(_ target: EventDeletionTarget) async throws {
+        if let pending = pendingDeletions[target] {
+            return try await pending.value
         }
         // Agenda context-menu actions can repeat while the deleted row is still
         // visible during reload. Share the complete operation, including its result.
-        let task = Task<String?, Never> {
+        let task = Task {
             do {
-                try await calendarStore.deleteEvent(
-                    identifier: identifier,
-                    occurrenceStartDate: occurrenceStartDate
-                )
+                try await calendarStore.deleteEvent(target)
+            } catch CalendarStoreError.deletionUnconfirmed {
                 _ = await reloadCurrentEvents()
-                return nil
-            } catch {
-                return error.localizedDescription
+                throw CalendarStoreError.deletionUnconfirmed
             }
+            _ = await reloadCurrentEvents()
         }
-        pendingDeletions[key] = task
-        defer { pendingDeletions.removeValue(forKey: key) }
-        return await task.value
+        pendingDeletions[target] = task
+        defer { pendingDeletions.removeValue(forKey: target) }
+        try await task.value
     }
 
     func updateSelectedCalendar(identifier: String, selected: Bool) async {
@@ -293,13 +281,6 @@ final class EventsCoordinator {
     func resetCalendarSelection() async {
         await calendarStore.resetCalendarSelection()
         _ = await reloadCurrentEvents()
-    }
-
-    private func applyFetchRange(coveringGridFrom gridFirst: CalendarDate, through gridLast: CalendarDate) {
-        visibleGridRange = (gridFirst, gridLast)
-        let range = fetchRange(coveringGridFrom: gridFirst, through: gridLast)
-        currentFetchRange = range
-        fetchCoordinator.scheduleNavigationFetch(range: range)
     }
 
     private func applyAgendaFetchExtensionIfNeeded() {
@@ -322,17 +303,14 @@ final class EventsCoordinator {
 
     private func updateCurrentFetchRange() -> (first: CalendarDate, last: CalendarDate) {
         reanchorAgendaRangeForCurrentSelectionIfNeeded()
-        guard let rawGridFirst = visibleGridDates.first,
-              let rawGridLast = visibleGridDates.last else {
+        guard let gridRange = navigation.visibleGridRange else {
             return currentFetchRange ?? (
                 CalendarDate.minimumSupported,
                 CalendarDate.minimumSupported
             )
         }
-        let gridFirst = max(rawGridFirst, CalendarDate.minimumSupported)
-        let gridLast = min(rawGridLast, CalendarDate.maximumSupported)
-        visibleGridRange = (gridFirst, gridLast)
-        let range = fetchRange(coveringGridFrom: gridFirst, through: gridLast)
+        visibleGridRange = gridRange
+        let range = fetchRange(coveringGridFrom: gridRange.first, through: gridRange.last)
         currentFetchRange = range
         return range
     }
@@ -355,9 +333,4 @@ final class EventsCoordinator {
         lhs.first == rhs?.first && lhs.last == rhs?.last
     }
 
-}
-
-enum FetchRangeRefreshReason {
-    case visibleGrid(first: CalendarDate, last: CalendarDate)
-    case agendaBounds
 }

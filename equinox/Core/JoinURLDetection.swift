@@ -6,9 +6,15 @@ enum JoinURLDetection {
         types: NSTextCheckingResult.CheckingType.link.rawValue
     )
 
-    static func detectJoinURL(location: String?, url: String?, notes: String?) -> URL? {
-        if let location, let found = detectJoinURL(in: location) { return found }
-        if let url, let found = detectJoinURL(in: url) { return found }
+    static func detectJoinURL(location: String?, url: URL?, notes: String?) -> URL? {
+        // Calendar invitations can put the same link in both fields.
+        if let location, location != url?.absoluteString, let found = detectJoinURL(in: location) { return found }
+        if let url {
+            // Punctuation at the end of a structured URL can be part of a token.
+            // A prose detector would discard it as sentence punctuation.
+            if MeetingProviderRegistry.match(for: url) != nil { return url }
+            if url.scheme == nil, let found = detectJoinURL(in: url.absoluteString) { return found }
+        }
         if let notes, let found = detectJoinURL(in: notes) { return found }
         return nil
     }

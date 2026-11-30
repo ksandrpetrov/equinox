@@ -1,0 +1,747 @@
+{
+  "main_commit": "93891b172e51fe3fed73f50ade42e7b78c798dd2",
+  "installed": "1.0.4 (11)",
+  "os": "27.2.1 (26B131)",
+  "xcode": "27.2 (27B52)",
+  "hardware": "Apple M5 Pro, 24 GB",
+  "power_supply": "AC",
+  "visual_latency": {
+    "bench-event": {
+      "n": 20,
+      "p50_ms": 320.42,
+      "p95_ms": 353.74,
+      "max_ms": 494.61,
+      "samples_ms": [
+        494.61,
+        294.81,
+        309.73,
+        315.7,
+        301.76,
+        315.59,
+        316.62,
+        319.81,
+        321.03,
+        329.8,
+        329.01,
+        300.8,
+        337.88,
+        326.19,
+        337.77,
+        316.83,
+        321.67,
+        353.74,
+        332.95,
+        318.57
+      ],
+      "region_points": [
+        799,
+        75,
+        110,
+        70
+      ]
+    },
+    "bench-month": {
+      "n": 20,
+      "p50_ms": 92.44,
+      "p95_ms": 103.64,
+      "max_ms": 108.02,
+      "samples_ms": [
+        94.08,
+        90.81,
+        89.68,
+        94.17,
+        108.02,
+        94.36,
+        64.9,
+        95.16,
+        77.59,
+        74.63,
+        77.57,
+        76.91,
+        98.34,
+        81.37,
+        97.62,
+        103.64,
+        96.22,
+        90.56,
+        90.44,
+        95.7
+      ],
+      "region_points": [
+        1160,
+        58,
+        81,
+        26
+      ]
+    },
+    "bench-open": {
+      "n": 20,
+      "p50_ms": 70.93,
+      "p95_ms": 95.94,
+      "max_ms": 120.26,
+      "samples_ms": [
+        120.26,
+        61.36,
+        84.81,
+        65.04,
+        67.94,
+        84.39,
+        63.02,
+        70.83,
+        64.75,
+        53.8,
+        66.49,
+        77.71,
+        69.87,
+        71.65,
+        95.94,
+        85.62,
+        71.03,
+        89.59,
+        80.9,
+        69.18
+      ],
+      "region_points": [
+        1180,
+        135,
+        100,
+        70
+      ]
+    },
+    "pointer-installed-event": {
+      "n": 20,
+      "p50_ms": 117.84,
+      "p95_ms": 128.36,
+      "max_ms": 133.29,
+      "samples_ms": [
+        133.29,
+        126.25,
+        116.36,
+        119.33,
+        111.45,
+        112.54,
+        119.7,
+        128.36,
+        122.06,
+        122.21,
+        112.66,
+        123.21,
+        97.6,
+        100.75,
+        119.52,
+        100.69,
+        105.08,
+        101.21,
+        126.01,
+        115.35
+      ],
+      "region_points": [
+        1512,
+        68,
+        12,
+        70
+      ]
+    },
+    "pointer-main-event": {
+      "n": 20,
+      "p50_ms": 151.79,
+      "p95_ms": 178.77,
+      "max_ms": 218.52,
+      "samples_ms": [
+        170.49,
+        155.39,
+        142.33,
+        163.09,
+        135.48,
+        150.8,
+        133.58,
+        138.46,
+        130.03,
+        133.69,
+        134.22,
+        218.52,
+        178.77,
+        165.03,
+        167.16,
+        145.3,
+        165.81,
+        143.67,
+        166.11,
+        152.78
+      ],
+      "region_points": [
+        1116,
+        68,
+        12,
+        70
+      ]
+    },
+    "pointer-main-month": {
+      "n": 20,
+      "p50_ms": 127.48,
+      "p95_ms": 155.3,
+      "max_ms": 157.55,
+      "samples_ms": [
+        155.3,
+        113.47,
+        127.12,
+        146.33,
+        137.92,
+        122.26,
+        112.04,
+        140.34,
+        129.58,
+        127.84,
+        120.59,
+        115.07,
+        136.17,
+        122.57,
+        121.54,
+        136.27,
+        112.09,
+        128.43,
+        124.44,
+        157.55
+      ],
+      "region_points": [
+        1160,
+        58,
+        81,
+        26
+      ]
+    },
+    "pointer-main-open": {
+      "n": 20,
+      "p50_ms": 116.95,
+      "p95_ms": 146.27,
+      "max_ms": 153.69,
+      "samples_ms": [
+        146.27,
+        128.54,
+        103.56,
+        90.32,
+        90.95,
+        102.3,
+        98.53,
+        88.66,
+        90.98,
+        153.69,
+        118.99,
+        122.85,
+        124.45,
+        114.51,
+        108.14,
+        118.89,
+        116.18,
+        125.23,
+        117.72,
+        120.17
+      ],
+      "region_points": [
+        1178,
+        135,
+        100,
+        70
+      ]
+    }
+  },
+  "resource_intervals": {
+    "hidden-clock-indicator": {
+      "seconds": 299.92,
+      "cpu_percent_one_core": 0.2228,
+      "physical_mib_range": [
+        85.92,
+        170.63
+      ],
+      "interrupt_wakeups": 193,
+      "package_wakeups": 0,
+      "visibility_samples": 151,
+      "samples_with_panel": 0,
+      "observed_window_levels": [],
+      "status": "window visibility verified every two seconds",
+      "interrupt_wakeups_per_minute": 38.61
+    },
+    "hidden-original": {
+      "seconds": 300.0,
+      "cpu_percent_one_core": 0.1043,
+      "physical_mib_range": [
+        62.67,
+        65.59
+      ],
+      "interrupt_wakeups": 177,
+      "package_wakeups": 1,
+      "status": "hidden at start and end; no actions directed at Equinox",
+      "interrupt_wakeups_per_minute": 35.4
+    },
+    "open-interrupted": {
+      "seconds": 300.0,
+      "cpu_percent_one_core": 0.2441,
+      "physical_mib_range": [
+        90.2,
+        94.28
+      ],
+      "interrupt_wakeups": 190,
+      "package_wakeups": 0,
+      "valid_for_open_panel_comparison": false,
+      "status": "mixed; discarded",
+      "interrupt_wakeups_per_minute": 38.0
+    },
+    "open-verified-partial": {
+      "seconds": 76.2,
+      "cpu_percent_one_core": 0.3154,
+      "physical_mib_range": [
+        107.14,
+        143.27
+      ],
+      "interrupt_wakeups": 159,
+      "package_wakeups": 2,
+      "visibility_samples": 40,
+      "samples_with_panel": 39,
+      "observed_window_levels": [
+        24
+      ],
+      "status": "verified initial interval only, sampling stopped at the first missing panel",
+      "interrupt_wakeups_per_minute": 125.2
+    },
+    "pinned-interrupted": {
+      "seconds": 300.01,
+      "cpu_percent_one_core": 0.4646,
+      "physical_mib_range": [
+        91.92,
+        175.77
+      ],
+      "interrupt_wakeups": 324,
+      "package_wakeups": 1,
+      "visibility_samples": 101,
+      "samples_with_panel": 30,
+      "observed_window_levels": [
+        3
+      ],
+      "valid_for_open_panel_comparison": false,
+      "status": "mixed; discarded",
+      "interrupt_wakeups_per_minute": 64.8
+    },
+    "pinned-verified-partial": {
+      "seconds": 40.09,
+      "cpu_percent_one_core": 0.0097,
+      "physical_mib_range": [
+        106.2,
+        191.2
+      ],
+      "interrupt_wakeups": 28,
+      "package_wakeups": 0,
+      "visibility_samples": 22,
+      "samples_with_panel": 21,
+      "observed_window_levels": [
+        3
+      ],
+      "status": "verified initial interval only, sampling stopped at the first missing panel",
+      "interrupt_wakeups_per_minute": 41.91
+    },
+    "visible-open": {
+      "seconds": 300.07,
+      "cpu_percent_one_core": 0.0766,
+      "physical_mib_range": [
+        86.81,
+        160.03
+      ],
+      "interrupt_wakeups": 176,
+      "interrupt_wakeups_per_minute": 35.19,
+      "package_wakeups": 1,
+      "status": "only intervals where the panel was verified on screen every two seconds",
+      "window_level": 24,
+      "segments_seconds": [
+        300.07
+      ],
+      "window_samples": 151
+    },
+    "visible-pinned": {
+      "seconds": 300.12,
+      "cpu_percent_one_core": 0.0524,
+      "physical_mib_range": [
+        85.69,
+        174.09
+      ],
+      "interrupt_wakeups": 162,
+      "interrupt_wakeups_per_minute": 32.39,
+      "package_wakeups": 1,
+      "status": "only intervals where the panel was verified on screen every two seconds",
+      "window_level": 3,
+      "segments_seconds": [
+        300.12
+      ],
+      "window_samples": 151
+    }
+  },
+  "system_reduce_motion": {
+    "motion-True": {
+      "reduce_motion": true,
+      "trials": [
+        {
+          "full_ms": 54.29070832906291,
+          "intermediate_widths": 0,
+          "first_ms": 54.29070832906291
+        },
+        {
+          "first_ms": 60.429833334637806,
+          "full_ms": 60.429833334637806,
+          "intermediate_widths": 0
+        },
+        {
+          "full_ms": 60.615249996772036,
+          "first_ms": 60.615249996772036,
+          "intermediate_widths": 0
+        }
+      ]
+    },
+    "motion-False": {
+      "trials": [
+        {
+          "first_ms": 59.85112499911338,
+          "full_ms": 392.5231666653417,
+          "intermediate_widths": 20
+        },
+        {
+          "intermediate_widths": 20,
+          "first_ms": 51.123833341989666,
+          "full_ms": 387.1315833530389
+        },
+        {
+          "first_ms": 53.54637498385273,
+          "full_ms": 406.0717083339114,
+          "intermediate_widths": 21
+        }
+      ],
+      "reduce_motion": false
+    }
+  },
+  "resource_methods": {
+    "cpu_percent": "Delta process user+system CPU seconds divided by monotonic interval times 100. One full core is 100%.",
+    "memory": "Physical footprint from proc_pid_rusage in MiB.",
+    "latency": "Time from issuing test input to a change of over 12/255 in at least 1% of sampled color channels in the indicated screen region. Cursor excluded. Each resulting window state was verified. p95 uses nearest rank."
+  },
+  "test_runs": {
+    "equinoxGraphicsTests-Debug": {
+      "passedTests": 37,
+      "failedTests": 0,
+      "skippedTests": 0
+    },
+    "equinoxGraphicsTests-Release": {
+      "passedTests": 37,
+      "failedTests": 0,
+      "skippedTests": 0
+    },
+    "equinoxTests-Debug": {
+      "passedTests": 394,
+      "failedTests": 0,
+      "skippedTests": 0
+    },
+    "equinoxTests-Release": {
+      "passedTests": 394,
+      "failedTests": 0,
+      "skippedTests": 0
+    },
+    "equinoxGraphicsTests-Release-English-verified": {
+      "passedTests": 37,
+      "failedTests": 0,
+      "skippedTests": 0
+    }
+  },
+  "hosted_initial_layout_ms": {
+    "100": [
+      44.052,
+      38.229,
+      37.17
+    ],
+    "1000": [
+      40.096,
+      45.189,
+      41.962
+    ],
+    "10000": [
+      48.052,
+      48.35,
+      46.553
+    ]
+  },
+  "cycle_memory_mib": {
+    "main-20-cycles": {
+      "n": 20,
+      "before": 146.81,
+      "after": 138.91
+    },
+    "main-card-cycles": {
+      "n": 20,
+      "before": 94.45,
+      "after": 94.99
+    }
+  },
+  "live_scenarios": {
+    "installed-draft-hide-reopen": {
+      "preserved": true
+    },
+    "installed-save-to-hidden-calendar": {
+      "drawer_closed": true,
+      "visible": false
+    },
+    "installed-after-enable": {
+      "created": true,
+      "external_series": true
+    },
+    "installed-observes-calendar-rename": {
+      "updated": true,
+      "old": false
+    },
+    "installed-delete-middle": {
+      "date_verified": "2031-02-14",
+      "cancel_then_confirm": true
+    },
+    "calendar-month-after-middle-delete": {
+      "rows": [
+        "QA 8F61 Series. Начало: 13 февраля 2031 г. в 12:00, окончание в 12:30.",
+        "QA 8F61 Series. Начало: 15 февраля 2031 г. в 12:00, окончание в 12:30."
+      ]
+    },
+    "main-finder-reopen": {
+      "windows": 0
+    },
+    "main-save-hidden": {
+      "hidden": true,
+      "closed": true
+    },
+    "main-after-enable": {
+      "visible": true
+    },
+    "main-finder-drop": {
+      "before": 1,
+      "after": 1,
+      "windows": 1,
+      "sheet": false
+    },
+    "main-explicit-open-ics": {
+      "launch_services_exit": 0,
+      "series_rows": 1,
+      "sheet": false
+    },
+    "main-collapse-draft": {
+      "edited_value_verified": true,
+      "handle": "Свернуть панель события",
+      "blank_on_reopen": true
+    },
+    "main-confirm": {
+      "verified_detail_day": 15,
+      "visible_confirmation": [
+        "Удалить только это событие?",
+        "QA 8F61 Series"
+      ],
+      "committed": true
+    },
+    "calendar-after-main-final-deletion": {
+      "rows": [
+        "QA 8F61 Series. Начало: 13 февраля 2031 г. в 12:00, окончание в 12:30."
+      ]
+    },
+    "main-global-shortcut": {
+      "shown": true,
+      "hidden": true
+    },
+    "main-shortcut-restored": {
+      "restored": true
+    },
+    "main-six-live-tabs": {
+      "opened": [
+        "Основные",
+        "Календари",
+        "Оформление",
+        "Конфиденциальность",
+        "Горячие клавиши",
+        "О Equinox"
+      ]
+    },
+    "main-restart-pinned": {
+      "visible_pinned_before_navigation": true,
+      "different_pid": true
+    },
+    "main-events-after-restart-fetched": {
+      "filter_persisted": true,
+      "synthetic_rows": [
+        "QA 8F61 Main",
+        "QA 8F61 External",
+        "QA 8F61 Series"
+      ]
+    },
+    "finder-drag-control": {
+      "moved": true
+    },
+    "main-drag-with-control": {
+      "trials": [
+        [
+          190,
+          6,
+          false,
+          "AXGroup"
+        ],
+        [
+          45,
+          10,
+          false,
+          "AXGroup"
+        ],
+        [
+          133,
+          65,
+          false,
+          "AXGroup"
+        ],
+        [
+          250,
+          78,
+          false,
+          "AXGroup"
+        ],
+        [
+          190,
+          626,
+          false,
+          "AXGroup"
+        ],
+        [
+          7,
+          90,
+          false,
+          "AXGroup"
+        ]
+      ]
+    },
+    "main-keyboard": {
+      "new_event": true,
+      "tab_role_before": [
+        [
+          "AXTextField",
+          "",
+          ""
+        ]
+      ],
+      "tab_role_after": [
+        [
+          "AXDateTimeArea",
+          "",
+          ""
+        ]
+      ],
+      "reverse_tab": [
+        [
+          "AXTextField",
+          "",
+          ""
+        ]
+      ],
+      "escape_closes": true
+    },
+    "main-status-menu": {
+      "visible_actions": [
+        "Настройки",
+        "Завершить работу Equinox"
+      ]
+    },
+    "installed-keyboard": {
+      "new_event": true,
+      "tab_role_before": [
+        [
+          "AXTextField",
+          "",
+          ""
+        ]
+      ],
+      "tab_role_after": [
+        [
+          "AXDateTimeArea",
+          "",
+          ""
+        ]
+      ],
+      "reverse_tab": [
+        [
+          "AXTextField",
+          "",
+          ""
+        ]
+      ],
+      "escape_closes": true
+    },
+    "installed-drag-with-control": {
+      "trials": [
+        [
+          190,
+          6,
+          false,
+          "AXGroup"
+        ],
+        [
+          45,
+          10,
+          false,
+          "AXGroup"
+        ],
+        [
+          133,
+          65,
+          false,
+          "AXGroup"
+        ],
+        [
+          250,
+          78,
+          false,
+          "AXBusyIndicator"
+        ],
+        [
+          190,
+          452,
+          false,
+          "AXGroup"
+        ],
+        [
+          7,
+          90,
+          false,
+          "AXGroup"
+        ]
+      ]
+    },
+    "installed-reopen-via-launch-services": {
+      "panel_shown": false
+    },
+    "installed-collapse-draft": {
+      "edited_value_verified": true,
+      "handle": "Свернуть панель события",
+      "blank_on_reopen": true
+    },
+    "original-store-calendar-access-restored": {
+      "system_previously_listed_full_access": true,
+      "confirmed_full_access": true
+    },
+    "installed-reread-all": {
+      "main": true,
+      "external": true,
+      "remaining_series": true
+    },
+    "fixture-calendar-removed-in-apple-calendar": {
+      "sidebar_absent": true
+    },
+    "fixture-removed-in-equinox": {
+      "absent": true
+    },
+    "fixture-events-removed-in-apple-calendar": {
+      "all_three_absent": true
+    },
+    "original-store-runtime-restored": {
+      "hidden": true,
+      "unpinned": true,
+      "single_instance": true
+    }
+  },
+  "power_supply_snapshots": {
+    "AC Power": 33
+  }
+}
