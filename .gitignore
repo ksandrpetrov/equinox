@@ -17,6 +17,7 @@ DerivedData/
 *.dSYM.zip
 **/xcuserdata/
 *.xcscmblueprint
+*.profraw
 .swiftpm/
 .build/
 
@@ -36,3 +37,14 @@ yarn-error.log*
 # Env / secrets
 .env
 .env.*
+
+# OS, editor and merge temporary files
+Thumbs.db
+*.swo
+*.tmp
+*.orig
+*.rej
+
+# Python bytecode
+__pycache__/
+*.py[co]
