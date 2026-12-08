@@ -11,7 +11,7 @@
   "phasedRelease": false,
   "uploadStatus": "Succeeded",
   "submissionStatus": "Waiting for Review",
-  "validationReport": "docs/qa/2026-10-22-tests-audit.md",
+  "validationReport": "https://github.com/ksandrpetrov/equinox/blob/1b6a59cca994c0d85180e5a27fc01cfedba04652/docs/qa/2026-10-22-tests-audit.md",
   "uploadLog": "build/TestFlight/2026-10-23-stability-hotfix/upload-restored-account.log",
   "releaseSettingsApplied": true,
   "sourceCommit": "1b6a59cca994c0d85180e5a27fc01cfedba04652",
