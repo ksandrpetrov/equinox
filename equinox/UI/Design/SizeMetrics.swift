@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct SizeMetrics {
-    var commandBarHeight: CGFloat { toolbarButtonSize * 2 + EquinoxDesign.spacingXS }
+    var commandBarHeight: CGFloat { toolbarButtonSize * 2 + EquinoxDesign.spacingSM }
     var dayMarkerInset: CGFloat { cellDotWidth + EquinoxDesign.spacingMicro }
 
     let fontSize: CGFloat
@@ -23,7 +23,7 @@ struct SizeMetrics {
     static func metrics(for preference: SizePreference) -> SizeMetrics {
         switch preference {
         case .small:
-            return SizeMetrics(fontSize: 12, calendarTitleFontSize: 17, cellSize: 30,
+            return SizeMetrics(fontSize: 12, calendarTitleFontSize: 19, cellSize: 30,
                                cellRadius: EquinoxDesign.cellRadius, cellDotWidth: 4,
                                agendaTimeColumnWidth: 58, agendaTimelineColumnWidth: 16,
                                agendaEventTitleFontSize: 12, agendaEventMetaFontSize: 11,
@@ -31,7 +31,7 @@ struct SizeMetrics {
                                panelWidth: 340, sheetWidth: 340, toolbarButtonSize: 28,
                                weekColumnWidth: 24)
         case .medium:
-            return SizeMetrics(fontSize: 14, calendarTitleFontSize: 19, cellSize: 36,
+            return SizeMetrics(fontSize: 14, calendarTitleFontSize: 21, cellSize: 36,
                                cellRadius: EquinoxDesign.cellRadius, cellDotWidth: 4,
                                agendaTimeColumnWidth: 64, agendaTimelineColumnWidth: 18,
                                agendaEventTitleFontSize: 13, agendaEventMetaFontSize: 11,
@@ -39,7 +39,7 @@ struct SizeMetrics {
                                panelWidth: 380, sheetWidth: 380, toolbarButtonSize: 30,
                                weekColumnWidth: 24)
         case .large:
-            return SizeMetrics(fontSize: 16, calendarTitleFontSize: 21, cellSize: 40,
+            return SizeMetrics(fontSize: 16, calendarTitleFontSize: 23, cellSize: 40,
                                cellRadius: EquinoxDesign.cellRadius, cellDotWidth: 4.5,
                                agendaTimeColumnWidth: 68, agendaTimelineColumnWidth: 20,
                                agendaEventTitleFontSize: 14, agendaEventMetaFontSize: 12,

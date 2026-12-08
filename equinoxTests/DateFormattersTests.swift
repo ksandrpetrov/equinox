@@ -31,6 +31,8 @@ final class DateFormattersTests: XCTestCase {
         XCTAssertFalse(skipped.exists(in: calendar))
         XCTAssertEqual(EquinoxFormatters.fullDate(skipped, locale: locale), "Friday, December 30, 2011")
         XCTAssertEqual(EquinoxFormatters.agendaHeader(skipped, locale: locale), "Dec 30")
+        XCTAssertEqual(EquinoxFormatters.agendaWeekday(skipped, locale: locale), "Friday")
+        XCTAssertEqual(EquinoxFormatters.agendaWeekday(skipped, locale: Locale(identifier: "ru_RU")), "Пятница")
         XCTAssertNil(EquinoxFormatters.relativeDayLabel(skipped, now: now, calendar: calendar))
         XCTAssertEqual(EquinoxFormatters.relativeDayLabel(skipped.addingDays(-1), now: now, calendar: calendar),
                        String(localized: "Today", bundle: .equinox, comment: ""))

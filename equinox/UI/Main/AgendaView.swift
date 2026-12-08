@@ -126,6 +126,15 @@ struct AgendaView: View {
                         }
                         .scrollTargetLayout()
                     }
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        LinearGradient(
+                            colors: [.clear, EquinoxDesign.ColorToken.surfaceRaised],
+                            startPoint: .top, endPoint: .bottom
+                        )
+                        .frame(height: EquinoxDesign.spacingLG)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                    }
                     .coordinateSpace(name: scrollViewport)
                     .scrollPosition(id: $scrollCoordinator.scrolledTarget, anchor: agendaScrollAnchor)
                     .overlayPreferenceValue(AgendaSectionFramesKey.self) { frames in
@@ -164,6 +173,8 @@ struct AgendaView: View {
                 }
             }
             .frame(height: contentState == .hidden ? 0 : height)
+            .background(EquinoxDesign.ColorToken.surfaceRaised)
+            .clipShape(RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
         }
         .onAppear {
             scrollCoordinator.bootstrapRangeIfNeeded(anchor: appState.events.todayDate)

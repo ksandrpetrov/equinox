@@ -68,19 +68,19 @@ struct AboutSettingsTab: View {
                let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
                 Text("\(String(localized: "Version", bundle: .equinox, comment: "")) \(version) (\(build))")
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
 
             Text(String(localized: "MIT License", bundle: .equinox, comment: "About license line"))
                 .font(.footnote)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
 
             Link(
                 String(localized: "View on GitHub", bundle: .equinox, comment: "About link"),
                 destination: URL(string: "https://github.com/ksandrpetrov/equinox")!
             )
-            .font(.footnote)
-            .foregroundStyle(EquinoxDesign.ColorToken.semanticBlue)
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
 
             HStack(spacing: EquinoxDesign.spacingMD) {
                 Link(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"),
@@ -92,7 +92,8 @@ struct AboutSettingsTab: View {
                 }
                 .buttonStyle(.link)
             }
-            .font(.footnote)
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
 
             Spacer()
         }

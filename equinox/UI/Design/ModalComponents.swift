@@ -67,6 +67,7 @@ struct EventDrawerScaffold<Content: View>: View {
             HStack(spacing: EquinoxDesign.spacingSM) {
                 Text(title)
                     .font(.headline)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                     .lineLimit(2)
                     .frame(minHeight: metrics.toolbarButtonSize)
                 Spacer(minLength: 0)
@@ -79,7 +80,8 @@ struct EventDrawerScaffold<Content: View>: View {
                 .disabled(isBusy)
                 .keyboardShortcut(isCancelShortcutEnabled && onCollapse == nil ? .cancelAction : nil)
             }
-            .padding(EquinoxDesign.panelPadding)
+            .padding(.leading, ModalDesign.contentPadding)
+            .padding([.vertical, .trailing], EquinoxDesign.panelPadding)
             Divider()
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -102,7 +104,8 @@ struct EventDrawerScaffold<Content: View>: View {
                             .keyboardShortcut(.defaultAction)
                     }
                 }
-                .padding(EquinoxDesign.panelPadding)
+                .padding(.horizontal, ModalDesign.contentPadding)
+                .padding(.vertical, EquinoxDesign.panelPadding)
             }
         }
         .frame(width: metrics.sheetWidth)

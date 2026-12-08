@@ -56,8 +56,8 @@ enum EquinoxDesign {
         static let actionText = surfaceColor(light: 0x1A50AC, dark: 0x9AC5FF)
         static var present: Color { solar }
         static let presentText = surfaceColor(light: 0x733F05, dark: 0xFFD590)
-        static let surfacePrimary = surfaceColor(light: 0xEFF0F2, dark: 0x343638)
-        static let surfaceRaised = surfaceColor(light: 0xF8F9FA, dark: 0x42464B)
+        static let surfacePrimary = surfaceColor(light: 0xF4F5F7, dark: 0x25262A)
+        static let surfaceRaised = surfaceColor(light: 0xFFFFFF, dark: 0x33353A)
         static let textPrimary = surfaceColor(light: 0x1D1D1F, dark: 0xF5F5F7)
         static let textSecondary = surfaceColor(light: 0x555B65, dark: 0xBFC5CE)
         static let weekendTint = Color("WeekendTint", bundle: .equinoxResources)
@@ -65,7 +65,6 @@ enum EquinoxDesign {
         static let semanticRed = Color("SemanticRed", bundle: .equinoxResources)
         static let semanticOrange = Color("SemanticOrange", bundle: .equinoxResources)
         static let semanticGreen = Color("SemanticGreen", bundle: .equinoxResources)
-        static let semanticBlue = Color("SemanticBlue", bundle: .equinoxResources)
         static let participationGreen = surfaceColor(light: 0x17632F, dark: 0x72DC88)
         static let warningText = surfaceColor(light: 0x805000, dark: 0xFFBF68)
         static let errorText = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)
@@ -75,6 +74,7 @@ enum EquinoxDesign {
         static let error = semanticRed
 
         static var accentSoft: Color { accent.opacity(0.16) }
+        static var actionTint: Color { accent.opacity(0.10) }
         static var accentRing: Color { accent }
         static let focusRing = Color(nsColor: .keyboardFocusIndicatorColor)
 
@@ -107,8 +107,6 @@ enum EquinoxDesign {
 
     enum ChipMetrics {
         static let detailDotSize: CGFloat = 7
-        static let badgeHorizontalPadding: CGFloat = 7
-        static let badgeVerticalPadding: CGFloat = 3
     }
 
     enum ControlWidth {
@@ -126,12 +124,12 @@ enum EquinoxDesign {
 
     enum StateOpacity {
         static let disabled: Double = 0.5
-        static let weekendHighlight: Double = 0.55
+        static let weekendHighlight: Double = 0.42
         static let glassTint: Double = 0.72
         static let badgeTint: Double = 0.12
         static let chipForegroundSubtle: Double = 0.85
         static let warningBannerTint: Double = 0.08
-        static let currentEventBackground: Double = 0.10
+        static let currentEventBackground: Double = 0.09
         static let monthBoundary: Double = 0.55
     }
 
@@ -152,7 +150,7 @@ enum EquinoxDesign {
     }
 
     static func calendarYearFont(size: CGFloat) -> Font {
-        .system(size: size, weight: .regular).monospacedDigit()
+        .system(size: size - 1, weight: .regular).monospacedDigit()
     }
 
     static func agendaSectionTitleFont(size: CGFloat) -> Font {
@@ -164,7 +162,7 @@ enum EquinoxDesign {
     }
 
     static func agendaEventTitleFont(size: CGFloat, emphasized: Bool) -> Font {
-        .system(size: size, weight: emphasized ? .semibold : .medium)
+        .system(size: size, weight: emphasized ? .semibold : .regular)
     }
 
     static func agendaEventMetaFont(size: CGFloat) -> Font {

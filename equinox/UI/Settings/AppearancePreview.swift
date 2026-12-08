@@ -97,7 +97,7 @@ struct AppearancePreview: View {
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: EquinoxDesign.spacingXS)
-                EquinoxBadge(text: EquinoxFormatters.relativeTimeDuringEvent())
+                AgendaNowLabel()
             }
             .padding(.leading, EquinoxDesign.spacingXS)
             .padding(.trailing, EquinoxDesign.spacingSM)
@@ -106,7 +106,9 @@ struct AppearancePreview: View {
         }
         .padding(.vertical, EquinoxDesign.spacingXS)
         .equinoxCard(style: .activeTimeline)
-        .padding(.horizontal, EquinoxDesign.spacingXS)
+        .padding(EquinoxDesign.spacingXS)
+        .background(EquinoxDesign.ColorToken.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
         .fixedSize(horizontal: false, vertical: true)
     }
 

@@ -5,6 +5,7 @@ struct CalendarGridView: View {
     let metrics: SizeMetrics
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var isGridFocused: Bool
     @Namespace private var daySelection
 
@@ -25,6 +26,7 @@ struct CalendarGridView: View {
     var body: some View {
         VStack(spacing: EquinoxDesign.spacingXS) {
             weekdayHeaderRow
+                .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
 
             gridBody
                 .background { highlightedColumns }
@@ -35,6 +37,16 @@ struct CalendarGridView: View {
                 .transaction(value: appState.events.monthDate.julian) { transaction in
                     transaction.disablesAnimations = true
                 }
+        }
+        .overlay(alignment: .leading) {
+            if prefs.showWeeks {
+                Rectangle()
+                    .fill(EquinoxDesign.ColorToken.separator)
+                    .frame(width: EquinoxDesign.hairlineWidth)
+                    .frame(width: metrics.weekColumnWidth, alignment: .trailing)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(EquinoxDesign.spacingXS)
         .focusable()
@@ -81,9 +93,13 @@ struct CalendarGridView: View {
     private var highlightedColumns: some View {
         HStack(spacing: 0) {
             ForEach(0..<7, id: \.self) { column in
-                RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                    .fill(isHighlighted(column) ? EquinoxDesign.ColorToken.weekendTint : .clear)
-                    .padding(.horizontal, EquinoxDesign.spacingMicro)
+                let leading = column == 0 || !isHighlighted(column - 1) ? metrics.cellRadius : 0
+                let trailing = column == 6 || !isHighlighted(column + 1) ? metrics.cellRadius : 0
+                UnevenRoundedRectangle(
+                    topLeadingRadius: leading, bottomLeadingRadius: leading,
+                    bottomTrailingRadius: trailing, topTrailingRadius: trailing
+                )
+                .fill(isHighlighted(column) ? EquinoxDesign.ColorToken.weekendTint : .clear)
             }
         }
         .padding(.leading, prefs.showWeeks ? metrics.weekColumnWidth : 0)
@@ -99,6 +115,7 @@ struct CalendarGridView: View {
                 HStack(spacing: 0) {
                     if prefs.showWeeks {
                         weekNumberCell(row: row, gridDates: gridDates)
+                            .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
                     }
                     ForEach(0..<7, id: \.self) { col in
                         let index = row * 7 + col
@@ -118,7 +135,7 @@ struct CalendarGridView: View {
                             selectionNamespace: daySelection,
                             isInCurrentMonth: date.monthIndex == appState.events.monthDate.monthIndex
                                 && date.year == appState.events.monthDate.year,
-                            isMonthBoundaryStart: boundaryStart,
+                            isMonthBoundaryStart: boundaryStart && !(prefs.showWeeks && col == 0),
                             isMonthBoundaryEnd: boundaryEnd,
                             eventCount: events.count,
                             dotColors: dots,
@@ -143,11 +160,6 @@ struct CalendarGridView: View {
             .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
             .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             .frame(width: metrics.weekColumnWidth)
-            .overlay(alignment: .trailing) {
-                Rectangle()
-                    .fill(EquinoxDesign.ColorToken.separator)
-                    .frame(width: EquinoxDesign.monthBoundaryWidth)
-            }
             .accessibilityLabel(String(localized: "Week number", bundle: .equinox, comment: "Calendar week column header"))
     }
 
@@ -178,11 +190,6 @@ struct CalendarGridView: View {
                         .fill(EquinoxDesign.ColorToken.accentSoft)
                         .padding(EquinoxDesign.spacingMicro)
                 }
-            }
-            .overlay(alignment: .trailing) {
-                Rectangle()
-                    .fill(EquinoxDesign.ColorToken.separator)
-                    .frame(width: EquinoxDesign.monthBoundaryWidth)
             }
             .accessibilityLabel(
                 String(

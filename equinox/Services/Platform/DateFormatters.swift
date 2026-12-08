@@ -105,6 +105,11 @@ enum EquinoxFormatters {
         return style.format(day.date(in: civilCalendar))
     }
 
+    static func agendaWeekday(_ day: CalendarDate, locale: Locale = appLocale) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt).weekday(.wide)
+        return style.format(day.date(in: civilCalendar)).capitalized(with: locale)
+    }
+
     static func relativeDayLabel(_ day: CalendarDate, now: Date, calendar: Calendar) -> String? {
         let today = CalendarDate(date: now, calendar: calendar)
         if day == today { return String(localized: "Today", bundle: .equinox, comment: "") }

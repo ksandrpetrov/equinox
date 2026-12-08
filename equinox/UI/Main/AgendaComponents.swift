@@ -7,22 +7,21 @@ struct AgendaSectionHeader: View {
     let metrics: SizeMetrics
     let eventCount: Int
     let isSelected: Bool
+    @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        let label = EquinoxFormatters.agendaHeader(date, locale: calendar.locale ?? .autoupdatingCurrent)
-        let relativeLabel = EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar)
+        let locale = calendar.locale ?? .autoupdatingCurrent
+        let dayTitle = EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar)
+            ?? EquinoxFormatters.agendaWeekday(date, locale: locale)
 
-        HStack(spacing: EquinoxDesign.spacingSM) {
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-                Text(relativeLabel ?? label)
-                    .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize))
-                    .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.actionText : .primary)
-                if relativeLabel != nil {
-                    Text(label)
-                        .font(EquinoxDesign.agendaSectionSubtitleFont(size: metrics.fontSize))
-                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                }
-            }
+        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            Text(dayTitle)
+                .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize))
+                .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.actionText : .primary)
+            Text(EquinoxFormatters.agendaHeader(date, locale: locale))
+                .font(EquinoxDesign.agendaSectionSubtitleFont(size: metrics.fontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .layoutPriority(1)
             Spacer(minLength: 0)
             if eventCount > 0 {
                 Text(EquinoxFormatters.eventCount(eventCount))
@@ -32,11 +31,9 @@ struct AgendaSectionHeader: View {
         }
         .padding(.horizontal, EquinoxDesign.spacingSM)
         .padding(.vertical, EquinoxDesign.spacingSM)
-        .background {
-            // Pinned headers must obscure the rows scrolling underneath them.
-            RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                .fill(EquinoxDesign.ColorToken.surfacePrimary)
-        }
+        .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
+        // A pinned header covers the full width of the rows scrolling behind it.
+        .background(EquinoxDesign.ColorToken.surfaceRaised)
         .accessibilityAddTraits(.isHeader)
     }
 }
@@ -150,9 +147,9 @@ struct AgendaEventCard: View {
         event.participationStatus == .declined
     }
 
-    private var showsSecondaryDetails: Bool {
-        (showLocation && !(event.location?.isEmpty ?? true))
-            || (differentiateWithoutColor && !event.calendarTitle.isEmpty)
+    private var visibleLocation: String? {
+        guard showLocation, let location = event.location, !location.isEmpty else { return nil }
+        return location
     }
 
     var body: some View {
@@ -195,7 +192,7 @@ struct AgendaEventCard: View {
                 ) {
                     showsOpenError = !URLOpener.open(url, fallback: event.sourceJoinURL)
                 }
-                .padding(.trailing, EquinoxDesign.spacingSM)
+                .padding(.trailing, EquinoxDesign.spacingXS)
             }
         }
         .equinoxCard(style: isHappeningNow ? .activeTimeline : .timeline, isHovered: isHovered)
@@ -226,6 +223,7 @@ struct AgendaEventCard: View {
             }
             .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
             .lineLimit(1)
+            .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaTimeFontSize)
             .frame(width: metrics.agendaTimeColumnWidth, alignment: .center)
         }
     }
@@ -242,28 +240,28 @@ struct AgendaEventCard: View {
                     )
                     .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
                     .strikethrough(isDeclined)
-                    .lineLimit(showsSecondaryDetails ? 1 : 2)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .layoutPriority(1)
                 Spacer(minLength: 0)
                 relativeTimeLabel
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(2)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .layoutPriority(2)
             }
 
-            if showsSecondaryDetails {
-                HStack(spacing: EquinoxDesign.spacingXS) {
-                    if showLocation, let location = event.location, !location.isEmpty {
-                        Label(location, systemImage: "mappin")
-                        if !event.calendarTitle.isEmpty { Text("·") }
-                    }
-                    if !event.calendarTitle.isEmpty {
-                        Text(event.calendarTitle)
-                    }
-                }
+            secondaryDetails
                 .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .lineLimit(1)
-            }
+        }
+    }
+
+    @ViewBuilder
+    private var secondaryDetails: some View {
+        if differentiateWithoutColor && !event.calendarTitle.isEmpty {
+            Label([event.calendarTitle, visibleLocation].compactMap { $0 }.joined(separator: " · "), systemImage: "calendar")
+        } else if let location = visibleLocation {
+            Label([location, event.calendarTitle].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "mappin")
         }
     }
 
@@ -272,7 +270,7 @@ struct AgendaEventCard: View {
         if !event.calendarTitle.isEmpty {
             parts.append(event.calendarTitle)
         }
-        if showLocation, let location = event.location, !location.isEmpty {
+        if let location = visibleLocation {
             parts.append(location)
         }
         if let status = event.participationStatus {
@@ -286,6 +284,7 @@ struct AgendaEventCard: View {
 
     private var eventHelp: String {
         var parts = [event.title, timeRangeString]
+        if let location = visibleLocation { parts.append(location) }
         if !event.calendarTitle.isEmpty {
             parts.append(event.calendarTitle)
         }
@@ -328,14 +327,12 @@ struct AgendaEventCard: View {
 
     @ViewBuilder
     private var relativeTimeLabel: some View {
-        if let relative = relativeTimeString {
-            if isHappeningNow {
-                EquinoxBadge(text: relative)
-            } else {
-                Text(relative)
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-            }
+        if isHappeningNow {
+            AgendaNowLabel()
+        } else if let relative = relativeTimeString {
+            Text(relative)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(EquinoxDesign.ColorToken.actionText)
         }
     }
 }

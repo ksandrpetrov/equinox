@@ -13,55 +13,62 @@ struct GeneralSettingsTab: View {
 
     var body: some View {
         SettingsDetailScaffold(title: String(localized: "General", bundle: .equinox, comment: "General prefs tab label")) {
-            if showsLanguage {
-                SettingsSection(String(localized: "Interface", bundle: .equinox, comment: "General settings section")) {
-                    let label = String(localized: "Language", bundle: .equinox, comment: "App language picker")
-                    SettingsRow(title: label) {
-                        Picker(label, selection: $prefs.language) {
-                            ForEach(AppLanguage.allCases, id: \.self) { language in
-                                Text(language.title).tag(language)
+            let showsLanguage = self.showsLanguage
+            let showsStartup = SettingsSearchFilter.matches(
+                searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in"
+            )
+            let showsPanel = SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel", "Pin panel by default")
+            let showsReset = SettingsSearchFilter.matches(
+                searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults"
+            )
+            let showsPreferences = showsLanguage || showsStartup || showsPanel
+            if showsPreferences {
+                SettingsSection {
+                    if showsLanguage {
+                        let label = String(localized: "Language", bundle: .equinox, comment: "App language picker")
+                        SettingsRow(title: label) {
+                            Picker(label, selection: $prefs.language) {
+                                ForEach(AppLanguage.allCases, id: \.self) { language in
+                                    Text(language.title).tag(language)
+                                }
                             }
+                            .labelsHidden()
+                            .frame(width: EquinoxDesign.ControlWidth.settingsPicker)
                         }
-                        .labelsHidden()
-                        .frame(width: EquinoxDesign.ControlWidth.settingsPicker)
+                    }
+                    if showsStartup {
+                        if showsLanguage { SettingsDivider() }
+                        SettingsLabeledToggle(
+                            title: String(localized: "Launch at login", bundle: .equinox, comment: ""),
+                            subtitle: String(localized: "Open Equinox when you sign in", bundle: .equinox, comment: "Launch at login subtitle"),
+                            isOn: Binding(
+                                get: { launchAtLogin },
+                                set: { updateLaunchAtLogin($0) }
+                            )
+                        )
+                        if let launchAtLoginMessage {
+                            SettingsFooter(
+                                text: launchAtLoginMessage,
+                                style: launchAtLoginMessageIsError ? .error : .secondary
+                            )
+                            .padding(.bottom, SettingsDesign.rowVerticalPadding)
+                        }
+                    }
+                    if showsPanel {
+                        if showsLanguage || showsStartup { SettingsDivider() }
+                        SettingsLabeledToggle(
+                            title: String(localized: "Pin panel by default", bundle: .equinox, comment: ""),
+                            subtitle: String(localized: "Keep the calendar panel open as a floating window", bundle: .equinox, comment: ""),
+                            isOn: Binding(
+                                get: { appState.isPinned },
+                                set: { appState.setPinned($0) }
+                            )
+                        )
                     }
                 }
             }
 
-            if SettingsSearchFilter.matches(searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in") {
-                SettingsSection(String(localized: "Startup", bundle: .equinox, comment: "Settings section: startup")) {
-                    SettingsLabeledToggle(
-                        title: String(localized: "Launch at login", bundle: .equinox, comment: ""),
-                        subtitle: String(localized: "Open Equinox when you sign in", bundle: .equinox, comment: "Launch at login subtitle"),
-                        isOn: Binding(
-                            get: { launchAtLogin },
-                            set: { updateLaunchAtLogin($0) }
-                        )
-                    )
-                    if let launchAtLoginMessage {
-                        SettingsFooter(
-                            text: launchAtLoginMessage,
-                            style: launchAtLoginMessageIsError ? .error : .secondary
-                        )
-                        .padding(.bottom, SettingsDesign.rowVerticalPadding)
-                    }
-                }
-            }
-
-            if SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel", "Pin panel by default") {
-                SettingsSection(String(localized: "Panel", bundle: .equinox, comment: "Panel settings section")) {
-                    SettingsLabeledToggle(
-                        title: String(localized: "Pin panel by default", bundle: .equinox, comment: ""),
-                        subtitle: String(localized: "Keep the calendar panel open as a floating window", bundle: .equinox, comment: ""),
-                        isOn: Binding(
-                            get: { appState.isPinned },
-                            set: { appState.setPinned($0) }
-                        )
-                    )
-                }
-            }
-
-            if SettingsSearchFilter.matches(searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults") {
+            if showsReset {
                 SettingsSection(String(localized: "Advanced", bundle: .equinox, comment: "")) {
                     Button(String(localized: "Reset All Settings to Defaults", bundle: .equinox, comment: ""), role: .destructive) {
                         showResetConfirmation = true
@@ -70,7 +77,7 @@ struct GeneralSettingsTab: View {
                 }
             }
 
-            if !searchText.isEmpty && !hasVisibleSections {
+            if !showsPreferences && !showsReset {
                 settingsSearchEmptyState
             }
         }
@@ -135,13 +142,6 @@ struct GeneralSettingsTab: View {
             searchText: searchText, bundle: .equinoxStrings(for: .russian),
             keywords: "Interface", "Language", "System Default", "English", "Russian"
         )
-    }
-
-    private var hasVisibleSections: Bool {
-        showsLanguage
-            || SettingsSearchFilter.matches(searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in")
-            || SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel", "Pin panel by default")
-            || SettingsSearchFilter.matches(searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults")
     }
 
     private var settingsSearchEmptyState: some View {

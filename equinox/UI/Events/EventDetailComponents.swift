@@ -10,7 +10,7 @@ struct EventDetailHeroHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
             Text(event.title)
-                .font(.title2.weight(.semibold))
+                .font(.title.weight(.semibold))
                 .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
                 .strikethrough(isDeclined)
                 .accessibilityAddTraits(.isHeader)
@@ -43,7 +43,7 @@ struct EventDetailCalendarLabel: View {
                 .fill(color)
                 .frame(width: EquinoxDesign.ChipMetrics.detailDotSize, height: EquinoxDesign.ChipMetrics.detailDotSize)
             Text(title)
-                .lineLimit(1)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .font(.subheadline)
         .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
@@ -81,7 +81,6 @@ struct EventDetailMetadataRowModel {
     let symbol: String
     let title: String?
     let value: String
-    var tint: Color = .secondary
 }
 
 struct EventDetailMetadataRow: View {
@@ -91,7 +90,7 @@ struct EventDetailMetadataRow: View {
         HStack(alignment: .top, spacing: EquinoxDesign.spacingMD) {
             Image(systemName: model.symbol)
                 .font(.body.weight(.medium))
-                .foregroundStyle(model.tint)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .frame(width: EquinoxDesign.ControlWidth.metadataIcon, height: EquinoxDesign.ControlWidth.metadataIcon)
 
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {

@@ -9,11 +9,11 @@ final class ComponentRenderingTests: XCTestCase {
         let calendar = Calendar.equinoxGregorian(locale: Locale(identifier: "en_US"), timeZone: .gmt)
         for (size, number) in zip(SizePreference.allCases, [1, 15, 31]) {
             let metrics = SizeMetrics.metrics(for: size)
-            func cell(dots: [Color]?) -> some View {
+            func cell(dots: [Color]?, count: Int? = nil) -> some View {
                 DayCellView(
                     date: CalendarDate(year: 2026, monthIndex: 0, day: number), isToday: false,
                     isSelected: false, isInCurrentMonth: true,
-                    isMonthBoundaryStart: false, isMonthBoundaryEnd: false, eventCount: dots?.count ?? 0,
+                    isMonthBoundaryStart: false, isMonthBoundaryEnd: false, eventCount: count ?? dots?.count ?? 0,
                     dotColors: dots, metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
                 )
                 .frame(width: metrics.cellSize, height: metrics.cellSize)
@@ -28,6 +28,9 @@ final class ComponentRenderingTests: XCTestCase {
             XCTAssertEqual(busyPage.string, String(number))
             XCTAssertEqual(emptyPage.characterBounds(at: 0), busyPage.characterBounds(at: 0),
                            "Event markers must not displace the day number at size \(size)")
+            let colors: [Color] = [.blue, .green, .orange]
+            XCTAssertTrue(try renderedText(in: cell(dots: colors, count: 125)).contains("125"))
+            XCTAssertTrue(try renderedText(in: cell(dots: colors, count: 123_456)).contains("99+"))
         }
     }
 
@@ -97,11 +100,15 @@ final class ComponentRenderingTests: XCTestCase {
             return try XCTUnwrap(bitmap.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB))
         }
         for scheme in [ColorScheme.light, .dark] {
-            let background = try luminance(sample(EquinoxDesign.ColorToken.surfacePrimary, scheme: scheme))
-            for color in [EquinoxDesign.ColorToken.textSecondary, EquinoxDesign.ColorToken.actionText] {
-                let foreground = try luminance(sample(color, scheme: scheme))
-                let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
-                XCTAssertGreaterThanOrEqual(ratio, 4.5, "Calendar labels must remain readable in \(scheme)")
+            let labels = [EquinoxDesign.ColorToken.textSecondary, EquinoxDesign.ColorToken.actionText,
+                          EquinoxDesign.ColorToken.presentText]
+            for surface in [EquinoxDesign.ColorToken.surfacePrimary, EquinoxDesign.ColorToken.surfaceRaised] {
+                let background = try luminance(sample(surface, scheme: scheme))
+                for color in labels {
+                    let foreground = try luminance(sample(color, scheme: scheme))
+                    let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+                    XCTAssertGreaterThanOrEqual(ratio, 4.5, "Unreadable \(color) on \(surface) in \(scheme)")
+                }
             }
         }
     }

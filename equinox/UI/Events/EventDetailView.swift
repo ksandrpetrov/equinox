@@ -80,8 +80,7 @@ struct EventDetailView: View {
             EventDetailMetadataRowModel(
                 symbol: "clock",
                 title: String(localized: "When", bundle: .equinox, comment: "Event detail metadata label"),
-                value: EquinoxFormatters.eventInterval(for: event, calendar: appState.calendar),
-                tint: .secondary
+                value: EquinoxFormatters.eventInterval(for: event, calendar: appState.calendar)
             )
         ]
 
@@ -90,8 +89,7 @@ struct EventDetailView: View {
                 EventDetailMetadataRowModel(
                     symbol: "mappin.and.ellipse",
                     title: String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label"),
-                    value: location,
-                    tint: .secondary
+                    value: location
                 )
             )
         }

@@ -77,7 +77,9 @@ struct EquinoxCardModifier: ViewModifier {
         case .timeline:
             isHovered ? EquinoxDesign.ColorToken.interactionHover : .clear
         case .activeTimeline:
-            EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.currentEventBackground)
+            EquinoxDesign.ColorToken.present.opacity(
+                isHovered ? EquinoxDesign.StateOpacity.badgeTint : EquinoxDesign.StateOpacity.currentEventBackground
+            )
         }
     }
 
@@ -102,22 +104,14 @@ extension View {
     }
 }
 
-// MARK: - Badge & Chip
+// MARK: - Current event
 
-struct EquinoxBadge: View {
-    let text: String
-
+struct AgendaNowLabel: View {
     var body: some View {
-        Text(text)
+        Text(EquinoxFormatters.relativeTimeDuringEvent())
             .font(.subheadline.weight(.semibold))
             .lineLimit(1)
             .foregroundStyle(EquinoxDesign.ColorToken.presentText)
-            .padding(.horizontal, EquinoxDesign.ChipMetrics.badgeHorizontalPadding)
-            .padding(.vertical, EquinoxDesign.ChipMetrics.badgeVerticalPadding)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.badgeTint))
-            }
     }
 }
 
@@ -143,24 +137,34 @@ struct EquinoxBanner: View {
     var onDismiss: (() -> Void)? = nil
 
     var body: some View {
-        HStack(alignment: .top, spacing: EquinoxDesign.spacingSM) {
+        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
             Image(systemName: iconName)
-                .font(.footnote.weight(.semibold))
+                .font(.body.weight(.medium))
                 .foregroundStyle(foregroundColor)
                 .accessibilityHidden(true)
-            Text(message)
-                .font(.footnote)
-                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
             if let actionTitle, let action {
-                Button(actionTitle, action: action)
+                let button = Button(actionTitle, action: action)
                     .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
+                    .fixedSize()
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                        messageText
+                        button
+                    }
+                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+                        messageText
+                        button
+                    }
+                }
+            } else {
+                messageText
             }
             if let onDismiss {
-                Button(action: onDismiss) { Image(systemName: "xmark") }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(String(localized: "Dismiss", bundle: .equinox, comment: "Dismiss panel feedback"))
+                PanelIconButton(
+                    symbol: "xmark",
+                    help: String(localized: "Dismiss", bundle: .equinox, comment: "Dismiss panel feedback"),
+                    action: onDismiss
+                )
             }
         }
         .padding(.horizontal, EquinoxDesign.spacingMD)
@@ -174,6 +178,14 @@ struct EquinoxBanner: View {
         .modifier(CardPresentationModifier(presentation: presentation))
     }
 
+    private var messageText: some View {
+        Text(message)
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var iconName: String {
         switch style {
         case .error: "exclamationmark.triangle.fill"
@@ -184,9 +196,9 @@ struct EquinoxBanner: View {
 
     private var foregroundColor: Color {
         switch style {
-        case .error: EquinoxDesign.ColorToken.semanticRed
-        case .warning: EquinoxDesign.ColorToken.semanticOrange
-        case .info: .secondary
+        case .error: EquinoxDesign.ColorToken.errorText
+        case .warning: EquinoxDesign.ColorToken.warningText
+        case .info: EquinoxDesign.ColorToken.textSecondary
         }
     }
 

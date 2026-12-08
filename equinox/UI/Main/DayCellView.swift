@@ -48,7 +48,7 @@ struct DayCellView: View {
                         if isToday && !isSelected {
                             RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
                                 .strokeBorder(
-                                    EquinoxDesign.ColorToken.actionText,
+                                    EquinoxDesign.ColorToken.present,
                                     lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
                                 )
                         }
@@ -111,7 +111,7 @@ struct DayCellView: View {
             }
             .disabled(!date.isValid)
         }
-        .help(accessibilityDateLabel)
+        .help(eventCount > 0 ? "\(accessibilityDateLabel) · \(EquinoxFormatters.eventCount(eventCount))" : accessibilityDateLabel)
         .accessibilityLabel(accessibilityDateLabel)
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(
@@ -136,9 +136,10 @@ struct DayCellView: View {
 
     @ViewBuilder
     private var keyboardFocusRing: some View {
-        let shape = RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
+        let outset = EquinoxDesign.focusStrokeWidth + EquinoxDesign.selectionStrokeWidth
+        let shape = RoundedRectangle(cornerRadius: metrics.cellRadius + outset, style: .continuous)
             .strokeBorder(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
-            .padding(-EquinoxDesign.focusStrokeWidth)
+            .padding(-outset)
         if let selectionNamespace {
             shape.matchedGeometryEffect(id: "focused-day", in: selectionNamespace)
         } else {
@@ -148,7 +149,7 @@ struct DayCellView: View {
 
     private var textColor: Color {
         if isSelected { return EquinoxDesign.onAccentForeground }
-        if isToday { return EquinoxDesign.ColorToken.actionText }
+        if isToday { return EquinoxDesign.ColorToken.presentText }
         if isInCurrentMonth { return .primary }
         return EquinoxDesign.ColorToken.textSecondary
     }
@@ -156,33 +157,39 @@ struct DayCellView: View {
     @ViewBuilder
     private var dotRow: some View {
         if let dotColors, eventCount > 0 {
-            Group {
-                if differentiateWithoutColor {
-                    eventCountLabel
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(spacing: EquinoxDesign.spacingMicro) {
-                            ForEach(Array(dotColors.prefix(3).enumerated()), id: \.offset) { _, color in
-                                Circle()
-                                    .fill(isSelected ? EquinoxDesign.onAccentForeground : color)
-                                    .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
-                            }
-                            if eventCount > 3 { eventCountLabel }
-                        }
-                        eventCountLabel
+            ViewThatFits(in: .horizontal) {
+                if !differentiateWithoutColor {
+                    markers(dotColors, limit: 3)
+                    if eventCount > 3 && dotColors.count > 1 {
+                        markers(dotColors, limit: 1)
                     }
-                    .padding(.horizontal, EquinoxDesign.spacingMicro)
+                }
+                eventCountLabel
+                if eventCount > 99 {
+                    Text(String(localized: "99+", bundle: .equinox, comment: "Day marker when the full event count cannot fit"))
                 }
             }
+            .font(EquinoxDesign.microFont())
+            .foregroundStyle(textColor)
+            .lineLimit(1)
+            .padding(.horizontal, EquinoxDesign.spacingXS)
             .frame(height: EquinoxDesign.eventMarkerRowHeight)
             .accessibilityHidden(true)
         }
     }
 
+    private func markers(_ colors: [Color], limit: Int) -> some View {
+        HStack(spacing: EquinoxDesign.spacingMicro) {
+            ForEach(Array(colors.prefix(limit).enumerated()), id: \.offset) { _, color in
+                Circle()
+                    .fill(isSelected ? EquinoxDesign.onAccentForeground : color)
+                    .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
+            }
+            if eventCount > 3 { eventCountLabel }
+        }
+    }
+
     private var eventCountLabel: some View {
-        Text("\(eventCount)")
-            .font(EquinoxDesign.microFont())
-            .foregroundStyle(textColor)
-            .lineLimit(1)
+        Text(eventCount, format: .number.grouping(.never))
     }
 }

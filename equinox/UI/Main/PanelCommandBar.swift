@@ -32,71 +32,16 @@ struct PanelCommandBar: View {
     }
 
     var body: some View {
-        VStack(spacing: EquinoxDesign.spacingXS) {
-            HStack(spacing: EquinoxDesign.spacingSM) {
-                monthMenu
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                HStack(spacing: 0) {
-                    PanelIconButton(
-                        symbol: "chevron.left",
-                        help: String(localized: "Previous month", bundle: .equinox, comment: ""),
-                        buttonSize: metrics.toolbarButtonSize
-                    ) {
-                        appState.goToPreviousMonth()
-                    }
-                    .disabled(!appState.events.canGoToPreviousMonth)
-
-                    Button {
-                        appState.goToToday()
-                    } label: {
-                        Text(String(localized: "Today", bundle: .equinox, comment: "Return to today's date"))
-                            .font(.callout.weight(.medium))
-                            .padding(.horizontal, EquinoxDesign.spacingXS)
-                            .frame(minHeight: metrics.toolbarButtonSize)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PanelButtonStyle())
-                    .keyboardShortcut("t", modifiers: [])
-                    .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
-
-                    PanelIconButton(
-                        symbol: "chevron.right",
-                        help: String(localized: "Next month", bundle: .equinox, comment: ""),
-                        buttonSize: metrics.toolbarButtonSize
-                    ) {
-                        appState.goToNextMonth()
-                    }
-                    .disabled(!appState.events.canGoToNextMonth)
-                }
-                .fixedSize()
-                .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
-            }
-
+        VStack(spacing: EquinoxDesign.spacingSM) {
             HStack(spacing: EquinoxDesign.spacingXS) {
-                Button {
-                    appState.presentNewEvent(on: appState.events.selectedDate)
-                } label: {
-                    Label(appState.panel.newEventActionTitle,
-                          systemImage: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-                        .lineLimit(1)
-                        .padding(.horizontal, EquinoxDesign.spacingSM)
-                        .frame(minHeight: metrics.toolbarButtonSize)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PanelButtonStyle())
-                .keyboardShortcut("n", modifiers: .command)
-                .help(appState.panel.collapsedNewEvent == nil
-                    ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
-                    : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"))
+                monthMenu
+                    .layoutPriority(1)
 
                 if appState.isPinned {
                     ZStack {
                         Image(systemName: "line.3.horizontal")
                             .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                             .accessibilityHidden(true)
                         PanelDragHandle()
                     }
@@ -149,6 +94,12 @@ struct PanelCommandBar: View {
                     .keyboardShortcut("q", modifiers: .command)
                 }
             }
+
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                monthNavigation
+                Spacer(minLength: 0)
+                newEventButton
+            }
         }
         .frame(height: metrics.commandBarHeight)
         .overlay(alignment: .bottom) {
@@ -161,6 +112,67 @@ struct PanelCommandBar: View {
                     .accessibilityLabel(String(localized: "Loading events", bundle: .equinox, comment: ""))
             }
         }
+    }
+
+    private var monthNavigation: some View {
+        HStack(spacing: 0) {
+            PanelIconButton(
+                symbol: "chevron.left",
+                help: String(localized: "Previous month", bundle: .equinox, comment: ""),
+                buttonSize: metrics.toolbarButtonSize
+            ) {
+                appState.goToPreviousMonth()
+            }
+            .disabled(!appState.events.canGoToPreviousMonth)
+
+            Button {
+                appState.goToToday()
+            } label: {
+                Text(String(localized: "Today", bundle: .equinox, comment: "Return to today's date"))
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, EquinoxDesign.spacingXS)
+                    .frame(minHeight: metrics.toolbarButtonSize)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PanelButtonStyle())
+            .keyboardShortcut("t", modifiers: [])
+            .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
+
+            PanelIconButton(
+                symbol: "chevron.right",
+                help: String(localized: "Next month", bundle: .equinox, comment: ""),
+                buttonSize: metrics.toolbarButtonSize
+            ) {
+                appState.goToNextMonth()
+            }
+            .disabled(!appState.events.canGoToNextMonth)
+        }
+        .fixedSize()
+        .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
+    }
+
+    private var newEventButton: some View {
+        Button {
+            appState.presentNewEvent(on: appState.events.selectedDate)
+        } label: {
+            ViewThatFits(in: .horizontal) {
+                Label(appState.panel.newEventActionTitle,
+                      systemImage: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil")
+                Text(appState.panel.newEventActionTitle)
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+            .lineLimit(1)
+            .padding(.horizontal, EquinoxDesign.spacingMD)
+            .frame(minHeight: metrics.toolbarButtonSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelButtonStyle())
+        .background(EquinoxDesign.ColorToken.actionTint, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
+        .keyboardShortcut("n", modifiers: .command)
+        .help(appState.panel.collapsedNewEvent == nil
+            ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
+            : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"))
     }
 
     private var monthMenu: some View {
@@ -204,8 +216,8 @@ struct PanelCommandBar: View {
                 monthLabel(shortMonthTitle)
             }
             .lineLimit(1)
-            .padding(.horizontal, EquinoxDesign.spacingSM)
-            .frame(maxWidth: .infinity, minHeight: metrics.toolbarButtonSize, alignment: .leading)
+            .padding(.horizontal, EquinoxDesign.spacingXS)
+            .frame(minHeight: metrics.toolbarButtonSize)
             .contentShape(Rectangle())
             .accessibilityRepresentation { Text(verbatim: "\(monthTitle) \(yearTitle)") }
         }

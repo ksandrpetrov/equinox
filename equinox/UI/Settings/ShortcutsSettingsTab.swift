@@ -74,7 +74,7 @@ struct ShortcutsSettingsTab: View {
             Spacer()
             Text(shortcut)
                 .font(EquinoxDesign.monoTimeFont(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .padding(.horizontal, EquinoxDesign.spacingSM)
                 .padding(.vertical, EquinoxDesign.spacingXS)
                 .background {
@@ -82,7 +82,7 @@ struct ShortcutsSettingsTab: View {
                         .fill(EquinoxDesign.ColorToken.interactionSubtle)
                         .overlay {
                             RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                                .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: 0.5)
+                                .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth)
                         }
                 }
         }
@@ -164,6 +164,7 @@ private final class ShortcutRecorderView: NSView {
             clearButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             clearButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             clearButton.widthAnchor.constraint(equalToConstant: EquinoxDesign.toolbarButtonSize),
+            clearButton.heightAnchor.constraint(equalTo: heightAnchor),
         ])
         refreshDisplay()
     }
