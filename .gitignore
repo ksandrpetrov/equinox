@@ -48,3 +48,13 @@ Thumbs.db
 # Python bytecode
 __pycache__/
 *.py[co]
+
+# One-off QA reports and captures
+/docs/qa/20??-??-??*
+/AUDIT.md
+/DESIGN-AUDIT.md
+/QA-AUDIT*.md
+/DEEP-QA-*.md
+/OFFLINE-TEST-REPORT.md
+/PRODUCT-QA-REPORT.md
+/REFACTOR-REPORT.md
