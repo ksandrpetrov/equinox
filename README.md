@@ -1,95 +1,111 @@
-# equinox
+# Equinox
 
-equinox — календарь для строки меню macOS. В нём можно быстро посмотреть месяц и ближайшие события, создать или удалить событие, проверить свой статус участия и открыть ссылку на встречу.
+Equinox is a free menu bar calendar for macOS. Check your schedule, add events, and join meetings using the calendars already set up on your Mac.
 
-## Что умеет приложение
+Requires **macOS 26 or later** on a **Mac with Apple silicon**. Available in English and Russian.
 
-### Календарь и панель
+[Download on the Mac App Store](https://apps.apple.com/app/id6806746414) · [Support](SUPPORT.md) · [Privacy policy](PRIVACY.md)
 
-- **Месячная сетка** — компактный календарь с выбранным днём, сегодняшней датой, границами месяца, номерами недель и отметками событий.
-- **Список событий** — события выбранного и ближайших дней. Пустые дни и места проведения можно скрыть.
-- **Навигация** — переход по месяцам, возврат к сегодняшнему дню, выбор дня в сетке и ссылка вида `equinox://date/yyyy-MM-dd`.
-- **Создание событий** — название, дата и время, событие на весь день, календарь, место, URL, заметки, повтор и напоминание.
-- **Просмотр и удаление** — карточка показывает время, календарь, место, заметки, ссылку на встречу и статус участия. Удалить событие можно только из календаря с доступом на запись.
-- **Фильтрация календарей** — календари сгруппированы по источникам; календари только для чтения тоже можно показать или скрыть.
-- **Обычная или закреплённая панель** — панель открывается из строки меню и при необходимости остаётся на экране в отдельном окне. После перезапуска это состояние восстанавливается.
-- **Управление с клавиатуры** — глобальная горячая клавиша, `T` для возврата к сегодняшнему дню, `Cmd+N` для нового события, `P` для закрепления панели и `Cmd+,` для настроек.
-- **Подключение к встречам** — приложение ищет ссылки в URL, месте и заметках события. Поддерживаются Zoom, Microsoft Teams, Amazon Chime, Google Meet, Webex, VK Calls, FaceTime, GoToMeeting, RingCentral, BigBlueButton, Jitsi, Senfcall и Workplace. Zoom, Teams и Chime открываются в нативном приложении, если оно установлено.
+![Equinox showing the month grid, upcoming events, and buttons to join video calls](docs/app-store/screenshots/en/01-calendar.png)
 
-Редактирование существующего события в GUI намеренно не поддерживается.
+## Set up your calendars
 
-### Оформление и строка меню
+1. Open Equinox and grant **Full Access** to calendars when macOS asks.
+2. Right-click the menu bar icon, open **Preferences → Calendars**, and choose which calendars to show. You can include read-only calendars.
+3. Click the menu bar icon to open the calendar. To show or hide it from any app, set a global shortcut in **Preferences → Shortcuts**.
 
-- **Настраиваемый значок** — в строке меню можно показывать дату, день недели, месяц и часы либо скрыть календарную часть значка. Индикатор подскажет, что встреча скоро начнётся.
-- **Темы и размеры** — системная, светлая или тёмная тема; стеклянный или непрозрачный фон; три размера панели.
-- **Настройки отображения** — отметки событий, номера недель, места проведения, пустые дни в списке, границы месяца и подсветка выбранных дней недели.
-- **Запуск при входе** — приложение может открываться вместе с системой.
-- **Конфиденциальность** — отдельная вкладка показывает состояние доступа к календарям macOS.
-- **Локализация** — базовый язык английский, также есть русский перевод в `ru.lproj`. Процесс обновления перевода описан в [BUILD.md](BUILD.md).
+If events are missing, check **Preferences → Privacy**. You can change Equinox’s access in **System Settings → Privacy & Security → Calendars**.
 
-### Настройки
+Equinox uses EventKit and caches events in memory on your Mac. Events you create or delete sync through your calendar provider if you have syncing enabled.
 
-В окне настроек есть разделы «Основные», «Календари», «Оформление», «Конфиденциальность», «Горячие клавиши» и «О Equinox». Здесь настраиваются автозапуск, первый день недели, список событий, закрепление панели, видимые календари и внешний вид.
+## Use the calendar
 
-## Требования
+- **Browse your schedule.** Click a day to jump to it in the agenda. Scrolling the agenda updates the selected day in the month grid.
+- **Create an event.** Double-click a day and choose a writable calendar. Timed and all-day events can include a repeat schedule, an alert, a location, a URL, and notes.
+- **Resume a draft.** Click the arrow on the right edge of the form to collapse it while you check another date. Press `⌘N` to pick up where you left off. The **×** button discards the draft.
+- **Review an event.** Click an agenda entry to see its details and your RSVP status. Use Calendar on your Mac to edit events or respond to invitations.
+- **Delete an event.** Choose **Delete** in the event details or the agenda’s context menu, then confirm. Deletion requires a writable calendar. For recurring events, Equinox asks you to confirm the selected occurrence.
+- **Keep the calendar open.** Pin the panel and drag it into place. If you quit with the pinned panel open, Equinox reopens it at launch.
 
-| Компонент | Требование |
-|-----------|------------|
-| Платформа | Mac на **Apple Silicon** (M1 или новее); Intel не поддерживается |
-| macOS | **26.0** или новее |
-| Сборка GUI | Xcode |
-| Доступ к календарю | EventKit full-access API для `equinox.app` |
+In **Preferences → Appearance**, choose a panel size, theme, and glass or solid background. Adjust the first day of the week, week numbers, event dots, agenda height, and menu bar clock. You can also hide empty days, event locations, or the entire agenda. **Preferences → General** lets you launch Equinox at login and pin the panel by default.
 
-## Быстрый старт
+### Join a meeting
 
-```bash
-cp Local.xcconfig.example Local.xcconfig
+Equinox looks for meeting links in the event’s location, URL, and notes. Click the camera button in the agenda to join. The optional menu bar indicator appears 30 minutes before a meeting and stays visible while it’s in progress. It skips all-day events and declined invitations.
+
+Supported links include Zoom, Microsoft Teams, Google Meet, Webex, FaceTime, VK Calls, Amazon Chime, GoToMeeting, RingCentral, BigBlueButton, Jitsi, Senfcall, and Workplace. Compatible Zoom, Teams, and Chime links can open directly in the installed app.
+
+### Keyboard shortcuts
+
+Use these shortcuts with the panel open. The arrow keys and Return work when the calendar grid has focus.
+
+| Shortcut | Action |
+| --- | --- |
+| `T` | Go to today |
+| `⌘N` | Create an event or resume a draft |
+| `P` | Pin or unpin the panel |
+| `⌘,` | Open Preferences |
+| `←` / `→` | Move by a day |
+| `↑` / `↓` | Move by a week |
+| `⌥←` / `⌥→` | Move by a month |
+| `⇧⌥←` / `⇧⌥→` | Move by a year |
+| `Return` | Open the event form for the selected day |
+
+### Open a date from another app
+
+Use `equinox://date/yyyy-MM-dd` for a specific date or `equinox://date/now` for today. You can also open these links from Terminal.
+
+```sh
+open 'equinox://date/2026-09-29'
+open 'equinox://date/now'
+```
+
+## Build from source
+
+Install Xcode with the macOS 26 SDK or later. Run these commands from the repository root.
+
+```sh
+if [ ! -f Local.xcconfig ]; then
+    cp Local.xcconfig.example Local.xcconfig
+fi
 ./run.sh
 ```
 
-`./run.sh` собирает приложение в **Release** и запускает equinox. После старта ищите иконку в строке меню.
+The template defaults to local signing. Git ignores `Local.xcconfig`, so you can keep your signing settings there. The first build needs internet access to fetch the pinned KeyboardShortcuts package.
 
-`Local.xcconfig` хранит настройки подписи кода вне репозитория и добавлен в `.gitignore` — не коммитьте его. Подробнее — в [BUILD.md](BUILD.md).
+`./run.sh` builds **Release** in `build/DerivedData`, quits any running copy of Equinox, and launches the new build in the menu bar.
 
-## Тесты
+### Run tests
 
-Swift unit-тесты (XCTest):
+```sh
+# Debug unit tests
+./scripts/test.sh --configuration Debug --suite unit
 
-```bash
-xcodebuild -project equinox.xcodeproj -scheme equinox -configuration Debug \
-  -derivedDataPath build/DerivedData test
+# Unit and graphics tests with coverage in Debug and Release
+./scripts/test.sh --mode regression
 ```
 
-## Архитектура
+The graphics suite uses an isolated AppKit host and requires an active macOS desktop session. Regression results, logs, and coverage reports go to `build/Tests/results/`.
 
-equinox — гибрид **AppKit-оболочки и SwiftUI-панелей**. Бизнес-логика дат, сетки, раскладки событий, RSVP-статуса и join URL живёт в `Core/`. Доступ к EventKit идёт только через `CalendarStore`; UI не обращается к `EKEventStore` напрямую.
+Running `./scripts/test.sh` without arguments starts the full audit, including repeated test runs, Thread Sanitizer, and mutation testing. It can take several hours.
 
-```
-equinox/        — приложение в строке меню (Swift/SwiftUI + AppKit)
-  App/            — жизненный цикл, AppState, coordinators, Constants
-  Core/           — чистая логика (тестируемая)
-  Services/       — EventKit, настройки, платформенные хелперы
-  UI/             — SwiftUI-вью и design tokens
-equinoxTests/   — XCTest
-scripts/        — вспомогательные скрипты сборки и проверки
-```
+### Project structure
 
-Подробная схема слоёв и потоков данных — в [ARCHITECTURE.md](ARCHITECTURE.md).
+The `equinox` target provides the app entry point. `EquinoxKit` contains the Swift 6 implementation and localized resources.
 
-## Документация
+| Directory | Contents |
+| --- | --- |
+| [App](equinox/App/) | App lifecycle, shared state, and navigation |
+| [Core](equinox/Core/) | Date calculations, month grid, event layout, and meeting link detection |
+| [Services](equinox/Services/) | Preferences, macOS integration, and the `CalendarStore` actor that handles EventKit access |
+| [UI](equinox/UI/) | AppKit windows, SwiftUI views, and design tokens |
+| [equinoxTests](equinoxTests/) | Unit tests for the library |
+| [equinoxGraphicsTests](equinoxGraphicsTests/) | Rendering and layout tests using `equinoxGraphicsHost` |
 
-| Документ | Назначение |
-|----------|------------|
-| [BUILD.md](BUILD.md) | Сборка, запуск, тесты, нотаризация |
-| [ARCHITECTURE.md](ARCHITECTURE.md) | Слои и потоки данных |
-| [AGENTS.md](AGENTS.md) | Правила для AI-агентов и разработчиков |
+Developer guides in Russian cover [building and signing](BUILD.md), [architecture](ARCHITECTURE.md), [contribution guidelines](AGENTS.md), and [past App Store reviews](APP-STORE-READINESS.md).
 
-## Лицензия и происхождение
+## Credits and license
 
-equinox вырос из [Itsycal](https://github.com/sfsam/Itsycal) — menu bar календаря Sanjay Madan. От оригинала осталась лицензия; код полностью переписан на Swift 6 / SwiftUI.
+Equinox grew out of Sanjay Madan’s [Itsycal](https://github.com/sfsam/Itsycal) and was rewritten in Swift and SwiftUI.
 
-Проект распространяется по лицензии MIT, © 2016 Sanjay Madan. Полный текст — в [LICENSE.txt](LICENSE.txt).
-
-## Поддержка и конфиденциальность
-
-[Поддержка](SUPPORT.md) · [Политика конфиденциальности](PRIVACY.md) · [Готовность к Mac App Store](APP-STORE-READINESS.md)
+[MIT License](LICENSE.txt) © 2016 Sanjay Madan.
