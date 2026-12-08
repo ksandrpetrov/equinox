@@ -11,6 +11,7 @@ struct PanelCommandBar: View {
     private var monthTitle: String {
         EquinoxFormatters.formatter(key: "month.standalone") { $0.dateFormat = "LLLL" }
             .string(from: displayedMonthDate)
+            .capitalized(with: EquinoxFormatters.appLocale)
     }
 
     private var yearTitle: String {
@@ -21,6 +22,7 @@ struct PanelCommandBar: View {
     private var shortMonthTitle: String {
         EquinoxFormatters.formatter(key: "month.standalone.short") { $0.dateFormat = "LLL" }
             .string(from: displayedMonthDate)
+            .capitalized(with: EquinoxFormatters.appLocale)
     }
 
     private var monthSymbols: [String] {
@@ -34,9 +36,8 @@ struct PanelCommandBar: View {
             HStack(spacing: EquinoxDesign.spacingSM) {
                 monthMenu
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
 
-                HStack(spacing: EquinoxDesign.spacingMicro) {
+                HStack(spacing: 0) {
                     PanelIconButton(
                         symbol: "chevron.left",
                         help: String(localized: "Previous month", bundle: .equinox, comment: ""),
@@ -45,6 +46,20 @@ struct PanelCommandBar: View {
                         appState.goToPreviousMonth()
                     }
                     .disabled(!appState.events.canGoToPreviousMonth)
+
+                    Button {
+                        appState.goToToday()
+                    } label: {
+                        Text(String(localized: "Today", bundle: .equinox, comment: "Return to today's date"))
+                            .font(.callout.weight(.medium))
+                            .padding(.horizontal, EquinoxDesign.spacingXS)
+                            .frame(minHeight: metrics.toolbarButtonSize)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PanelButtonStyle())
+                    .keyboardShortcut("t", modifiers: [])
+                    .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
+
                     PanelIconButton(
                         symbol: "chevron.right",
                         help: String(localized: "Next month", bundle: .equinox, comment: ""),
@@ -54,16 +69,28 @@ struct PanelCommandBar: View {
                     }
                     .disabled(!appState.events.canGoToNextMonth)
                 }
+                .fixedSize()
+                .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
             }
 
             HStack(spacing: EquinoxDesign.spacingXS) {
-                Button(String(localized: "Today", bundle: .equinox, comment: "Return to today's date")) {
-                    appState.goToToday()
+                Button {
+                    appState.presentNewEvent(on: appState.events.selectedDate)
+                } label: {
+                    Label(appState.panel.newEventActionTitle,
+                          systemImage: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                        .lineLimit(1)
+                        .padding(.horizontal, EquinoxDesign.spacingSM)
+                        .frame(minHeight: metrics.toolbarButtonSize)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(EquinoxButtonStyle(variant: .plain, size: .small))
-                .controlSize(.small)
-                .keyboardShortcut("t", modifiers: [])
-                .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
+                .buttonStyle(PanelButtonStyle())
+                .keyboardShortcut("n", modifiers: .command)
+                .help(appState.panel.collapsedNewEvent == nil
+                    ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
+                    : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"))
 
                 if appState.isPinned {
                     ZStack {
@@ -78,18 +105,6 @@ struct PanelCommandBar: View {
                 } else {
                     Spacer(minLength: EquinoxDesign.spacingSM)
                 }
-
-                PanelIconButton(
-                    symbol: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil",
-                    help: appState.panel.collapsedNewEvent == nil
-                        ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
-                        : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"),
-                    accessibilityLabel: appState.panel.newEventActionTitle,
-                    buttonSize: metrics.toolbarButtonSize
-                ) {
-                    appState.presentNewEvent(on: appState.events.selectedDate)
-                }
-                .keyboardShortcut("n", modifiers: .command)
 
                 PanelIconButton(
                     symbol: appState.isPinned ? "pin.fill" : "pin",
@@ -135,7 +150,6 @@ struct PanelCommandBar: View {
                 }
             }
         }
-        .padding(.horizontal, EquinoxDesign.spacingXS)
         .frame(height: metrics.commandBarHeight)
         .overlay(alignment: .bottom) {
             if appState.events.shouldShowLoadingIndicator {
@@ -178,9 +192,9 @@ struct PanelCommandBar: View {
                     navigateToMonth(index)
                 } label: {
                     if index == appState.events.monthDate.monthIndex {
-                        Label(name, systemImage: "checkmark")
+                        Label(name.capitalized(with: EquinoxFormatters.appLocale), systemImage: "checkmark")
                     } else {
-                        Text(name)
+                        Text(name.capitalized(with: EquinoxFormatters.appLocale))
                     }
                 }
             }
@@ -209,10 +223,10 @@ struct PanelCommandBar: View {
                 .font(EquinoxDesign.calendarTitleFont(size: metrics.calendarTitleFontSize))
             Text(yearTitle)
                 .font(EquinoxDesign.calendarYearFont(size: metrics.calendarTitleFontSize))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             Image(systemName: "chevron.down")
                 .font(.caption2.weight(.semibold))
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
         }
     }
 

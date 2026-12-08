@@ -35,25 +35,24 @@ struct MenuBarIconPicker: View {
             VStack(spacing: EquinoxDesign.spacingSM) {
                 styleThumbnail(for: style)
                 Text(styleNames[index])
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.subheadline)
+                    .foregroundStyle(selection == index ? EquinoxDesign.ColorToken.actionText : EquinoxDesign.ColorToken.textSecondary)
                     .lineLimit(1)
             }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, EquinoxDesign.spacingLG)
-                .background {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                        .fill(selection == index ? EquinoxDesign.ColorToken.interactionRest : EquinoxDesign.ColorToken.pickerUnselected)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, EquinoxDesign.spacingLG)
+            .contentShape(Rectangle())
+            .overlay(alignment: .topTrailing) {
+                if selection == index {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                        .padding(EquinoxDesign.spacingSM)
+                        .accessibilityHidden(true)
                 }
-                .overlay {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                        .strokeBorder(
-                            selection == index ? EquinoxDesign.ColorToken.accentRing : EquinoxDesign.ColorToken.hairlineBorder,
-                            lineWidth: selection == index ? 1 : EquinoxDesign.hairlineWidth
-                        )
-                }
+            }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PanelButtonStyle(isSelected: selection == index))
+        .background(EquinoxDesign.ColorToken.pickerUnselected, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
         .accessibilityLabel(styleNames[index])
         .accessibilityAddTraits(selection == index ? .isSelected : [])
     }

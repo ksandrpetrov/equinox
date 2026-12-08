@@ -115,8 +115,9 @@ struct NewEventSheet: View {
 
     private var formContent: some View {
         Form {
-            Section(String(localized: "Event", bundle: .equinox, comment: "")) {
+            Section {
                 TextField(String(localized: "Title", bundle: .equinox, comment: ""), text: $draft.title)
+                    .font(.title3.weight(.medium))
                     .focused($focusedField, equals: .title)
             }
 
@@ -147,7 +148,7 @@ struct NewEventSheet: View {
                                 range: supportedDates.lowerBound...latestEndDate, showsTime: !draft.isAllDay)
             }
 
-            Section(String(localized: "Calendar", bundle: .equinox, comment: "")) {
+            Section {
                 let calendars = modifiableCalendars
                 if !calendars.isEmpty {
                     Picker(String(localized: "Calendar", bundle: .equinox, comment: ""), selection: Binding(
@@ -235,7 +236,6 @@ struct NewEventSheet: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .scrollIndicators(.hidden)
     }
 
     private func eventDatePicker(_ title: String, selection: Binding<Date>, range: ClosedRange<Date>, showsTime: Bool) -> some View {
@@ -448,12 +448,12 @@ struct EventDateCalendar: View {
                     .disabled(month.addingMonths(-1).julian < firstDay.addingMonths(0).julian)
                 Menu {
                     ForEach(0..<12, id: \.self) { index in
-                        Button(calendar.standaloneMonthSymbols[index]) {
+                        Button(calendar.standaloneMonthSymbols[index].capitalized(with: calendar.locale)) {
                             month = boundedMonth(year: month.year, monthIndex: index)
                         }
                     }
                 } label: {
-                    Text(calendar.standaloneMonthSymbols[month.monthIndex])
+                    Text(calendar.standaloneMonthSymbols[month.monthIndex].capitalized(with: calendar.locale))
                         .lineLimit(1)
                 }
                 .menuStyle(.borderlessButton)
@@ -473,28 +473,36 @@ struct EventDateCalendar: View {
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
                         Text(calendar.shortStandaloneWeekdaySymbols[weekdayForColumn(startDOW: weekStartWeekday, col: column)].uppercased())
-                            .font(EquinoxDesign.weekdayHeaderFont())
-                            .foregroundStyle(.secondary)
+                            .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                             .frame(width: metrics.cellSize)
                     }
                 }
                 ForEach(0..<6, id: \.self) { row in
                     HStack(spacing: 0) {
                         ForEach(Array(dates[(row * 7)..<(row * 7 + 7)]), id: \.julian) { day in
+                            let selected = day == selectedDay
                             Button {
                                 select(day)
                                 onClose()
                             } label: {
                                 Text("\(day.day)")
-                                    .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize))
-                                    .foregroundStyle(day.monthIndex == month.monthIndex ? Color.primary : .secondary)
+                                    .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: selected))
+                                    .foregroundStyle(selected ? EquinoxDesign.onAccentForeground : dayColor(day))
                                     .frame(width: metrics.cellSize, height: metrics.cellSize)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(PanelButtonStyle(isSelected: day == selectedDay))
+                            .buttonStyle(PanelButtonStyle(isProminent: selected))
+                            .overlay {
+                                if selected && isGridFocused {
+                                    RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
+                                        .stroke(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
+                                }
+                            }
                             .disabled(!isSelectable(day))
                             .focusable(false)
                             .accessibilityLabel(EquinoxFormatters.fullDate(day, locale: calendar.locale ?? .autoupdatingCurrent))
-                            .accessibilityAddTraits(day == selectedDay ? .isSelected : [])
+                            .accessibilityAddTraits(selected ? .isSelected : [])
                         }
                     }
                 }
@@ -530,6 +538,10 @@ struct EventDateCalendar: View {
         .padding(EquinoxDesign.spacingMD)
         .onAppear { isGridFocused = true }
         .onExitCommand(perform: onClose)
+    }
+
+    private func dayColor(_ day: CalendarDate) -> Color {
+        day.monthIndex == month.monthIndex ? .primary : EquinoxDesign.ColorToken.textSecondary
     }
 
     private func boundedMonth(year: Int, monthIndex: Int) -> CalendarDate {

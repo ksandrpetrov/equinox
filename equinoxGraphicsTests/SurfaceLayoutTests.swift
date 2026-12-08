@@ -408,12 +408,14 @@ final class SurfaceLayoutTests: XCTestCase {
         let context = try CalendarTestContext(localization: .shared)
         defer { context.cleanUp() }
         let state = context.appState
-        func entry(_ id: String) -> CalendarListEntry {
-            .calendar(SelectableCalendar(id: id, title: id, sourceTitle: "QA", isSelected: true,
-                                         colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true))
+        func setAvailableCalendar(_ id: String) {
+            let calendar = SelectableCalendar(id: id, title: id, sourceTitle: "QA", isSelected: true,
+                                              colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true)
+            context.store.readSnapshot = {
+                StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: [.calendar(calendar)])
+            }
         }
-        var entries = [entry("work")]
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: entries) }
+        setAvailableCalendar("work")
         await context.finishInitialization()
         state.preferences.sizePreference = SizePreference.medium.rawValue
         state.preferences.hasSeenShortcutTip = true
@@ -423,7 +425,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let metrics = SizeMetrics.metrics(for: .medium)
         let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth + metrics.sheetWidth, height: 750),
                                   styleMask: [.titled], backing: .buffered, defer: false)
-        let view = NSHostingView(rootView: MainPanelView(appState: state))
+        let view = draftPanel(for: state)
         window.contentView = view
         defer { window.orderOut(nil); window.contentView = nil }
         window.makeKeyAndOrderFront(nil)
@@ -451,7 +453,7 @@ final class SurfaceLayoutTests: XCTestCase {
         try await waitForLayout(window)
         XCTAssertTrue(try key("n", 45, .command))
         try await waitUntil("Restored title receives focus") { (window.firstResponder as? NSTextView)?.string == title }
-        entries = [entry("shared")]
+        setAvailableCalendar("shared")
         await state.refreshCalendarAccessStatus()
         try await waitForLayout(window)
         XCTAssertFalse(try key("\r", 36))
@@ -517,7 +519,7 @@ final class SurfaceLayoutTests: XCTestCase {
         state.panel.isNewEventSheetPresented = true
         state.preferences.sizePreference = SizePreference.medium.rawValue
         let metrics = SizeMetrics.metrics(for: .medium)
-        let view = NSHostingView(rootView: MainPanelView(appState: state))
+        let view = draftPanel(for: state)
         let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth + metrics.panelWidth, height: 750),
                                   styleMask: [.titled], backing: .buffered, defer: false)
         window.contentView = view
@@ -1747,6 +1749,12 @@ final class SurfaceLayoutTests: XCTestCase {
             }
             return lastChange.duration(to: clock.now) >= .milliseconds(100)
         }
+    }
+
+    private func draftPanel(for state: AppState) -> NSView {
+        // Disable checking before SwiftUI creates the field editor. Otherwise AppKit
+        // can synchronously run pending Data Detectors when the draft loses focus.
+        NSHostingView(rootView: MainPanelView(appState: state).environment(\.autocorrectionDisabled, true))
     }
 
     private func disableAutomaticTextServices(in view: NSView) {

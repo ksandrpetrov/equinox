@@ -22,9 +22,7 @@ final class AppState {
     /// Only presentation needs translated month and weekday names. Event calculations keep the original calendar.
     var displayCalendar: Calendar {
         var calendar = events.calendar
-        if preferences.language != .system {
-            calendar.locale = preferences.language.locale(matching: calendar.locale ?? .autoupdatingCurrent)
-        }
+        calendar.locale = preferences.language.locale(matching: calendar.locale ?? .autoupdatingCurrent)
         return calendar
     }
 

@@ -30,7 +30,6 @@
 "End date" = "Дата окончания";
 "End repeat" = "Завершение повтора";
 "Ends" = "Окончание";
-"Event" = "Событие";
 "Event Details" = "Сведения о событии";
 "Every 2 Weeks" = "Каждые 2 недели";
 "Every Day" = "Каждый день";
@@ -159,7 +158,7 @@
 "Calendars…" = "Календари…";
 "Retry" = "Повторить";
 "Loading events" = "Загрузка событий";
-"New Event   ⌘N · Go to Today   T · Pin Equinox   P" = "Новое событие   ⌘N · Перейти к сегодняшнему дню   T · Закрепить Equinox   P";
+"New Event ⌘N · Today T · Pin P" = "Новое событие ⌘N · Сегодня T · Закрепить P";
 "Dismiss shortcut tip" = "Скрыть подсказку";
 "Calendar access is required to load events." = "Разрешите доступ к календарям, чтобы загрузить события.";
 /* Panel */

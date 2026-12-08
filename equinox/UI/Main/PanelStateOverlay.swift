@@ -65,38 +65,33 @@ struct PanelStateOverlay: View {
     }
 
     private var shortcutTipBanner: some View {
-        HStack(spacing: EquinoxDesign.spacingSM) {
-            Text(String(localized: "New Event   ⌘N · Go to Today   T · Pin Equinox   P", bundle: .equinox, comment: "Shortcut tip banner"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        HStack(spacing: EquinoxDesign.spacingXS) {
+            Text(String(localized: "New Event ⌘N · Today T · Pin P", bundle: .equinox, comment: "Shortcut tip banner"))
+                .font(.subheadline)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            Button {
+            PanelIconButton(symbol: "xmark", help: String(localized: "Dismiss shortcut tip", bundle: .equinox, comment: "")) {
                 appState.preferences.hasSeenShortcutTip = true
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
             }
-            .buttonStyle(EquinoxButtonStyle(variant: .plain, size: .small))
-            .accessibilityLabel(String(localized: "Dismiss shortcut tip", bundle: .equinox, comment: ""))
         }
-        .padding(.horizontal, EquinoxDesign.spacingMD)
-        .padding(.vertical, EquinoxDesign.spacingSM)
-        .equinoxCard(style: .subtle, cornerRadius: EquinoxDesign.radiusSM)
+        .padding(.leading, EquinoxDesign.spacingSM)
+        .background(EquinoxDesign.ColorToken.interactionSubtle, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
     }
 
     private var permissionBanner: some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
             Label {
                 Text(String(localized: "Calendar access required", bundle: .equinox, comment: "Permission banner title"))
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
             } icon: {
                 Image(systemName: "calendar.badge.exclamationmark")
-                    .foregroundStyle(EquinoxDesign.ColorToken.semanticOrange)
+                    .foregroundStyle(EquinoxDesign.ColorToken.warningText)
             }
 
             Text(permissionMessage)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
 
             ViewThatFits(in: .horizontal) {
@@ -113,10 +108,6 @@ struct PanelStateOverlay: View {
         .background {
             RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous)
                 .fill(EquinoxDesign.ColorToken.semanticOrange.opacity(EquinoxDesign.StateOpacity.warningBannerTint))
-                .overlay {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous)
-                        .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: 1)
-                }
         }
         .accessibilityElement(children: .contain)
     }

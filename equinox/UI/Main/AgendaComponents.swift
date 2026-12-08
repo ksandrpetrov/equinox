@@ -16,36 +16,29 @@ struct AgendaSectionHeader: View {
             HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
                 Text(relativeLabel ?? label)
                     .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize))
-                    .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.action : .primary)
+                    .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.actionText : .primary)
                 if relativeLabel != nil {
                     Text(label)
                         .font(EquinoxDesign.agendaSectionSubtitleFont(size: metrics.fontSize))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 }
             }
             Spacer(minLength: 0)
             if eventCount > 0 {
-                Text("\(eventCount)")
-                    .font(EquinoxDesign.agendaEventCountFont())
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel(EquinoxFormatters.eventCount(eventCount))
+                Text(EquinoxFormatters.eventCount(eventCount))
+                    .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
         }
         .padding(.horizontal, EquinoxDesign.spacingSM)
         .padding(.vertical, EquinoxDesign.spacingSM)
         .background {
             // Pinned headers must obscure the rows scrolling underneath them.
-            EquinoxSurface(style: .solid, cornerRadius: EquinoxDesign.radiusSM, showsBorder: false)
-        }
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(EquinoxDesign.ColorToken.separator)
-                .frame(height: EquinoxDesign.hairlineWidth)
-                .padding(.horizontal, EquinoxDesign.spacingSM)
+            RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
+                .fill(EquinoxDesign.ColorToken.surfacePrimary)
         }
         .accessibilityAddTraits(.isHeader)
     }
-
 }
 
 struct AgendaHorizonControl: View {
@@ -73,11 +66,11 @@ struct AgendaHorizonControl: View {
             } label: {
                 HStack(spacing: EquinoxDesign.spacingXS) {
                     Text(String(localized: "Agenda", bundle: .equinox, comment: "Agenda section label"))
-                        .font(.caption2.weight(.semibold))
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2.weight(.semibold))
+                        .imageScale(.small)
                 }
-                .foregroundStyle(.secondary)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .padding(.horizontal, EquinoxDesign.spacingSM)
                 .frame(minHeight: metrics.toolbarButtonSize)
                 .contentShape(Rectangle())
@@ -176,17 +169,11 @@ struct AgendaEventCard: View {
                         width: metrics.agendaTimelineColumnWidth
                     )
 
-                    Group {
-                        if showsSecondaryDetails {
-                            expandedEventContent
-                        } else {
-                            compactEventContent
-                        }
-                    }
-                    .padding(.leading, EquinoxDesign.spacingXS)
-                    .padding(.trailing, EquinoxDesign.spacingSM)
+                    eventContent
+                        .padding(.leading, EquinoxDesign.spacingXS)
+                        .padding(.trailing, EquinoxDesign.spacingSM)
                 }
-                .padding(.vertical, showsSecondaryDetails ? EquinoxDesign.spacingXS : EquinoxDesign.spacingMicro + 1)
+                .padding(.vertical, EquinoxDesign.spacingXS)
                 .frame(
                     maxWidth: .infinity,
                     minHeight: metrics.agendaRowMinHeight,
@@ -212,7 +199,6 @@ struct AgendaEventCard: View {
             }
         }
         .equinoxCard(style: isHappeningNow ? .activeTimeline : .timeline, isHovered: isHovered)
-        .opacity(isDeclined ? EquinoxDesign.StateOpacity.declinedEvent : 1)
         .padding(.horizontal, EquinoxDesign.spacingXS)
         .help(eventHelp)
         .onHover { isHovered = $0 }
@@ -227,16 +213,16 @@ struct AgendaEventCard: View {
         if event.displaysAsAllDay {
             Text(String(localized: "All-day", bundle: .equinox, comment: ""))
                 .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaTimeFontSize)
                 .frame(width: metrics.agendaTimeColumnWidth, alignment: .center)
         } else {
             VStack(alignment: .center, spacing: EquinoxDesign.spacingMicro) {
                 Text(EquinoxFormatters.shortTime(event.slotStartDate))
                     .foregroundStyle(.primary)
                 Text(EquinoxFormatters.shortTime(event.slotEndDate))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
             .lineLimit(1)
@@ -244,65 +230,39 @@ struct AgendaEventCard: View {
         }
     }
 
-    @ViewBuilder
-    private var compactEventContent: some View {
-        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-            Text(event.title)
-                .font(
-                    EquinoxDesign.agendaEventTitleFont(
-                        size: metrics.agendaEventTitleFontSize,
-                        isExpanded: false
-                    )
-                )
-                .lineLimit(1)
-                .layoutPriority(1)
-                .opacity(isDeclined ? EquinoxDesign.StateOpacity.declinedTitle : 1)
-            Spacer(minLength: EquinoxDesign.spacingXS)
-            relativeTimeLabel
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(2)
-        }
-    }
-
-    @ViewBuilder
-    private var expandedEventContent: some View {
+    private var eventContent: some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
                 Text(event.title)
                     .font(
                         EquinoxDesign.agendaEventTitleFont(
                             size: metrics.agendaEventTitleFontSize,
-                            isExpanded: true
+                            emphasized: isHappeningNow || isFocusedEvent
                         )
                     )
-                    .lineLimit(1)
+                    .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
+                    .strikethrough(isDeclined)
+                    .lineLimit(showsSecondaryDetails ? 1 : 2)
                     .layoutPriority(1)
-                    .opacity(isDeclined ? EquinoxDesign.StateOpacity.declinedTitle : 1)
-                Spacer(minLength: EquinoxDesign.spacingXS)
+                Spacer(minLength: 0)
                 relativeTimeLabel
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
             }
 
-            if showLocation || !event.calendarTitle.isEmpty {
+            if showsSecondaryDetails {
                 HStack(spacing: EquinoxDesign.spacingXS) {
                     if showLocation, let location = event.location, !location.isEmpty {
                         Label(location, systemImage: "mappin")
-                            .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if !event.calendarTitle.isEmpty { Text("·") }
                     }
                     if !event.calendarTitle.isEmpty {
-                        if showLocation, let location = event.location, !location.isEmpty {
-                            Text("·")
-                                .foregroundStyle(.tertiary)
-                        }
                         Text(event.calendarTitle)
-                            .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
                     }
                 }
+                .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .lineLimit(1)
             }
         }
     }
@@ -370,11 +330,11 @@ struct AgendaEventCard: View {
     private var relativeTimeLabel: some View {
         if let relative = relativeTimeString {
             if isHappeningNow {
-                EquinoxBadge(text: relative, tint: EquinoxDesign.ColorToken.present)
+                EquinoxBadge(text: relative)
             } else {
                 Text(relative)
-                    .font(.caption2.weight(.medium))
-                    .foregroundStyle(EquinoxDesign.ColorToken.action)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(EquinoxDesign.ColorToken.actionText)
             }
         }
     }

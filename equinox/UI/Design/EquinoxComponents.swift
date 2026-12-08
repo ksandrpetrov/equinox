@@ -106,22 +106,17 @@ extension View {
 
 struct EquinoxBadge: View {
     let text: String
-    var tint: Color = EquinoxDesign.ColorToken.accent
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.semibold))
+            .font(.subheadline.weight(.semibold))
             .lineLimit(1)
-            .foregroundStyle(tint)
+            .foregroundStyle(EquinoxDesign.ColorToken.presentText)
             .padding(.horizontal, EquinoxDesign.ChipMetrics.badgeHorizontalPadding)
             .padding(.vertical, EquinoxDesign.ChipMetrics.badgeVerticalPadding)
             .background {
                 Capsule(style: .continuous)
-                    .fill(tint.opacity(EquinoxDesign.StateOpacity.badgeTint))
-                    .overlay {
-                        Capsule(style: .continuous)
-                            .strokeBorder(tint.opacity(EquinoxDesign.StateOpacity.badgeBorder), lineWidth: 0.5)
-                    }
+                    .fill(EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.badgeTint))
             }
     }
 }
@@ -254,27 +249,25 @@ struct EquinoxJoinButton: View {
         HStack(spacing: EquinoxDesign.spacingMD) {
             Image(systemName: JoinURLPresentation.meetingSystemImage(for: url))
                 .font(.title3.weight(.semibold))
-                .symbolRenderingMode(.hierarchical)
-                .frame(width: EquinoxDesign.ControlWidth.joinIcon, height: EquinoxDesign.ControlWidth.joinIcon)
+                .frame(width: EquinoxDesign.ControlWidth.metadataIcon, height: EquinoxDesign.ControlWidth.metadataIcon)
 
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 Text(String(localized: "Join Meeting", bundle: .equinox, comment: ""))
                     .font(.headline)
                 Text(JoinURLPresentation.meetingDisplayName(for: url))
-                    .font(.caption)
-                    .opacity(EquinoxDesign.StateOpacity.joinSubtitle)
+                    .font(.subheadline)
             }
 
             Spacer(minLength: 0)
 
             Image(systemName: "arrow.up.right")
                 .font(.caption.weight(.bold))
-                .opacity(EquinoxDesign.StateOpacity.joinSubtitle)
         }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, EquinoxDesign.spacingMD)
-        .padding(.vertical, EquinoxDesign.spacingMD)
+        .foregroundStyle(isProminent ? EquinoxDesign.onAccentForeground : Color.primary)
+        .padding(.horizontal, EquinoxDesign.spacingSM)
+        .padding(.vertical, EquinoxDesign.spacingSM)
         .background { joinBackground }
+        .contentShape(Rectangle())
     }
 
     private var compactLabel: some View {
@@ -293,12 +286,7 @@ struct EquinoxJoinButton: View {
     }
 
     private var joinBackgroundColor: Color {
-        if variant == .full {
-            return isHovered
-                ? EquinoxDesign.ColorToken.interactionHover
-                : EquinoxDesign.ColorToken.interactionRest
-        }
-        if variant == .compact, !isProminent {
+        if !isProminent {
             return isHovered
                 ? EquinoxDesign.ColorToken.interactionHover
                 : EquinoxDesign.ColorToken.interactionRest

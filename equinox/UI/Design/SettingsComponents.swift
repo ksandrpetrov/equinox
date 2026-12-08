@@ -45,23 +45,27 @@ struct SettingsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsDesign.sectionHeaderBottomPadding) {
             if let title {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
                     Text(title)
                         .font(EquinoxDesign.sectionHeaderFont())
+                        .accessibilityAddTraits(.isHeader)
                     if let subtitle {
                         Text(subtitle)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                            .font(.callout)
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
 
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 content()
             }
+            .padding(.horizontal, EquinoxDesign.spacingMD)
             .padding(.vertical, EquinoxDesign.spacingXS)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .overlay(alignment: .top) { SettingsDivider() }
+            .background(EquinoxDesign.ColorToken.surfaceRaised,
+                        in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
         }
     }
 }
@@ -77,8 +81,8 @@ struct SettingsFooter: View {
 
     var body: some View {
         Text(text)
-            .font(.footnote)
-            .foregroundStyle(style == .error ? EquinoxDesign.ColorToken.semanticRed : Color.secondary)
+            .font(.callout)
+            .foregroundStyle(style == .error ? EquinoxDesign.ColorToken.errorText : EquinoxDesign.ColorToken.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -96,7 +100,6 @@ struct SettingsDetailScaffold<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .settingsToolbarScrollWorkaround()
-        .scrollIndicators(.hidden)
         .navigationTitle(title)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -109,12 +112,13 @@ struct SettingsRow<Control: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: EquinoxDesign.spacingMD) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 Text(title)
                 if let subtitle {
                     Text(subtitle)
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

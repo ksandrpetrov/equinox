@@ -9,12 +9,25 @@ final class ComponentRenderingTests: XCTestCase {
         let calendar = Calendar.equinoxGregorian(locale: Locale(identifier: "en_US"), timeZone: .gmt)
         for (size, number) in zip(SizePreference.allCases, [1, 15, 31]) {
             let metrics = SizeMetrics.metrics(for: size)
-            let cell = DayCellView(date: CalendarDate(year: 2026, monthIndex: 0, day: number), isToday: false,
-                                   isSelected: false, isInCurrentMonth: true, isHighlighted: false,
-                                   isMonthBoundaryStart: false, isMonthBoundaryEnd: false, eventCount: 0, dotColors: nil,
-                                   metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {})
+            func cell(dots: [Color]?) -> some View {
+                DayCellView(
+                    date: CalendarDate(year: 2026, monthIndex: 0, day: number), isToday: false,
+                    isSelected: false, isInCurrentMonth: true,
+                    isMonthBoundaryStart: false, isMonthBoundaryEnd: false, eventCount: dots?.count ?? 0,
+                    dotColors: dots, metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
+                )
                 .frame(width: metrics.cellSize, height: metrics.cellSize)
-            XCTAssertEqual(try renderedText(in: cell), String(number))
+            }
+            XCTAssertEqual(try renderedText(in: cell(dots: nil)), String(number))
+
+            let empty = try renderedDocument(in: cell(dots: []))
+            let busy = try renderedDocument(in: cell(dots: [.blue]))
+            let emptyPage = try XCTUnwrap(empty.page(at: 0))
+            let busyPage = try XCTUnwrap(busy.page(at: 0))
+            XCTAssertEqual(emptyPage.string, String(number))
+            XCTAssertEqual(busyPage.string, String(number))
+            XCTAssertEqual(emptyPage.characterBounds(at: 0), busyPage.characterBounds(at: 0),
+                           "Event markers must not displace the day number at size \(size)")
         }
     }
 
@@ -84,10 +97,12 @@ final class ComponentRenderingTests: XCTestCase {
             return try XCTUnwrap(bitmap.colorAt(x: 4, y: 4)?.usingColorSpace(.sRGB))
         }
         for scheme in [ColorScheme.light, .dark] {
-            let foreground = try luminance(sample(EquinoxDesign.ColorToken.weekdayDimmed, scheme: scheme))
             let background = try luminance(sample(EquinoxDesign.ColorToken.surfacePrimary, scheme: scheme))
-            let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
-            XCTAssertGreaterThanOrEqual(ratio, 4.5, "Small weekday and week-number labels must remain readable in \(scheme)")
+            for color in [EquinoxDesign.ColorToken.textSecondary, EquinoxDesign.ColorToken.actionText] {
+                let foreground = try luminance(sample(color, scheme: scheme))
+                let ratio = (max(foreground, background) + 0.05) / (min(foreground, background) + 0.05)
+                XCTAssertGreaterThanOrEqual(ratio, 4.5, "Calendar labels must remain readable in \(scheme)")
+            }
         }
     }
 
@@ -305,7 +320,6 @@ final class ComponentRenderingTests: XCTestCase {
                                 date: CalendarDate(year: 2026, monthIndex: 8, day: index + 7),
                                 isToday: index == 1, isSelected: index == 2,
                                 isKeyboardFocused: index == 2, isInCurrentMonth: index != 0,
-                                isHighlighted: index >= 5,
                                 isMonthBoundaryStart: false, isMonthBoundaryEnd: false,
                                 eventCount: 5, dotColors: [.blue, .green, .orange],
                                 metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
@@ -359,6 +373,13 @@ final class ComponentRenderingTests: XCTestCase {
 /// Read the glyphs SwiftUI drew, including any truncation applied during layout.
 @MainActor
 func renderedText(in content: some View, proposal: ProposedViewSize = .unspecified) throws -> String {
+    let document = try renderedDocument(in: content, proposal: proposal)
+    return try XCTUnwrap(document.string)
+        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+}
+
+@MainActor
+private func renderedDocument(in content: some View, proposal: ProposedViewSize = .unspecified) throws -> PDFDocument {
     let data = NSMutableData()
     let consumer = try XCTUnwrap(CGDataConsumer(data: data))
     let renderer = ImageRenderer(content: content)
@@ -371,6 +392,5 @@ func renderedText(in content: some View, proposal: ProposedViewSize = .unspecifi
         context.endPDFPage()
         context.closePDF()
     }
-    return try XCTUnwrap(PDFDocument(data: data as Data)?.string)
-        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return try XCTUnwrap(PDFDocument(data: data as Data))
 }

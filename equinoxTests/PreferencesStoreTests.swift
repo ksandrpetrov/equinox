@@ -129,6 +129,13 @@ final class PreferencesStoreTests: XCTestCase {
         XCTAssertEqual(english.region, system.region)
         XCTAssertEqual(english.hourCycle, system.hourCycle)
 
+        let preferred = try XCTUnwrap(Bundle.equinoxResources.preferredLocalizations.first)
+        let otherLocale = Locale(identifier: preferred == "en" ? "ru_RU" : "en_US")
+        let automatic = AppLanguage.system.locale(matching: otherLocale)
+        XCTAssertEqual(automatic.language.languageCode?.identifier, preferred)
+        XCTAssertEqual(automatic.region, otherLocale.region)
+        XCTAssertEqual(automatic.hourCycle, otherLocale.hourCycle)
+
         let context = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
         defer { context.cleanUp() }
         let state = context.appState
@@ -139,8 +146,8 @@ final class PreferencesStoreTests: XCTestCase {
             XCTAssertEqual(state.calendar, calendar)
             XCTAssertEqual(state.displayCalendar.timeZone, calendar.timeZone)
             XCTAssertEqual(state.events.visibleGridDates, grid)
-            XCTAssertEqual(state.displayCalendar.locale?.language.languageCode,
-                           language == .system ? calendar.locale?.language.languageCode : .init(language.rawValue))
+            XCTAssertEqual(state.displayCalendar.locale?.language.languageCode?.identifier,
+                           language == .system ? preferred : language.rawValue)
         }
     }
 
@@ -179,7 +186,9 @@ final class PreferencesStoreTests: XCTestCase {
             XCTAssertNotNil(Bundle.equinoxResources.url(forResource: "Licenses", withExtension: "txt"))
             store.language = .system
             XCTAssertIdentical(Bundle.equinox, Bundle.equinoxResources)
-            XCTAssertEqual(EquinoxFormatters.appLocale, Locale.autoupdatingCurrent)
+            XCTAssertEqual(EquinoxFormatters.appLocale.language.languageCode?.identifier,
+                           Bundle.equinoxResources.preferredLocalizations.first)
+            XCTAssertEqual(EquinoxFormatters.appLocale.region, Locale.autoupdatingCurrent.region)
         }
     }
 

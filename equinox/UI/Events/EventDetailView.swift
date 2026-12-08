@@ -30,6 +30,7 @@ struct EventDetailView: View {
 
                     EventDetailHeroHeader(event: event)
 
+                    Divider()
                     EventDetailMetadataCard(rows: Array(rows.prefix(1)))
 
                     if event.joinURL != nil || eventLinkURL != nil {
@@ -53,7 +54,6 @@ struct EventDetailView: View {
                 .padding(ModalDesign.contentPadding)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .scrollIndicators(.hidden)
         }
         .sheet(item: $pendingDeletion) { occurrence in
             ModalConfirmDialog(
@@ -128,18 +128,18 @@ private struct EventDetailLinkButton: View {
             HStack(spacing: EquinoxDesign.spacingMD) {
                 Image(systemName: "link")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(EquinoxDesign.ColorToken.accent)
+                    .foregroundStyle(EquinoxDesign.ColorToken.actionText)
                     .frame(
-                        width: EquinoxDesign.ControlWidth.joinIcon,
-                        height: EquinoxDesign.ControlWidth.joinIcon
+                        width: EquinoxDesign.ControlWidth.metadataIcon,
+                        height: EquinoxDesign.ControlWidth.metadataIcon
                     )
 
                 VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                     Text(String(localized: "Open Link", bundle: .equinox, comment: "Event URL action"))
                         .font(.headline)
                     Text(url.host() ?? url.absoluteString)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -150,7 +150,7 @@ private struct EventDetailLinkButton: View {
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, EquinoxDesign.spacingMD)
+            .padding(.horizontal, EquinoxDesign.spacingSM)
             .padding(.vertical, EquinoxDesign.spacingSM)
             .contentShape(Rectangle())
         }

@@ -10,8 +10,10 @@ enum AppLanguage: String, CaseIterable, Sendable {
     case russian = "ru"
 
     func locale(matching system: Locale) -> Locale {
-        guard self != .system, system.language.languageCode?.identifier != rawValue else { return system }
-        var components = Locale.Components(languageCode: .init(rawValue), languageRegion: system.region)
+        // macOS can select a different language for this app than for regional formats.
+        let language = self == .system ? Bundle.equinoxResources.preferredLocalizations.first : rawValue
+        guard let language, system.language.languageCode?.identifier != language else { return system }
+        var components = Locale.Components(languageCode: .init(language), languageRegion: system.region)
         components.hourCycle = system.hourCycle
         return Locale(components: components)
     }

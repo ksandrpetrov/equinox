@@ -67,7 +67,7 @@ final class DesignSystemComplianceTests: XCTestCase {
     func testFeatureViewsAvoidSecondaryOpacityLiterals() throws {
         try assertNoOccurrences(
             of: "Color.secondary.opacity(",
-            message: "Color.secondary.opacity must be a Design token (see ColorToken.weekdayDimmed)"
+            message: "Use a design token for secondary content (see ColorToken.textSecondary)"
         )
     }
 

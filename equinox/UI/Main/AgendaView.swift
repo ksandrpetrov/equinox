@@ -127,7 +127,6 @@ struct AgendaView: View {
                         .scrollTargetLayout()
                     }
                     .coordinateSpace(name: scrollViewport)
-                    .scrollIndicators(.hidden)
                     .scrollPosition(id: $scrollCoordinator.scrolledTarget, anchor: agendaScrollAnchor)
                     .overlayPreferenceValue(AgendaSectionFramesKey.self) { frames in
                         let observation = AgendaViewportObservation(
@@ -228,11 +227,9 @@ struct AgendaView: View {
 
     private func emptyDayRow(for date: CalendarDate) -> some View {
         HStack(spacing: EquinoxDesign.spacingSM) {
-            Image(systemName: "calendar.badge.minus")
-                .foregroundStyle(.tertiary)
-            Text(String(localized: "No events", bundle: .equinox, comment: "Agenda empty day"))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
+            Label(String(localized: "No events", bundle: .equinox, comment: "Agenda empty day"), systemImage: "calendar.badge.minus")
+                .font(.callout)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             Spacer(minLength: 0)
             if date == appState.events.selectedDate {
                 Button {
@@ -240,7 +237,7 @@ struct AgendaView: View {
                 } label: {
                     Label(appState.panel.newEventActionTitle, systemImage: "plus")
                 }
-                .buttonStyle(EquinoxButtonStyle(variant: .plain, size: .small))
+                .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
             }
         }
         .padding(.horizontal, EquinoxDesign.spacingSM)
@@ -252,8 +249,8 @@ struct AgendaView: View {
             ProgressView()
                 .controlSize(.small)
             Text(String(localized: "Loading events", bundle: .equinox, comment: "Agenda initial loading state"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(.callout)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -269,21 +266,8 @@ struct AgendaView: View {
                 isSelected: true
             )
 
-            VStack(spacing: EquinoxDesign.spacingSM) {
-                HStack(spacing: EquinoxDesign.spacingSM) {
-                    Image(systemName: "calendar.badge.plus")
-                        .foregroundStyle(EquinoxDesign.ColorToken.action)
-                    Text(String(localized: "No events", bundle: .equinox, comment: "Agenda empty day"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
-                    Button {
-                        appState.presentNewEvent(on: appState.events.selectedDate)
-                    } label: {
-                        Text(appState.panel.newEventActionTitle)
-                    }
-                    .buttonStyle(EquinoxButtonStyle(variant: .prominent, size: .small))
-                }
+            VStack(spacing: EquinoxDesign.spacingXS) {
+                emptyDayRow(for: appState.events.selectedDate)
 
                 Button {
                     let range = scrollCoordinator.displayRange(anchor: appState.events.todayDate)
@@ -296,21 +280,21 @@ struct AgendaView: View {
                         anchor: appState.events.todayDate
                     )
                 } label: {
-                    HStack(spacing: EquinoxDesign.spacingXS) {
-                        Text(String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range"))
-                        Group {
+                    Text(String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range"))
+                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                        .padding(.horizontal, EquinoxDesign.spacingXL)
+                        .frame(minHeight: metrics.toolbarButtonSize)
+                        .overlay(alignment: .trailing) {
                             if appState.events.isFetchingEvents {
                                 ProgressView()
                                     .controlSize(.mini)
-                            } else {
-                                Color.clear
+                                    .accessibilityHidden(true)
                             }
                         }
-                        .frame(width: EquinoxDesign.spacingMD, height: EquinoxDesign.spacingMD)
-                        .accessibilityHidden(true)
-                    }
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
+                .buttonStyle(PanelButtonStyle())
+                .font(.callout)
                 .accessibilityLabel(
                     String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range")
                 )
@@ -320,9 +304,7 @@ struct AgendaView: View {
                             == CalendarDate.maximumSupported
                 )
             }
-            .padding(.horizontal, EquinoxDesign.spacingSM)
-            .padding(.vertical, EquinoxDesign.spacingSM)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

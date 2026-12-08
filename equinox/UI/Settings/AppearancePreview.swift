@@ -31,27 +31,28 @@ struct AppearancePreview: View {
             Text(String(localized: "Preview", bundle: .equinox, comment: "Appearance preview section title"))
                 .font(EquinoxDesign.sectionHeaderFont())
 
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
-                if let icon = MenuBarIconRenderer.previewImage(
-                    text: MenuBarIconRenderer.iconText(
-                        prefs: prefs,
-                        calendar: previewCalendar,
-                        today: CalendarDate(year: 2026, monthIndex: 5, day: 13)
-                    ),
-                    prefs: prefs,
-                    colorScheme: colorScheme
-                ) {
-                    Image(nsImage: icon)
-                        .padding(.horizontal, MenuBarDesign.previewCapsuleHorizontalPadding)
-                        .padding(.vertical, MenuBarDesign.previewCapsuleVerticalPadding)
-                        .background(EquinoxDesign.ColorToken.interactionSubtle, in: Capsule())
-                }
-
+            VStack(spacing: EquinoxDesign.spacingMD) {
                 HStack(spacing: EquinoxDesign.spacingSM) {
-                    previewDayCell(day: 12, isToday: false, isSelected: false, inMonth: false)
+                    if let icon = MenuBarIconRenderer.previewImage(
+                        text: MenuBarIconRenderer.iconText(
+                            prefs: prefs,
+                            calendar: previewCalendar,
+                            today: CalendarDate(year: 2026, monthIndex: 5, day: 13)
+                        ),
+                        prefs: prefs,
+                        colorScheme: colorScheme
+                    ) {
+                        Image(nsImage: icon)
+                            .padding(.horizontal, MenuBarDesign.previewCapsuleHorizontalPadding)
+                            .padding(.vertical, MenuBarDesign.previewCapsuleVerticalPadding)
+                            .background(EquinoxDesign.ColorToken.interactionSubtle, in: Capsule())
+                    }
+
+                    Spacer(minLength: EquinoxDesign.spacingSM)
+                    previewDayCell(day: 12, isToday: false, isSelected: false, inMonth: false, eventCount: 0)
                     previewDayCell(day: 13, isToday: true, isSelected: false, inMonth: true)
                     previewDayCell(day: 14, isToday: false, isSelected: true, inMonth: true, eventCount: 5)
-                    previewDayCell(day: 15, isToday: false, isSelected: false, inMonth: true)
+                    previewDayCell(day: 15, isToday: false, isSelected: false, inMonth: true, eventCount: 0)
                 }
 
                 previewEventRow
@@ -74,7 +75,7 @@ struct AppearancePreview: View {
                 Text(verbatim: "09:00")
                     .foregroundStyle(.primary)
                 Text(verbatim: "10:00")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .font(EquinoxDesign.monoTimeFont(size: previewMetrics.agendaTimeFontSize))
             .frame(width: previewMetrics.agendaTimeColumnWidth, alignment: .center)
@@ -90,23 +91,20 @@ struct AppearancePreview: View {
                     .font(
                         EquinoxDesign.agendaEventTitleFont(
                             size: previewMetrics.agendaEventTitleFontSize,
-                            isExpanded: false
+                            emphasized: true
                         )
                     )
                     .lineLimit(1)
                     .layoutPriority(1)
                 Spacer(minLength: EquinoxDesign.spacingXS)
-                EquinoxBadge(
-                    text: String(localized: "Now", bundle: .equinox, comment: "Event happening now"),
-                    tint: EquinoxDesign.ColorToken.present
-                )
+                EquinoxBadge(text: EquinoxFormatters.relativeTimeDuringEvent())
             }
             .padding(.leading, EquinoxDesign.spacingXS)
             .padding(.trailing, EquinoxDesign.spacingSM)
 
             Spacer(minLength: 0)
         }
-        .padding(.vertical, EquinoxDesign.spacingMicro + 1)
+        .padding(.vertical, EquinoxDesign.spacingXS)
         .equinoxCard(style: .activeTimeline)
         .padding(.horizontal, EquinoxDesign.spacingXS)
         .fixedSize(horizontal: false, vertical: true)
@@ -124,7 +122,6 @@ struct AppearancePreview: View {
             isToday: isToday,
             isSelected: isSelected,
             isInCurrentMonth: inMonth,
-            isHighlighted: false,
             isMonthBoundaryStart: false,
             isMonthBoundaryEnd: false,
             eventCount: eventCount,
@@ -134,5 +131,6 @@ struct AppearancePreview: View {
             onSelect: {},
             onDoubleClick: {}
         )
+        .frame(width: previewMetrics.cellSize)
     }
 }

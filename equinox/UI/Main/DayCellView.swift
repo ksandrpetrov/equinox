@@ -7,7 +7,6 @@ struct DayCellView: View {
     var isKeyboardFocused = false
     var selectionNamespace: Namespace.ID?
     let isInCurrentMonth: Bool
-    let isHighlighted: Bool
     let isMonthBoundaryStart: Bool
     let isMonthBoundaryEnd: Bool
     let eventCount: Int
@@ -18,6 +17,7 @@ struct DayCellView: View {
     let onDoubleClick: () -> Void
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @State private var selectionTrigger = false
@@ -42,39 +42,39 @@ struct DayCellView: View {
             onSelect()
         }) {
             ZStack {
-                if isHighlighted && !isToday && !isSelected {
-                    RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                        .fill(
-                            EquinoxDesign.ColorToken.weekendTint
-                                .opacity(EquinoxDesign.StateOpacity.weekendHighlight)
-                        )
-                        .padding(.horizontal, 1)
-                }
-
                 RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
                     .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
                     .overlay {
                         if isToday && !isSelected {
                             RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                                .strokeBorder(EquinoxDesign.ColorToken.action, lineWidth: EquinoxDesign.selectionStrokeWidth)
+                                .strokeBorder(
+                                    EquinoxDesign.ColorToken.actionText,
+                                    lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
+                                )
                         }
                     }
-                    .padding(.horizontal, EquinoxDesign.spacingMicro)
 
                 if isSelected {
                     selectedBackground
                         .transition(.identity)
                 }
 
-                VStack(spacing: EquinoxDesign.spacingMicro) {
-                    Text("\(date.day)")
-                        .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize))
-                        .foregroundStyle(textColor)
-                        .contentTransition(.numericText())
-                    dotRow
+                Text("\(date.day)")
+                    .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: isToday || isSelected))
+                    .foregroundStyle(textColor)
+                    .contentTransition(.numericText())
+                    .padding(.bottom, dotColors == nil ? 0 : metrics.dayMarkerInset)
+            }
+            .frame(width: metrics.cellSize, height: metrics.cellSize)
+            .overlay(alignment: .bottom) {
+                dotRow
+            }
+            .overlay {
+                if isKeyboardFocused {
+                    keyboardFocusRing
+                        .transition(.identity)
                 }
             }
-            .frame(height: metrics.cellSize)
             .frame(maxWidth: .infinity)
             .overlay(alignment: .leading) {
                 if isMonthBoundaryStart {
@@ -90,12 +90,6 @@ struct DayCellView: View {
                         .fill(EquinoxDesign.ColorToken.monthBoundary)
                         .opacity(EquinoxDesign.StateOpacity.monthBoundary)
                         .frame(width: EquinoxDesign.monthBoundaryWidth)
-                }
-            }
-            .overlay {
-                if isKeyboardFocused {
-                    keyboardFocusRing
-                        .transition(.identity)
                 }
             }
             .contentShape(Rectangle())
@@ -133,7 +127,6 @@ struct DayCellView: View {
     private var selectedBackground: some View {
         let shape = RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
             .fill(EquinoxDesign.ColorToken.action)
-            .padding(.horizontal, EquinoxDesign.spacingMicro)
         if let selectionNamespace {
             shape.matchedGeometryEffect(id: "selected-day", in: selectionNamespace)
         } else {
@@ -145,6 +138,7 @@ struct DayCellView: View {
     private var keyboardFocusRing: some View {
         let shape = RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
             .strokeBorder(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
+            .padding(-EquinoxDesign.focusStrokeWidth)
         if let selectionNamespace {
             shape.matchedGeometryEffect(id: "focused-day", in: selectionNamespace)
         } else {
@@ -154,38 +148,41 @@ struct DayCellView: View {
 
     private var textColor: Color {
         if isSelected { return EquinoxDesign.onAccentForeground }
-        if isToday { return EquinoxDesign.ColorToken.action }
+        if isToday { return EquinoxDesign.ColorToken.actionText }
         if isInCurrentMonth { return .primary }
-        return .secondary
+        return EquinoxDesign.ColorToken.textSecondary
     }
 
     @ViewBuilder
     private var dotRow: some View {
-        if let dotColors {
+        if let dotColors, eventCount > 0 {
             Group {
-                if differentiateWithoutColor, eventCount > 0 {
-                    Text("\(eventCount)")
-                        .font(EquinoxDesign.microFont())
-                        .foregroundStyle(textColor)
+                if differentiateWithoutColor {
+                    eventCountLabel
                 } else {
-                    HStack(spacing: EquinoxDesign.spacingMicro) {
-                        HStack(spacing: -metrics.cellDotWidth * 0.25) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: EquinoxDesign.spacingMicro) {
                             ForEach(Array(dotColors.prefix(3).enumerated()), id: \.offset) { _, color in
                                 Circle()
                                     .fill(isSelected ? EquinoxDesign.onAccentForeground : color)
-                                    .frame(width: metrics.cellDotWidth + 0.5, height: metrics.cellDotWidth + 0.5)
+                                    .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
                             }
+                            if eventCount > 3 { eventCountLabel }
                         }
-                        if eventCount > 3 {
-                            Text("\(eventCount)")
-                                .font(EquinoxDesign.microFont())
-                                .foregroundStyle(textColor)
-                        }
+                        eventCountLabel
                     }
+                    .padding(.horizontal, EquinoxDesign.spacingMicro)
                 }
             }
             .frame(height: EquinoxDesign.eventMarkerRowHeight)
             .accessibilityHidden(true)
         }
+    }
+
+    private var eventCountLabel: some View {
+        Text("\(eventCount)")
+            .font(EquinoxDesign.microFont())
+            .foregroundStyle(textColor)
+            .lineLimit(1)
     }
 }

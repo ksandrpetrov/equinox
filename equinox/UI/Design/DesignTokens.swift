@@ -52,10 +52,14 @@ enum EquinoxDesign {
         static let solar = Color("SolarAccent", bundle: .equinoxResources)
         static var action: Color { accent }
         static var actionStrong: Color { accentStrong }
+        // The selection fill and small text on the panel need different contrast.
+        static let actionText = surfaceColor(light: 0x1A50AC, dark: 0x9AC5FF)
         static var present: Color { solar }
+        static let presentText = surfaceColor(light: 0x733F05, dark: 0xFFD590)
         static let surfacePrimary = surfaceColor(light: 0xEFF0F2, dark: 0x343638)
         static let surfaceRaised = surfaceColor(light: 0xF8F9FA, dark: 0x42464B)
         static let textPrimary = surfaceColor(light: 0x1D1D1F, dark: 0xF5F5F7)
+        static let textSecondary = surfaceColor(light: 0x555B65, dark: 0xBFC5CE)
         static let weekendTint = Color("WeekendTint", bundle: .equinoxResources)
         static let monthBoundary = Color("MonthBoundary", bundle: .equinoxResources)
         static let semanticRed = Color("SemanticRed", bundle: .equinoxResources)
@@ -63,8 +67,8 @@ enum EquinoxDesign {
         static let semanticGreen = Color("SemanticGreen", bundle: .equinoxResources)
         static let semanticBlue = Color("SemanticBlue", bundle: .equinoxResources)
         static let participationGreen = surfaceColor(light: 0x17632F, dark: 0x72DC88)
-        static let participationOrange = surfaceColor(light: 0x805000, dark: 0xFFBF68)
-        static let participationRed = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)
+        static let warningText = surfaceColor(light: 0x805000, dark: 0xFFBF68)
+        static let errorText = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)
         static let participationBlue = surfaceColor(light: 0x1C549C, dark: 0x8CC4FF)
         static let warning = semanticOrange
         static let success = semanticGreen
@@ -81,8 +85,6 @@ enum EquinoxDesign {
         static let interactionPress = Color.primary.opacity(0.10)
         static let interactionSubtle = Color.primary.opacity(0.04)
         static let pickerUnselected = Color.primary.opacity(0.03)
-
-        static var weekdayDimmed: Color { textPrimary.opacity(EquinoxDesign.StateOpacity.weekdayDimmed) }
 
         private static func surfaceColor(light: UInt32, dark: UInt32) -> Color {
             Color(nsColor: NSColor(name: nil) { appearance in
@@ -120,41 +122,29 @@ enum EquinoxDesign {
         static let aboutLogo: CGFloat = 96
         static let menuBarPickerPreviewHeight: CGFloat = 20
         static let calendarColorDot: CGFloat = 10
-        static let joinIcon: CGFloat = 36
     }
 
     enum StateOpacity {
         static let disabled: Double = 0.5
-        static let declined: Double = 0.65
-        static let declinedEvent: Double = 0.72
-        static let declinedTitle: Double = 0.55
-        static let notesBody: Double = 0.9
-        static let joinSubtitle: Double = 0.85
-        static let weekendHighlight: Double = 0.10
-        static let glassTint: Double = 0.55
+        static let weekendHighlight: Double = 0.55
+        static let glassTint: Double = 0.72
         static let badgeTint: Double = 0.12
-        static let badgeBorder: Double = 0.25
         static let chipForegroundSubtle: Double = 0.85
-        static let weekdayDimmed: Double = 0.7
         static let warningBannerTint: Double = 0.08
         static let currentEventBackground: Double = 0.10
         static let monthBoundary: Double = 0.55
     }
 
-    static func weekdayHeaderFont() -> Font {
-        .caption2.weight(.semibold)
+    static func weekdayHeaderFont(size: CGFloat) -> Font {
+        .system(size: max(minimumReadableFontSize, size - 3), weight: .semibold)
     }
 
     static func weekNumberFont(size: CGFloat) -> Font {
-        .system(size: size - 2, weight: .medium, design: .monospaced)
+        .system(size: max(minimumReadableFontSize, size - 3), weight: .medium).monospacedDigit()
     }
 
-    static func weekdayHeaderTracking(fontSize: CGFloat = 10) -> CGFloat {
-        fontSize * 0.04
-    }
-
-    static func dayNumeralFont(size: CGFloat) -> Font {
-        .system(size: size, weight: .medium)
+    static func dayNumeralFont(size: CGFloat, emphasized: Bool = false) -> Font {
+        .system(size: size, weight: emphasized ? .semibold : .regular).monospacedDigit()
     }
 
     static func calendarTitleFont(size: CGFloat) -> Font {
@@ -162,7 +152,7 @@ enum EquinoxDesign {
     }
 
     static func calendarYearFont(size: CGFloat) -> Font {
-        .system(size: size - 1, weight: .medium).monospacedDigit()
+        .system(size: size, weight: .regular).monospacedDigit()
     }
 
     static func agendaSectionTitleFont(size: CGFloat) -> Font {
@@ -173,8 +163,8 @@ enum EquinoxDesign {
         .system(size: size - 1, weight: .medium)
     }
 
-    static func agendaEventTitleFont(size: CGFloat, isExpanded: Bool) -> Font {
-        .system(size: size, weight: isExpanded ? .semibold : .medium)
+    static func agendaEventTitleFont(size: CGFloat, emphasized: Bool) -> Font {
+        .system(size: size, weight: emphasized ? .semibold : .medium)
     }
 
     static func agendaEventMetaFont(size: CGFloat) -> Font {
@@ -189,10 +179,6 @@ enum EquinoxDesign {
 
     static func panelIconFont(isSelected: Bool) -> Font {
         .system(size: 13, weight: isSelected ? .semibold : .medium)
-    }
-
-    static func agendaEventCountFont() -> Font {
-        .caption2.monospacedDigit().weight(.semibold)
     }
 
     static func monoTimeFont(size: CGFloat = 12) -> Font {

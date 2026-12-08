@@ -21,18 +21,13 @@ struct WeekendHighlightPicker: View {
                     }
                 } label: {
                     Text(String(dowLabels[dow].prefix(2)))
-                        .font(.caption.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(isOn ? EquinoxDesign.onAccentForeground : Color.primary)
                         .frame(width: EquinoxDesign.ControlWidth.weekdayCell, height: EquinoxDesign.ControlWidth.weekdayCellHeight)
-                        .background {
-                            RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                                .fill(isOn ? EquinoxDesign.ColorToken.weekendTint.opacity(EquinoxDesign.StateOpacity.weekendHighlight) : EquinoxDesign.ColorToken.interactionSubtle)
-                        }
-                        .overlay {
-                            RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                                .strokeBorder(isOn ? EquinoxDesign.ColorToken.accentRing : EquinoxDesign.ColorToken.hairlineBorder, lineWidth: 1)
-                        }
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PanelButtonStyle(isProminent: isOn))
+                .background(EquinoxDesign.ColorToken.interactionSubtle, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
                 .accessibilityLabel(dowLabels[dow])
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }

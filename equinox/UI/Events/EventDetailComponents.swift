@@ -10,9 +10,10 @@ struct EventDetailHeroHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
             Text(event.title)
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.primary)
-                .opacity(isDeclined ? EquinoxDesign.StateOpacity.declined : 1)
+                .font(.title2.weight(.semibold))
+                .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
+                .strikethrough(isDeclined)
+                .accessibilityAddTraits(.isHeader)
                 .fixedSize(horizontal: false, vertical: true)
 
             ViewThatFits(in: .horizontal) {
@@ -44,8 +45,8 @@ struct EventDetailCalendarLabel: View {
             Text(title)
                 .lineLimit(1)
         }
-        .font(.caption)
-        .foregroundStyle(.secondary)
+        .font(.subheadline)
+        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
     }
 }
 
@@ -54,7 +55,7 @@ struct EventDetailStatusLabel: View {
 
     var body: some View {
         Label(status.detailStatusLabel, systemImage: status.detailSymbolName)
-            .font(.caption)
+            .font(.subheadline)
             .foregroundStyle(status.chipForeground)
             .fixedSize()
     }
@@ -72,8 +73,7 @@ struct EventDetailMetadataCard: View {
                 }
             }
         }
-        .padding(.vertical, EquinoxDesign.spacingXS)
-        .overlay(alignment: .top) { SettingsDivider() }
+        .padding(.horizontal, EquinoxDesign.spacingSM)
     }
 }
 
@@ -90,25 +90,24 @@ struct EventDetailMetadataRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: EquinoxDesign.spacingMD) {
             Image(systemName: model.symbol)
-                .font(.subheadline.weight(.semibold))
+                .font(.body.weight(.medium))
                 .foregroundStyle(model.tint)
                 .frame(width: EquinoxDesign.ControlWidth.metadataIcon, height: EquinoxDesign.ControlWidth.metadataIcon)
 
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 if let title = model.title {
                     Text(title)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 }
                 Text(model.value)
-                    .font(.subheadline)
+                    .font(.body)
                     .foregroundStyle(.primary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.horizontal, EquinoxDesign.spacingXS)
-        .padding(.vertical, EquinoxDesign.spacingSM + EquinoxDesign.spacingMicro)
+        .padding(.vertical, EquinoxDesign.spacingXS)
     }
 }
 
@@ -116,21 +115,13 @@ struct EventDetailNotesCard: View {
     let notes: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
-            Label(String(localized: "Notes", bundle: .equinox, comment: "Event detail notes section"), systemImage: "note.text")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-
-            Text(notes)
-                .font(.body)
-                .foregroundStyle(.primary.opacity(EquinoxDesign.StateOpacity.notesBody))
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, EquinoxDesign.spacingMD)
-        .padding(.horizontal, EquinoxDesign.spacingXS)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .top) { SettingsDivider() }
+        EventDetailMetadataRow(model: EventDetailMetadataRowModel(
+            symbol: "note.text",
+            title: String(localized: "Notes", bundle: .equinox, comment: "Event detail notes section"),
+            value: notes
+        ))
+        .textSelection(.enabled)
+        .padding(.horizontal, EquinoxDesign.spacingSM)
     }
 }
 

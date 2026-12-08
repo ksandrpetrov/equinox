@@ -6,11 +6,12 @@ struct EquinoxSurface: View {
     var showsBorder = true
     var reduceTransparency = false
     @Environment(\.accessibilityReduceTransparency) private var systemReduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         Group {
-            if style == .solid || reduceTransparency || systemReduceTransparency {
+            if style == .solid || reduceTransparency || systemReduceTransparency || contrast == .increased {
                 shape.fill(EquinoxDesign.ColorToken.surfacePrimary)
             } else {
                 shape.fill(.regularMaterial)
@@ -21,7 +22,10 @@ struct EquinoxSurface: View {
         }
         .overlay {
             if showsBorder {
-                shape.strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth)
+                shape.strokeBorder(
+                    contrast == .increased ? EquinoxDesign.ColorToken.textSecondary : EquinoxDesign.ColorToken.hairlineBorder,
+                    lineWidth: EquinoxDesign.hairlineWidth
+                )
             }
         }
     }
@@ -50,7 +54,6 @@ struct PanelButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
             .background(
                 RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
                     .fill(backgroundColor(isPressed: configuration.isPressed))
@@ -58,9 +61,10 @@ struct PanelButtonStyle: ButtonStyle {
             .overlay {
                 if isSelected && !isProminent {
                     RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
-                        .strokeBorder(EquinoxDesign.ColorToken.accentRing, lineWidth: 1)
+                        .strokeBorder(EquinoxDesign.ColorToken.accentRing, lineWidth: EquinoxDesign.selectionStrokeWidth)
                 }
             }
+            .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
             .scaleEffect(pressScale(isPressed: configuration.isPressed))
             .onHover { isHovered = $0 }
             .animation(EquinoxDesign.animation(EquinoxDesign.hoverAnimation, reduceMotion: reduceMotion), value: configuration.isPressed)
@@ -70,13 +74,12 @@ struct PanelButtonStyle: ButtonStyle {
 
     private func backgroundColor(isPressed: Bool) -> Color {
         if isProminent {
-            return isPressed || isHovered
+            return isEnabled && (isPressed || isHovered)
                 ? EquinoxDesign.ColorToken.actionStrong
                 : EquinoxDesign.ColorToken.action
         }
-        if isSelected {
-            return EquinoxDesign.ColorToken.accentSoft
-        }
+        if isSelected { return EquinoxDesign.ColorToken.accentSoft }
+        guard isEnabled else { return .clear }
         if isPressed { return EquinoxDesign.ColorToken.interactionPress }
         if isHovered { return EquinoxDesign.ColorToken.interactionHover }
         return .clear
@@ -93,7 +96,6 @@ struct PanelIconButton: View {
     var help: String = ""
     var accessibilityLabel: String = ""
     var isSelected: Bool = false
-    var isProminent: Bool = false
     var buttonSize: CGFloat = EquinoxDesign.toolbarButtonSize
     let action: () -> Void
 
@@ -102,11 +104,10 @@ struct PanelIconButton: View {
             panelIconLabel(
                 symbol: symbol,
                 isSelected: isSelected,
-                isProminent: isProminent,
                 buttonSize: buttonSize
             )
         }
-        .buttonStyle(PanelButtonStyle(isSelected: isSelected, isProminent: isProminent))
+        .buttonStyle(PanelButtonStyle(isSelected: isSelected))
         .help(help)
         .panelAccessibilityLabel(
             accessibilityLabel.isEmpty ? help : accessibilityLabel,
@@ -141,17 +142,12 @@ struct PanelIconMenuButton<MenuContent: View>: View {
 private func panelIconLabel(
     symbol: String,
     isSelected: Bool = false,
-    isProminent: Bool = false,
     buttonSize: CGFloat
 ) -> some View {
     Image(systemName: symbol)
         .font(EquinoxDesign.panelIconFont(isSelected: isSelected))
         .symbolRenderingMode(.hierarchical)
-        .foregroundStyle(
-            isProminent
-                ? EquinoxDesign.onAccentForeground
-                : (isSelected ? EquinoxDesign.ColorToken.action : Color.primary)
-        )
+        .foregroundStyle(isSelected ? EquinoxDesign.ColorToken.actionText : Color.primary)
         .frame(width: buttonSize, height: buttonSize)
         .contentShape(Rectangle())
 }

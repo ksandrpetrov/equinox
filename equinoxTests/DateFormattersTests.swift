@@ -11,7 +11,7 @@ final class DateFormattersTests: XCTestCase {
         let nextDay = midnight.addingTimeInterval(3660)
         XCTAssertNotNil(EquinoxFormatters.relativeTime(until: evening, from: now, calendar: calendar))
         XCTAssertNil(EquinoxFormatters.relativeTime(until: nextDay, from: now, calendar: calendar))
-        let formatter = EquinoxFormatters.makeFormatter(locale: .autoupdatingCurrent, timeZone: zone) {
+        let formatter = EquinoxFormatters.makeFormatter(locale: EquinoxFormatters.appLocale, timeZone: zone) {
             $0.dateStyle = .medium
             $0.timeStyle = .short
         }

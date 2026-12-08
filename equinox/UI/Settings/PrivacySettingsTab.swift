@@ -25,15 +25,15 @@ struct PrivacySettingsTab: View {
                     String(localized: "Calendar Access", bundle: .equinox, comment: "Privacy section"),
                     subtitle: String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.", bundle: .equinox, comment: "")
                 ) {
-                    LabeledContent {
+                    HStack {
+                        Text(String(localized: "Equinox app", bundle: .equinox, comment: "App calendar access label"))
+                        Spacer()
                         HStack(spacing: EquinoxDesign.spacingXS) {
                             Image(systemName: statusSymbol(for: appState.events.calendarAccessStatus))
                                 .foregroundStyle(statusColor(for: appState.events.calendarAccessStatus))
                             Text(appState.events.calendarAccessStatus.localizedLabel)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                         }
-                    } label: {
-                        Text(String(localized: "Equinox app", bundle: .equinox, comment: "App calendar access label"))
                     }
                     .padding(.vertical, SettingsDesign.rowVerticalPadding)
                     .accessibilityElement(children: .combine)
@@ -56,11 +56,13 @@ struct PrivacySettingsTab: View {
                     .padding(.vertical, SettingsDesign.rowVerticalPadding)
 
                     SettingsDivider()
-                    Link(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"),
-                         destination: EquinoxDocumentation.privacyPolicy)
-                        .padding(.vertical, SettingsDesign.rowVerticalPadding)
-                    SettingsFooter(text: accessGuidance(for: appState.events.calendarAccessStatus))
-                        .padding(.vertical, SettingsDesign.rowVerticalPadding)
+                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+                        SettingsFooter(text: accessGuidance(for: appState.events.calendarAccessStatus))
+                        Link(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"),
+                             destination: EquinoxDocumentation.privacyPolicy)
+                            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                    }
+                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
                 }
             } else if !searchText.isEmpty {
                 settingsSearchEmptyState
