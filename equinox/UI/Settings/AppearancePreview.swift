@@ -11,7 +11,7 @@ struct AppearancePreview: View {
     }
 
     private var previewCalendar: Calendar {
-        Calendar.equinoxGregorian()
+        Calendar.equinoxGregorian(locale: EquinoxFormatters.appLocale)
     }
 
     private var previewMonth: CalendarDate {

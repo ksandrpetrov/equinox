@@ -105,7 +105,7 @@ struct AgendaView: View {
                                 } header: {
                                     AgendaSectionHeader(
                                         date: section.date,
-                                        calendar: appState.calendar,
+                                        calendar: appState.displayCalendar,
                                         now: appState.events.currentTime,
                                         metrics: metrics,
                                         eventCount: section.events.count,
@@ -262,7 +262,7 @@ struct AgendaView: View {
         VStack(spacing: 0) {
             AgendaSectionHeader(
                 date: appState.events.selectedDate,
-                calendar: appState.calendar,
+                calendar: appState.displayCalendar,
                 now: appState.events.currentTime,
                 metrics: metrics,
                 eventCount: 0,

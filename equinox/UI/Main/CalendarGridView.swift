@@ -76,6 +76,7 @@ struct CalendarGridView: View {
 
     private var gridBody: some View {
         let gridDates = gridDates
+        let calendar = appState.displayCalendar
         return VStack(spacing: EquinoxDesign.spacingXS) {
             ForEach(0..<numRows, id: \.self) { row in
                 HStack(spacing: 0) {
@@ -105,7 +106,7 @@ struct CalendarGridView: View {
                             eventCount: events.count,
                             dotColors: dots,
                             metrics: metrics,
-                            calendar: appState.calendar,
+                            calendar: calendar,
                             onSelect: {
                                 appState.selectDate(date)
                                 isGridFocused = true

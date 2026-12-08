@@ -5,8 +5,12 @@ struct MeetingProvider: Sendable, Equatable {
     let id: String
     let endpoints: [Endpoint]
     let nativeScheme: String?
-    let displayName: String
+    let displayNameKey: String.LocalizationValue
     let systemImage: String
+
+    var displayName: String {
+        String(localized: displayNameKey, bundle: .equinox, comment: "Meeting provider name")
+    }
 
     enum Endpoint: Sendable, Equatable {
         case web(_ domain: String, paths: [String] = [])
@@ -46,7 +50,7 @@ enum MeetingProviderRegistry {
                 .web("youcanbook.me", paths: ["/zoom/"]),
             ],
             nativeScheme: "zoommtg://",
-            displayName: String(localized: "Zoom", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "Zoom",
             systemImage: "video.fill"
         ),
         MeetingProvider(
@@ -56,42 +60,42 @@ enum MeetingProviderRegistry {
                 .native("msteams", host: "teams.microsoft.com", path: "/l/meetup-join/"),
             ],
             nativeScheme: "msteams://",
-            displayName: String(localized: "Microsoft Teams", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "Microsoft Teams",
             systemImage: "person.2.fill"
         ),
         MeetingProvider(
             id: "chime",
             endpoints: [.web("chime.aws", paths: ["/"]), .native("chime", host: "meeting")],
             nativeScheme: "chime://",
-            displayName: String(localized: "Amazon Chime", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "Amazon Chime",
             systemImage: "phone.fill"
         ),
         MeetingProvider(
             id: "googleMeet",
             endpoints: [.web("meet.google.com", paths: ["/"]), .web("hangouts.google.com", paths: ["/"])],
             nativeScheme: nil,
-            displayName: String(localized: "Google Meet", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "Google Meet",
             systemImage: "video.fill"
         ),
         MeetingProvider(
             id: "webex",
             endpoints: [.web("webex.com", paths: ["/"])],
             nativeScheme: nil,
-            displayName: String(localized: "Webex", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "Webex",
             systemImage: "video.fill"
         ),
         MeetingProvider(
             id: "vk",
             endpoints: [.web("vk.com", paths: ["/call/"])],
             nativeScheme: nil,
-            displayName: String(localized: "VK Calls", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "VK Calls",
             systemImage: "phone.fill"
         ),
         MeetingProvider(
             id: "facetime",
             endpoints: [.web("facetime.apple.com", paths: ["/join"])],
             nativeScheme: nil,
-            displayName: String(localized: "FaceTime", bundle: .equinox, comment: "Meeting provider name"),
+            displayNameKey: "FaceTime",
             systemImage: "facetime"
         ),
         MeetingProvider(
@@ -105,7 +109,7 @@ enum MeetingProviderRegistry {
                 .web("workplace.com", paths: ["/meet"]),
             ],
             nativeScheme: nil,
-            displayName: String(localized: "Video call", bundle: .equinox, comment: "Generic meeting provider name"),
+            displayNameKey: "Video call",
             systemImage: "video.fill"
         ),
     ]

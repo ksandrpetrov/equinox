@@ -45,7 +45,7 @@ struct AboutSettingsTab: View {
     }
 
     private var licenseText: String {
-        guard let url = Bundle.equinox.url(forResource: "Licenses", withExtension: "txt"),
+        guard let url = Bundle.equinoxResources.url(forResource: "Licenses", withExtension: "txt"),
               let text = try? String(contentsOf: url, encoding: .utf8) else {
             return String(localized: "Licenses could not be loaded.", bundle: .equinox, comment: "License resource error")
         }
@@ -56,7 +56,7 @@ struct AboutSettingsTab: View {
         VStack(spacing: EquinoxDesign.spacingLG) {
             Spacer()
 
-            Image("AppLogo", bundle: .equinox)
+            Image("AppLogo", bundle: .equinoxResources)
                 .resizable()
                 .interpolation(.high)
                 .frame(width: EquinoxDesign.ControlWidth.aboutLogo, height: EquinoxDesign.ControlWidth.aboutLogo)

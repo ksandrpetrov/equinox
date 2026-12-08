@@ -27,7 +27,9 @@ Equinox uses EventKit and caches events in memory on your Mac. Events you create
 - **Delete an event.** Choose **Delete** in the event details or the agenda’s context menu, then confirm. Deletion requires a writable calendar. For recurring events, Equinox asks you to confirm the selected occurrence.
 - **Keep the calendar open.** Pin the panel and drag it into place. If you quit with the pinned panel open, Equinox reopens it at launch.
 
-In **Preferences → Appearance**, choose a panel size, theme, and glass or solid background. Adjust the first day of the week, week numbers, event dots, agenda height, and menu bar clock. You can also hide empty days, event locations, or the entire agenda. **Preferences → General** lets you launch Equinox at login and pin the panel by default.
+In **Preferences → Appearance**, choose a panel size, theme, and glass or solid background. Adjust the first day of the week, week numbers, event dots, agenda height, and menu bar clock. You can also hide empty days, event locations, or the entire agenda.
+
+In **Preferences → General**, set the language to **English**, **Русский**, or **System Default**. The change takes effect immediately. You can also launch Equinox at login and pin the panel by default.
 
 ### Join a meeting
 

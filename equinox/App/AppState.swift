@@ -19,6 +19,15 @@ final class AppState {
 
     var calendar: Calendar { events.calendar }
 
+    /// Only presentation needs translated month and weekday names. Event calculations keep the original calendar.
+    var displayCalendar: Calendar {
+        var calendar = events.calendar
+        if preferences.language != .system {
+            calendar.locale = preferences.language.locale(matching: calendar.locale ?? .autoupdatingCurrent)
+        }
+        return calendar
+    }
+
     var isPinned: Bool {
         get { preferences.isPanelPinned }
         set { preferences.isPanelPinned = newValue }

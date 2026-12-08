@@ -40,28 +40,28 @@ enum EquinoxDesign {
     static let expandAnimation = Animation.smooth(duration: 0.22)
 
     static let pressScale: CGFloat = 0.97
-    static let onAccentForeground = Color("OnAccentForeground", bundle: .equinox)
+    static let onAccentForeground = Color("OnAccentForeground", bundle: .equinoxResources)
 
     static func animation(_ animation: Animation, reduceMotion: Bool) -> Animation? {
         reduceMotion ? nil : animation
     }
 
     enum ColorToken {
-        static let accent = Color("AccentColor", bundle: .equinox)
-        static let accentStrong = Color("AccentStrong", bundle: .equinox)
-        static let solar = Color("SolarAccent", bundle: .equinox)
+        static let accent = Color("AccentColor", bundle: .equinoxResources)
+        static let accentStrong = Color("AccentStrong", bundle: .equinoxResources)
+        static let solar = Color("SolarAccent", bundle: .equinoxResources)
         static var action: Color { accent }
         static var actionStrong: Color { accentStrong }
         static var present: Color { solar }
         static let surfacePrimary = surfaceColor(light: 0xEFF0F2, dark: 0x343638)
         static let surfaceRaised = surfaceColor(light: 0xF8F9FA, dark: 0x42464B)
         static let textPrimary = surfaceColor(light: 0x1D1D1F, dark: 0xF5F5F7)
-        static let weekendTint = Color("WeekendTint", bundle: .equinox)
-        static let monthBoundary = Color("MonthBoundary", bundle: .equinox)
-        static let semanticRed = Color("SemanticRed", bundle: .equinox)
-        static let semanticOrange = Color("SemanticOrange", bundle: .equinox)
-        static let semanticGreen = Color("SemanticGreen", bundle: .equinox)
-        static let semanticBlue = Color("SemanticBlue", bundle: .equinox)
+        static let weekendTint = Color("WeekendTint", bundle: .equinoxResources)
+        static let monthBoundary = Color("MonthBoundary", bundle: .equinoxResources)
+        static let semanticRed = Color("SemanticRed", bundle: .equinoxResources)
+        static let semanticOrange = Color("SemanticOrange", bundle: .equinoxResources)
+        static let semanticGreen = Color("SemanticGreen", bundle: .equinoxResources)
+        static let semanticBlue = Color("SemanticBlue", bundle: .equinoxResources)
         static let participationGreen = surfaceColor(light: 0x17632F, dark: 0x72DC88)
         static let participationOrange = surfaceColor(light: 0x805000, dark: 0xFFBF68)
         static let participationRed = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)

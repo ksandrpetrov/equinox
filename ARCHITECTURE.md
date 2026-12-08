@@ -132,7 +132,10 @@ General, Calendars, Appearance, **Privacy**, Shortcuts, About — см. `Setting
 - `CalendarSelectionService.refresh(calendars:)` принимает снимок значений;
   `refresh(from:)` адаптирует EventKit к этому контракту.
 - `NewEventDraft` и ошибки находятся в `Core`; валидация не импортирует EventKit.
-- `Bundle.equinox` явно выбирает ресурсы библиотеки, в том числе в тестах.
+- `PreferencesStore.shared` применяет язык приложения через `EquinoxLocalization.shared`.
+  `Bundle.equinox` выбирает строки, а `Bundle.equinoxResources` всегда указывает на
+  ресурсы библиотеки. `AppState.displayCalendar` задаёт язык подписей без изменения
+  календаря, по которому вычисляются даты событий.
 
 ## Тесты
 

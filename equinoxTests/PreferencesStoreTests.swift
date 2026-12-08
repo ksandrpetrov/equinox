@@ -1,3 +1,4 @@
+import Observation
 import XCTest
 @testable import EquinoxKit
 
@@ -35,6 +36,7 @@ final class PreferencesStoreTests: XCTestCase {
             ("showDayOfWeekInIcon", kShowDayOfWeekInIcon),
             ("isIconHidden", kHideIcon),
             ("showMeetingIndicator", kShowMeetingIndicator),
+            ("language", kAppLanguage),
             ("themePreference", kThemePreference),
             ("sizePreference", kSizePreference),
             ("backgroundStyle", kBackgroundStyle),
@@ -55,6 +57,7 @@ final class PreferencesStoreTests: XCTestCase {
     func testRegisteredDefaultValuesMatchInitDefaults() {
         let defaults = PreferencesStore.registeredDefaultValues()
         XCTAssertEqual(defaults[kShowEventDots] as? Bool, true)
+        XCTAssertEqual(defaults[kAppLanguage] as? String, AppLanguage.system.rawValue)
         XCTAssertEqual(defaults[kThemePreference] as? Int, ThemePreference.system.rawValue)
         XCTAssertEqual(defaults[kMenuBarIconType] as? Int, MenuBarIconStyle.minimal.rawValue)
         XCTAssertEqual(defaults[kBackgroundStyle] as? Int, BackgroundStyle.glass.rawValue)
@@ -76,6 +79,7 @@ final class PreferencesStoreTests: XCTestCase {
             XCTAssertEqual(store.showsAgenda, registered[kShowAgenda] as? Bool)
             XCTAssertEqual(store.weekStartWeekday, registered[kWeekStartDOW] as? Int)
             XCTAssertEqual(store.highlightedWeekdays, registered[kHighlightedDOWs] as? Int)
+            XCTAssertEqual(store.language, .system)
             XCTAssertEqual(store.themePreference, ThemePreference.system.rawValue)
             XCTAssertEqual(store.sizePreference, SizePreference.medium.rawValue)
             XCTAssertEqual(store.backgroundStyle, BackgroundStyle.glass.rawValue)
@@ -89,15 +93,93 @@ final class PreferencesStoreTests: XCTestCase {
             store.showLocation = true
             store.calendarRowCount = 9
             store.clockFormat = "HH:mm"
+            store.language = .english
 
             XCTAssertTrue(defaults.bool(forKey: kShowLocation))
             XCTAssertEqual(defaults.integer(forKey: kCalendarNumRows), 9)
             XCTAssertEqual(defaults.string(forKey: kClockFormat), "HH:mm")
+            XCTAssertEqual(defaults.string(forKey: kAppLanguage), "en")
 
             let reloaded = PreferencesStore(defaults: defaults)
             XCTAssertTrue(reloaded.showLocation)
             XCTAssertEqual(reloaded.calendarRowCount, 9)
             XCTAssertEqual(reloaded.clockFormat, "HH:mm")
+            XCTAssertEqual(reloaded.language, .english)
+        }
+    }
+
+    func testInvalidLanguageFallsBackToSystemAndResetRestoresIt() {
+        withIsolatedDefaults { defaults in
+            defaults.set("unknown", forKey: kAppLanguage)
+            let store = PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter())
+            XCTAssertEqual(store.language, .system)
+            XCTAssertEqual(defaults.string(forKey: kAppLanguage), "system")
+            store.language = .russian
+            XCTAssertEqual(PreferencesStore(defaults: defaults).language, .russian)
+            store.resetToDefaults()
+            XCTAssertEqual(store.language, .system)
+            XCTAssertEqual(PreferencesStore(defaults: defaults).language, .system)
+        }
+    }
+
+    func testLanguagePreservesRegionAndClockAndDoesNotChangeEventDates() throws {
+        let system = Locale(identifier: "ru_RU")
+        let english = AppLanguage.english.locale(matching: system)
+        XCTAssertEqual(english.language.languageCode, .english)
+        XCTAssertEqual(english.region, system.region)
+        XCTAssertEqual(english.hourCycle, system.hourCycle)
+
+        let context = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
+        defer { context.cleanUp() }
+        let state = context.appState
+        let calendar = state.calendar
+        let grid = state.events.visibleGridDates
+        for language in [AppLanguage.english, .russian, .system] {
+            state.preferences.language = language
+            XCTAssertEqual(state.calendar, calendar)
+            XCTAssertEqual(state.displayCalendar.timeZone, calendar.timeZone)
+            XCTAssertEqual(state.events.visibleGridDates, grid)
+            XCTAssertEqual(state.displayCalendar.locale?.language.languageCode,
+                           language == .system ? calendar.locale?.language.languageCode : .init(language.rawValue))
+        }
+    }
+
+    func testLanguageSwitchUpdatesExistingLabelsAndFormatters() {
+        let original = EquinoxLocalization.shared.language
+        defer { EquinoxLocalization.shared.select(original) }
+        withIsolatedDefaults { defaults in
+            let store = PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter(), localization: .shared)
+            let date = CalendarDate(year: 2026, monthIndex: 11, day: 8)
+            let provider = MeetingProviderRegistry.match(for: URL(string: "https://meet.jit.si/room")!)
+            XCTAssertIdentical(Bundle.equinox, Bundle.equinoxResources)
+            store.language = .russian
+            XCTAssertEqual(String(localized: "General", bundle: .equinox), "Основные")
+            XCTAssertEqual(EquinoxFormatters.eventCount(21), "21 событие")
+            XCTAssertTrue(EquinoxFormatters.fullDate(date).contains("декабря"))
+            XCTAssertEqual(provider?.displayName, "Видеозвонок")
+            XCTAssertTrue(SettingsSearchFilter.matches(searchText: "английский", keywords: "English"))
+            let russianWeekdays = EquinoxFormatters.weekdaySymbols()
+
+            let changed = expectation(description: "Localized strings invalidate their SwiftUI readers")
+            let label = withObservationTracking {
+                String(localized: "Language", bundle: .equinox)
+            } onChange: {
+                changed.fulfill()
+            }
+            XCTAssertEqual(label, "Язык")
+            store.language = .english
+            wait(for: [changed], timeout: 1)
+            XCTAssertEqual(String(localized: "Language", bundle: .equinox), "Language")
+            XCTAssertEqual(EquinoxFormatters.eventCount(1), "1 event")
+            XCTAssertEqual(EquinoxFormatters.eventCount(21), "21 events")
+            XCTAssertTrue(EquinoxFormatters.fullDate(date).contains("December"))
+            XCTAssertNotEqual(EquinoxFormatters.weekdaySymbols(), russianWeekdays)
+            XCTAssertEqual(provider?.displayName, "Video call")
+            XCTAssertEqual(CalendarStoreError.emptyTitle.localizedDescription, "Enter an event title.")
+            XCTAssertNotNil(Bundle.equinoxResources.url(forResource: "Licenses", withExtension: "txt"))
+            store.language = .system
+            XCTAssertIdentical(Bundle.equinox, Bundle.equinoxResources)
+            XCTAssertEqual(EquinoxFormatters.appLocale, Locale.autoupdatingCurrent)
         }
     }
 
@@ -250,8 +332,12 @@ final class PreferencesStoreTests: XCTestCase {
             store.showMonthInIcon = true
             XCTAssertEqual(counter.counts, .init(size: 1, menu: 1))
 
+            store.language = .english
+            store.language = .english
+            XCTAssertEqual(counter.counts, .init(size: 1, menu: 2))
+
             store.resetToDefaults()
-            XCTAssertEqual(counter.counts, .init(size: 2, menu: 2))
+            XCTAssertEqual(counter.counts, .init(size: 2, menu: 3))
         }
     }
 

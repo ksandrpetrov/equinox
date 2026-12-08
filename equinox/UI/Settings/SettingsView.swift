@@ -83,6 +83,7 @@ struct SettingsView: View {
         .toolbarBackground(.hidden, for: .windowToolbar)
         .frame(minWidth: SettingsDesign.windowMinWidth, minHeight: SettingsDesign.windowMinHeight)
         .environment(\.appState, appState)
+        .environment(\.locale, EquinoxFormatters.appLocale)
         .onAppear {
             if let appState {
                 selectedTab = appState.panel.settingsInitialTab

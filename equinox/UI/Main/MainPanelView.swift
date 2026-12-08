@@ -21,6 +21,7 @@ struct MainPanelView: View {
 
     private var panelLayoutState: PanelLayoutState {
         PanelLayoutState(
+            language: appState.preferences.language,
             showsAgenda: appState.preferences.showsAgenda,
             calendarRowCount: appState.preferences.calendarRowCount,
             agendaHeightRatio: appState.preferences.agendaHeightRatio,
@@ -52,6 +53,7 @@ struct MainPanelView: View {
                 }
             }
             .panelBackground(style: backgroundStyle, reduceTransparency: reduceTransparency)
+            .environment(\.locale, EquinoxFormatters.appLocale)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
             .onChange(of: panelLayoutState) { _, _ in
                 appState.layout.invalidatePanelSize()
@@ -121,6 +123,7 @@ struct MainPanelView: View {
 }
 
 private struct PanelLayoutState: Equatable {
+    let language: AppLanguage
     let showsAgenda: Bool
     let calendarRowCount: Int
     let agendaHeightRatio: Double

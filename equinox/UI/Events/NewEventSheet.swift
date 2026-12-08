@@ -240,7 +240,7 @@ struct NewEventSheet: View {
 
     private func eventDatePicker(_ title: String, selection: Binding<Date>, range: ClosedRange<Date>, showsTime: Bool) -> some View {
         EventDatePicker(title: title, selection: selection, range: range, showsTime: showsTime,
-                        calendar: appState.calendar, weekStartWeekday: appState.preferences.weekStartWeekday,
+                        calendar: appState.displayCalendar, weekStartWeekday: appState.preferences.weekStartWeekday,
                         metrics: metrics, onPresentationChange: { isDatePickerPresented = $0 })
     }
 

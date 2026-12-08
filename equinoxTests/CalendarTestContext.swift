@@ -3,6 +3,11 @@ import XCTest
 
 @MainActor
 final class CalendarTestContext {
+    static let workCalendarEntries: [CalendarListEntry] = [
+        .calendar(SelectableCalendar(id: "work", title: "Work", sourceTitle: "Local", isSelected: true,
+                                     colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true))
+    ]
+
     let suite = "equinox.app-state.tests.\(UUID().uuidString)"
     let defaults: UserDefaults
     let store = StubCalendarEventStore()
@@ -10,14 +15,14 @@ final class CalendarTestContext {
     let now: Date
 
     init(now: Date = Date(timeIntervalSince1970: 1_789_214_400), timeZone: TimeZone = .gmt,
-         clock: (() -> Date)? = nil) throws {
+         localization: EquinoxLocalization = EquinoxLocalization(), clock: (() -> Date)? = nil) throws {
         let readTime = clock ?? { now }
         self.now = readTime() // Default: 2026-09-12 12:00 UTC
         defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let calendar = Calendar.equinoxGregorian(timeZone: timeZone)
         appState = AppState(
             calendar: calendar, calendarStore: store,
-            preferences: PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter()),
+            preferences: PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter(), localization: localization),
             now: readTime,
             resetShortcuts: {}, disableLaunchAtLogin: {}
         )
@@ -30,6 +35,13 @@ final class CalendarTestContext {
     }
 
     func cleanUp() { defaults.removePersistentDomain(forName: suite) }
+
+    func showWorkEvents(_ events: [DayEvent], on day: CalendarDate) {
+        store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: events],
+                                            calendarEntries: CalendarTestContext.workCalendarEntries)
+        }
+    }
 
     func event(
         start: Date,

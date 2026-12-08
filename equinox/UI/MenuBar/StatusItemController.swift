@@ -51,7 +51,12 @@ final class StatusItemController: NSObject {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
-                self?.handlePeriodicRefresh()
+                guard let self else { return }
+                self.resetIconDateFormatter()
+                if let button = self.statusItem?.button {
+                    Self.configureAccessibility(for: button)
+                }
+                self.handlePeriodicRefresh()
             }
         })
         setupSystemChangeObservers()

@@ -6,11 +6,6 @@ import XCTest
 
 @MainActor
 final class AppStateCalendarTests: XCTestCase {
-    private static let workCalendarEntries: [CalendarListEntry] = [
-        .calendar(SelectableCalendar(id: "work", title: "Work", sourceTitle: "Local", isSelected: true,
-                                     colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true))
-    ]
-
     func testHiddenCalendarSaveAndRevealDoNotDuplicateTheEventOrSilentlyChangeFilters() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -81,7 +76,7 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertTrue(state.panel.isEventDetailPresented)
 
         context.store.onDelete = nil
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [other]], calendarEntries: Self.workCalendarEntries) }
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [other]], calendarEntries: CalendarTestContext.workCalendarEntries) }
         let retryError = await state.deleteEvent(originalTarget)
         XCTAssertNil(retryError)
         XCTAssertEqual(context.store.deletedOccurrences.count, 2)
@@ -363,7 +358,7 @@ final class AppStateCalendarTests: XCTestCase {
         context.appState.panel.isEventDetailPresented = true
         context.store.refetchResult = false
         context.store.readSnapshot = {
-            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]], calendarEntries: Self.workCalendarEntries, lastFetchError: "Reload failed")
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]], calendarEntries: CalendarTestContext.workCalendarEntries, lastFetchError: "Reload failed")
         }
 
         let target = try XCTUnwrap(event.deletionTarget)
@@ -393,16 +388,16 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertTrue(context.appState.panel.isEventDetailPresented)
         let updated = context.event(start: event.startDate, title: "Reloaded")
         context.store.readSnapshot = {
-            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [updated]], calendarEntries: Self.workCalendarEntries)
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [updated]], calendarEntries: CalendarTestContext.workCalendarEntries)
         }
         await context.appState.refreshCalendarAccessStatus()
         XCTAssertEqual(context.appState.panel.selectedEvent, updated)
         XCTAssertTrue(context.appState.panel.isEventDetailPresented)
 
         for partial in [
-            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: Self.workCalendarEntries,
+            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries,
                                             lastFetchError: "Unavailable", fetchedDayJulians: IndexSet(integer: day.julian)),
-            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: Self.workCalendarEntries,
+            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries,
                                             fetchedDayJulians: IndexSet(integer: day.addingDays(90).julian)),
         ] {
             context.store.readSnapshot = { partial }
@@ -411,7 +406,7 @@ final class AppStateCalendarTests: XCTestCase {
             XCTAssertTrue(context.appState.panel.isEventDetailPresented)
         }
         context.store.readSnapshot = {
-            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: Self.workCalendarEntries,
+            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries,
                                             fetchedDayJulians: IndexSet(integer: day.julian))
         }
         await context.appState.refreshCalendarAccessStatus()
@@ -425,7 +420,7 @@ final class AppStateCalendarTests: XCTestCase {
         await context.finishInitialization()
         let state = context.appState
         let event = context.event(start: context.now)
-        var work = try XCTUnwrap(Self.workCalendarEntries.first?.calendar)
+        var work = try XCTUnwrap(CalendarTestContext.workCalendarEntries.first?.calendar)
         work.isSelected = false
         let home = SelectableCalendar(id: "home", title: "Home", sourceTitle: "Local", isSelected: true,
                                       colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true)
@@ -451,7 +446,7 @@ final class AppStateCalendarTests: XCTestCase {
         var rows = [first]
         context.store.readSnapshot = {
             StubCalendarEventStore.snapshot(status: .authorized, events: [day: rows],
-                                            calendarEntries: Self.workCalendarEntries,
+                                            calendarEntries: CalendarTestContext.workCalendarEntries,
                                             fetchedDayJulians: IndexSet(integer: day.julian))
         }
         await state.waitForInitialization()
@@ -496,7 +491,7 @@ final class AppStateCalendarTests: XCTestCase {
         let secondSlot = try XCTUnwrap(built[nextMidnight]?.first)
         context.store.readSnapshot = {
             StubCalendarEventStore.snapshot(status: .authorized, events: [first: [firstSlot], second: [secondSlot]],
-                                            calendarEntries: Self.workCalendarEntries)
+                                            calendarEntries: CalendarTestContext.workCalendarEntries)
         }
         for opened in [firstSlot, secondSlot] {
             state.panel.selectedEvent = opened
@@ -521,7 +516,7 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertEqual(CalendarDate(date: later.slotStartDate, calendar: state.calendar), day)
         context.store.readSnapshot = {
             StubCalendarEventStore.snapshot(status: .authorized, events: [day: [first, later]],
-                                            calendarEntries: Self.workCalendarEntries)
+                                            calendarEntries: CalendarTestContext.workCalendarEntries)
         }
         state.panel.selectedEvent = later
         state.panel.isEventDetailPresented = true
@@ -543,14 +538,14 @@ final class AppStateCalendarTests: XCTestCase {
         state.panel.isEventDetailPresented = true
         context.store.readSnapshot = {
             StubCalendarEventStore.snapshot(status: .authorized, events: [day: [other, moved]],
-                                            calendarEntries: Self.workCalendarEntries)
+                                            calendarEntries: CalendarTestContext.workCalendarEntries)
         }
         await state.refreshCalendarAccessStatus()
         XCTAssertEqual(state.panel.selectedEvent, moved)
 
         let target = try XCTUnwrap(other.deletionTarget)
         context.store.readSnapshot = {
-            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [moved]], calendarEntries: Self.workCalendarEntries)
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [moved]], calendarEntries: CalendarTestContext.workCalendarEntries)
         }
         let error = await state.deleteEvent(target)
         XCTAssertNil(error)
@@ -659,7 +654,7 @@ final class AppStateCalendarTests: XCTestCase {
         await context.finishInitialization()
         let day = context.appState.events.todayDate
         let selected = context.event(start: day.date(in: context.appState.calendar))
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [selected]], calendarEntries: Self.workCalendarEntries) }
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [selected]], calendarEntries: CalendarTestContext.workCalendarEntries) }
         await context.appState.refreshCalendarAccessStatus()
         context.appState.panel.selectedEvent = selected
         context.appState.panel.isEventDetailPresented = true
@@ -776,7 +771,7 @@ final class AppStateCalendarTests: XCTestCase {
         context.appState.panel.selectedEvent = event
         context.appState.panel.isEventDetailPresented = true
         let updated = context.event(start: event.startDate, title: "Updated meeting")
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [updated]], calendarEntries: Self.workCalendarEntries) }
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [updated]], calendarEntries: CalendarTestContext.workCalendarEntries) }
         let refreshed = expectation(description: "External change synchronized")
         var refreshCount = 0
         context.appState.events.onMeetingIndicatorChanged = {

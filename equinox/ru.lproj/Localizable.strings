@@ -41,6 +41,12 @@
 "Friday" = "Пятница";
 /* General prefs tab label */
 "General" = "Основные";
+"Interface" = "Интерфейс";
+"Language" = "Язык";
+"System Default" = "Как в системе";
+/* Search terms for the app language picker */
+"English" = "Английский";
+"Russian" = "Русский";
 "Glass" = "Стеклянный";
 "Join Meeting" = "Присоединиться к встрече";
 "Open Link" = "Открыть ссылку";

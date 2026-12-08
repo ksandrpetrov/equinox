@@ -13,6 +13,21 @@ struct GeneralSettingsTab: View {
 
     var body: some View {
         SettingsDetailScaffold(title: String(localized: "General", bundle: .equinox, comment: "General prefs tab label")) {
+            if showsLanguage {
+                SettingsSection(String(localized: "Interface", bundle: .equinox, comment: "General settings section")) {
+                    let label = String(localized: "Language", bundle: .equinox, comment: "App language picker")
+                    SettingsRow(title: label) {
+                        Picker(label, selection: $prefs.language) {
+                            ForEach(AppLanguage.allCases, id: \.self) { language in
+                                Text(language.title).tag(language)
+                            }
+                        }
+                        .labelsHidden()
+                        .frame(width: EquinoxDesign.ControlWidth.settingsPicker)
+                    }
+                }
+            }
+
             if SettingsSearchFilter.matches(searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in") {
                 SettingsSection(String(localized: "Startup", bundle: .equinox, comment: "Settings section: startup")) {
                     SettingsLabeledToggle(
@@ -114,8 +129,17 @@ struct GeneralSettingsTab: View {
         }
     }
 
+    private var showsLanguage: Bool {
+        // Keep the picker visible after switching, including when the search is in the previous language.
+        SettingsSearchFilter.matches(
+            searchText: searchText, bundle: .equinoxStrings(for: .russian),
+            keywords: "Interface", "Language", "System Default", "English", "Russian"
+        )
+    }
+
     private var hasVisibleSections: Bool {
-        SettingsSearchFilter.matches(searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in")
+        showsLanguage
+            || SettingsSearchFilter.matches(searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in")
             || SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel", "Pin panel by default")
             || SettingsSearchFilter.matches(searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults")
     }
@@ -128,5 +152,16 @@ struct GeneralSettingsTab: View {
         )
         .frame(maxWidth: .infinity)
         .padding(.vertical, EquinoxDesign.spacingXL)
+    }
+}
+
+private extension AppLanguage {
+    var title: String {
+        if self == .system {
+            return String(localized: "System Default", bundle: .equinox, comment: "Follow the macOS language")
+        }
+        // Keep both languages recognizable regardless of the current selection.
+        let locale = Locale(identifier: rawValue)
+        return locale.localizedString(forLanguageCode: rawValue)?.capitalized(with: locale) ?? rawValue
     }
 }

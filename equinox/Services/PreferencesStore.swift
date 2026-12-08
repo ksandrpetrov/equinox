@@ -2,10 +2,11 @@ import AppKit
 
 @Observable @MainActor
 final class PreferencesStore {
-    static let shared = PreferencesStore()
+    static let shared = PreferencesStore(localization: .shared)
 
     private let defaults: UserDefaults
     private let notificationCenter: NotificationCenter
+    private let localization: EquinoxLocalization
     private var isLoading = true
 
     var isPinnedPanelVisible = false { didSet { persist(isPinnedPanelVisible, forKey: kPinnedPanelVisible) } }
@@ -65,6 +66,15 @@ final class PreferencesStore {
             notifyMenuBarAppearanceChanged()
         }
     }
+    var language: AppLanguage {
+        get { localization.language }
+        set {
+            guard language != newValue else { return }
+            localization.select(newValue)
+            persist(newValue.rawValue, forKey: kAppLanguage)
+            notifyMenuBarAppearanceChanged()
+        }
+    }
     var themePreference = ThemePreference.system.rawValue {
         didSet {
             persist(themePreference, forKey: kThemePreference)
@@ -110,10 +120,12 @@ final class PreferencesStore {
 
     init(
         defaults: UserDefaults = .standard,
-        notificationCenter: NotificationCenter = .default
+        notificationCenter: NotificationCenter = .default,
+        localization: EquinoxLocalization = EquinoxLocalization()
     ) {
         self.defaults = defaults
         self.notificationCenter = notificationCenter
+        self.localization = localization
         defaults.register(defaults: Self.registeredDefaultValues())
         loadFromDefaults()
         isLoading = false
@@ -186,6 +198,7 @@ final class PreferencesStore {
             kShowMonthInIcon: false,
             kShowDayOfWeekInIcon: false,
             kShowEventDots: true,
+            kAppLanguage: AppLanguage.system.rawValue,
             kThemePreference: 0,
             kBackgroundStyle: BackgroundStyle.glass.rawValue,
             kSizePreference: SizePreference.medium.rawValue,
@@ -217,6 +230,11 @@ final class PreferencesStore {
         isIconHidden = defaults.bool(forKey: kHideIcon)
         clockFormat = defaults.string(forKey: kClockFormat)
         showMeetingIndicator = defaults.bool(forKey: kShowMeetingIndicator)
+        let storedLanguage = defaults.string(forKey: kAppLanguage) ?? ""
+        language = AppLanguage(rawValue: storedLanguage) ?? .system
+        if storedLanguage != language.rawValue {
+            defaults.set(language.rawValue, forKey: kAppLanguage)
+        }
         themePreference = normalizedInteger(forKey: kThemePreference) {
             ThemePreference(rawValue: $0)?.rawValue ?? ThemePreference.system.rawValue
         }

@@ -192,10 +192,10 @@ Release-тестам нужен `ENABLE_TESTABILITY=YES` (скрипт пере�
 
 ## Ресурсы приложения
 
-`EquinoxKit` владеет локализацией и графическими ресурсами. `Bundle.equinox`
-находит framework через класс-маркер, поэтому одинаково работает в GUI и XCTest.
-Именованные `Color` и `Image` используют этот bundle явно. Версия приложения и
-описания TCC остаются в bundle `equinox.app`.
+`Bundle.equinoxResources` находит `EquinoxKit` через класс-маркер. Именованные
+`Color`, `Image` и файл лицензий используют его независимо от языка. Для строк
+`Bundle.equinox` выбирает локализацию из «Основные → Язык». В режиме «Как в системе»
+язык выбирает macOS. Версия приложения и описания TCC остаются в bundle `equinox.app`.
 
 
 `AppIcon` и `AppLogo` в `equinox/Images.xcassets` генерируются из прозрачного мастер-изображения `scripts/assets/equinox-mark.png`:

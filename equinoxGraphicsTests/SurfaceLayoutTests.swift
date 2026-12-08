@@ -403,7 +403,9 @@ final class SurfaceLayoutTests: XCTestCase {
     }
 
     func testCollapsedDraftResumesWithItsFieldsAndBlocksReturnAfterCalendarReplacement() async throws {
-        let context = try CalendarTestContext()
+        let originalLanguage = EquinoxLocalization.shared.language
+        defer { EquinoxLocalization.shared.select(originalLanguage) }
+        let context = try CalendarTestContext(localization: .shared)
         defer { context.cleanUp() }
         let state = context.appState
         func entry(_ id: String) -> CalendarListEntry {
@@ -437,6 +439,11 @@ final class SurfaceLayoutTests: XCTestCase {
         disableAutomaticTextServices(in: editor)
         editor.insertText(title, replacementRange: NSRange(location: NSNotFound, length: 0))
         try await waitForLayout(window)
+        let selectedDate = state.events.selectedDate
+        state.preferences.language = Bundle.equinox.preferredLocalizations.first == "ru" ? .english : .russian
+        try await waitForLayout(window)
+        XCTAssertEqual(state.events.selectedDate, selectedDate)
+        XCTAssertEqual((window.firstResponder as? NSTextView)?.string, title, "Switching language must keep the active draft")
         let edge = view.convert(NSPoint(x: metrics.sheetWidth - EquinoxDesign.spacingMicro, y: view.bounds.midY), to: nil)
         try click(at: edge, in: window)
         try await waitUntil("Clicking the drawer handle collapses the form") { !state.panel.isModalSheetPresented }
@@ -701,7 +708,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let detail = context.event(start: start, title: String(repeating: "Длинное название 👩🏽‍💻 — Planning. ", count: 80),
                                    notes: String(repeating: "Заметки 👩🏽‍💻 e\u{301} / Notes\n", count: 1500))
         let events = [detail] + (1..<1000).map { context.event(start: start.addingTimeInterval(Double($0))) }
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: events]) }
+        context.showWorkEvents(events, on: day)
         await context.finishInitialization()
         state.selectDate(day)
         let metrics = SizeMetrics.metrics(for: .small)
@@ -1090,7 +1097,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let state = context.appState
         let day = state.events.todayDate
         let event = context.event(start: day.date(in: state.calendar))
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]]) }
+        context.showWorkEvents([event], on: day)
         await context.finishInitialization()
         let controller = StatusItemController(appState: state)
         controller.setup()
@@ -1142,7 +1149,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let state = context.appState
         let day = state.events.todayDate
         let event = context.event(start: day.date(in: state.calendar))
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]]) }
+        context.showWorkEvents([event], on: day)
         await context.finishInitialization()
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -1242,7 +1249,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let state = context.appState
         let day = state.events.todayDate
         let event = context.event(start: day.date(in: state.calendar))
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]]) }
+        context.showWorkEvents([event], on: day)
         await context.finishInitialization()
         let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         defer { NSStatusBar.system.removeStatusItem(statusItem) }
@@ -1268,7 +1275,14 @@ final class SurfaceLayoutTests: XCTestCase {
                     let window = try XCTUnwrap(controller.window)
                     try await waitForLayout(window)
                     let expanded = window.frame
+                    // A refresh can dismiss a detail whose calendar disappeared. The same point
+                    // in the collapsed panel is the next-month button.
+                    guard state.panel.isModalSheetPresented,
+                          abs(expanded.width - metrics.panelWidth - metrics.sheetWidth) <= 1 else {
+                        return XCTFail("Drawer closed before the click: pinned=\(isPinned), size=\(size), creating=\(isCreating)")
+                    }
                     let selectedDate = state.events.selectedDate
+                    let monthDate = state.events.monthDate
                     let point = NSPoint(
                         x: metrics.sheetWidth - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2,
                         y: window.contentLayoutRect.height - EquinoxDesign.panelPadding - metrics.toolbarButtonSize / 2
@@ -1284,6 +1298,7 @@ final class SurfaceLayoutTests: XCTestCase {
                     XCTAssertTrue(controller.isVisible)
                     XCTAssertTrue(state.panel.isPanelVisible)
                     XCTAssertEqual(state.events.selectedDate, selectedDate)
+                    XCTAssertEqual(state.events.monthDate, monthDate)
                     XCTAssertEqual(window.frame.width, metrics.panelWidth, accuracy: 1)
                     if isPinned {
                         XCTAssertEqual(window.frame.maxX, expanded.maxX, accuracy: 1)
@@ -1407,7 +1422,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let event = context.event(start: context.now, title: "Very long event title — Обсуждение запуска новой версии приложения и планов команды",
                                   location: "Long meeting location — Переговорная на четвёртом этаже")
         let day = CalendarDate(date: event.startDate, calendar: state.calendar)
-        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]]) }
+        context.showWorkEvents([event], on: day)
         await state.events.syncFromCalendarStore()
         for size in SizePreference.allCases {
             state.preferences.sizePreference = size.rawValue

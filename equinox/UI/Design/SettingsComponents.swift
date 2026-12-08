@@ -1,12 +1,12 @@
 import SwiftUI
 
 enum SettingsSearchFilter {
-    static func matches(searchText: String, keywords: String...) -> Bool {
+    static func matches(searchText: String, bundle: Bundle = .equinox, keywords: String...) -> Bool {
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return true }
         return keywords
             .flatMap { keyword in
-                [keyword, Bundle.equinox.localizedString(forKey: keyword, value: keyword, table: nil)]
+                [keyword, bundle.localizedString(forKey: keyword, value: keyword, table: nil)]
             }
             .contains { candidate in
                 candidate.localizedCaseInsensitiveContains(query) ||

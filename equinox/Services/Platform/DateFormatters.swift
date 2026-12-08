@@ -10,7 +10,7 @@ enum EquinoxFormatters {
     private nonisolated(unsafe) static var formatters: [String: DateFormatter] = [:]
 
     static var appLocale: Locale {
-        Locale.autoupdatingCurrent
+        EquinoxLocalization.shared.language.locale(matching: .autoupdatingCurrent)
     }
 
     static func invalidateCache() {
@@ -23,7 +23,7 @@ enum EquinoxFormatters {
 
     static func formatter(
         key: String,
-        locale: Locale = .autoupdatingCurrent,
+        locale: Locale = appLocale,
         timeZone: TimeZone = .autoupdatingCurrent,
         configure: (DateFormatter) -> Void
     ) -> DateFormatter {
@@ -95,12 +95,12 @@ enum EquinoxFormatters {
         return "\(String(localized: "All-day", bundle: .equinox, comment: "")) · \(dates)"
     }
 
-    static func fullDate(_ day: CalendarDate, locale: Locale = .autoupdatingCurrent) -> String {
+    static func fullDate(_ day: CalendarDate, locale: Locale = appLocale) -> String {
         let style = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: civilCalendar, timeZone: .gmt)
         return style.format(day.date(in: civilCalendar))
     }
 
-    static func agendaHeader(_ day: CalendarDate, locale: Locale = .autoupdatingCurrent) -> String {
+    static func agendaHeader(_ day: CalendarDate, locale: Locale = appLocale) -> String {
         let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt).month(.abbreviated).day()
         return style.format(day.date(in: civilCalendar))
     }
@@ -135,9 +135,9 @@ enum EquinoxFormatters {
     }
 
     static func eventCount(_ count: Int) -> String {
-        String.localizedStringWithFormat(
-            String(localized: "%lld events", bundle: .equinox, comment: "Event count"),
-            Int64(count)
+        String(
+            format: String(localized: "%lld events", bundle: .equinox, comment: "Event count"),
+            locale: appLocale, arguments: [Int64(count)]
         )
     }
 }

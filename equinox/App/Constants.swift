@@ -28,6 +28,7 @@ let kShowMonthBoundaries = "ShowMonthBoundaries"
 let kSelectedCalendars = "SelectedCalendars"
 let kHasSeenShortcutTip = "HasSeenShortcutTip"
 
+let kAppLanguage = "AppLanguage"
 let kThemePreference = "ThemePreference"
 let kBackgroundStyle = "BackgroundStyle"
 let kSizePreference = "SizePreference"
