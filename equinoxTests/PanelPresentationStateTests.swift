@@ -40,20 +40,6 @@ final class PanelPresentationStateTests: XCTestCase {
         XCTAssertEqual(requests, 2)
     }
 
-    func testRecurringDeleteConfirmationIdentifiesTimedAndAllDayOccurrences() throws {
-        let context = try CalendarTestContext()
-        defer { context.cleanUp() }
-        let calendar = context.appState.calendar
-        for allDay in [false, true] {
-            let first = context.event(start: context.now, isAllDay: allDay)
-            let next = context.event(start: try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: context.now)), isAllDay: allDay)
-            let message = EventDeletionConfirmation.message(for: first, calendar: calendar)
-            XCTAssertNotEqual(message, EventDeletionConfirmation.message(for: next, calendar: calendar))
-            XCTAssertTrue(message.hasPrefix(EquinoxFormatters.eventInterval(for: first, calendar: calendar)))
-            XCTAssertTrue(message.hasSuffix(first.title))
-        }
-    }
-
     private var statusFrame = NSRect(x: 800, y: 900, width: 40, height: 24)
     private var isModalPresented = false
 

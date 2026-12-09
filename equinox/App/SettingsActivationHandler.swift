@@ -44,7 +44,7 @@ enum SettingsActivationHandler {
         controller.view.setFrameSize(NSSize(width: SettingsDesign.windowMinWidth, height: SettingsDesign.windowMinHeight))
         let window = NSWindow(contentViewController: controller)
         window.identifier = NSUserInterfaceItemIdentifier(windowIdentifier)
-        window.title = String(localized: "Preferences", bundle: .equinox, comment: "Settings window title")
+        window.title = initialTab.title
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false

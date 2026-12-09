@@ -9,9 +9,6 @@ struct EventDetailView: View {
     @State private var actionError: String?
 
     var body: some View {
-        let sourceJoinURL = event.sourceJoinURL ?? event.joinURL
-        let eventLinkURL = JoinURLPresentation.supplementalEventURL(eventURL: event.url, sourceJoinURL: sourceJoinURL)
-        let rows = metadataRows
         EventDrawerScaffold(
             title: String(localized: "Event Details", bundle: .equinox, comment: "Event detail sheet title"),
             metrics: metrics,
@@ -28,26 +25,17 @@ struct EventDetailView: View {
                         ModalErrorBanner(message: actionError)
                     }
 
-                    EventDetailHeroHeader(event: event)
+                    EventDetailHeroHeader(event: event, metrics: metrics)
+                        .id(event.id)
 
-                    Divider()
-                    EventDetailMetadataCard(rows: Array(rows.prefix(1)))
-
-                    if event.joinURL != nil || eventLinkURL != nil {
-                        VStack(spacing: EquinoxDesign.spacingSM) {
-                            if let url = event.joinURL {
-                                EquinoxJoinButton(url: url, variant: .full, action: { openURL(url, fallback: sourceJoinURL) })
-                            }
-                            if let url = eventLinkURL {
-                                EventDetailLinkButton(url: url, action: { openURL(url) })
-                            }
-                        }
+                    VStack(spacing: EquinoxDesign.spacingSM) {
+                        EventDetailMetadataCard(event: event, calendar: appState.calendar) { openURL($0) }
+                        if let url = event.joinURL { meetingButton(for: url) }
                     }
 
-                    if rows.count > 1 {
-                        EventDetailMetadataCard(rows: Array(rows.dropFirst()))
-                    }
-                    if let displayNotes = JoinURLDetection.notesForDisplay(notes: event.notes, excludingJoinURL: sourceJoinURL) {
+                    if let displayNotes = JoinURLDetection.notesForDisplay(
+                        notes: event.notes, excludingJoinURL: event.sourceJoinURL ?? event.joinURL
+                    ) {
                         EventDetailNotesCard(notes: displayNotes)
                     }
                 }
@@ -56,10 +44,8 @@ struct EventDetailView: View {
             }
         }
         .sheet(item: $pendingDeletion) { occurrence in
-            ModalConfirmDialog(
-                title: EventDeletionConfirmation.title(isRecurring: occurrence.isRecurring),
-                message: EventDeletionConfirmation.message(for: occurrence, calendar: appState.calendar),
-                confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
+            EventDeletionConfirmation(
+                event: occurrence, calendar: appState.calendar,
                 onConfirm: {
                     pendingDeletion = nil
                     deleteEvent(occurrence)
@@ -70,31 +56,24 @@ struct EventDetailView: View {
         }
     }
 
+    private func meetingButton(for url: URL) -> some View {
+        let source = event.sourceJoinURL ?? url
+        return EquinoxJoinButton(url: url) { openURL(url, fallback: source) }
+            .contextMenu {
+                Button {
+                    let pasteboard = NSPasteboard.general
+                    pasteboard.clearContents()
+                    pasteboard.setString(source.absoluteString, forType: .string)
+                } label: {
+                    Label(String(localized: "Copy Meeting Link", bundle: .equinox, comment: "Copy the original meeting URL"),
+                          systemImage: "doc.on.doc")
+                }
+            }
+    }
+
     private func openURL(_ url: URL, fallback: URL? = nil) {
         actionError = URLOpener.open(url, fallback: fallback)
             ? nil : String(localized: "Could not open the link.", bundle: .equinox, comment: "URL open error")
-    }
-
-    private var metadataRows: [EventDetailMetadataRowModel] {
-        var rows: [EventDetailMetadataRowModel] = [
-            EventDetailMetadataRowModel(
-                symbol: "clock",
-                title: String(localized: "When", bundle: .equinox, comment: "Event detail metadata label"),
-                value: EquinoxFormatters.eventInterval(for: event, calendar: appState.calendar)
-            )
-        ]
-
-        if let location = event.location, !location.isEmpty {
-            rows.append(
-                EventDetailMetadataRowModel(
-                    symbol: "mappin.and.ellipse",
-                    title: String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label"),
-                    value: location
-                )
-            )
-        }
-
-        return rows
     }
 
     private func deleteEvent(_ occurrence: DayEvent) {
@@ -111,55 +90,5 @@ struct EventDetailView: View {
             // have replaced its drawer while the deletion or reload was pending.
             isDeleting = false
         }
-    }
-}
-
-private struct EventDetailLinkButton: View {
-    let url: URL
-    let action: () -> Void
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: EquinoxDesign.spacingMD) {
-                Image(systemName: "link")
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-                    .frame(
-                        width: EquinoxDesign.ControlWidth.metadataIcon,
-                        height: EquinoxDesign.ControlWidth.metadataIcon
-                    )
-
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                    Text(String(localized: "Open Link", bundle: .equinox, comment: "Event URL action"))
-                        .font(.headline)
-                    Text(url.host() ?? url.absoluteString)
-                        .font(.subheadline)
-                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                }
-
-                Spacer(minLength: 0)
-
-                Image(systemName: "arrow.up.right")
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, EquinoxDesign.spacingSM)
-            .padding(.vertical, EquinoxDesign.spacingSM)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .equinoxCard(style: .row, isHovered: isHovered)
-        .onHover { isHovered = $0 }
-        .animation(
-            EquinoxDesign.animation(EquinoxDesign.hoverAnimation, reduceMotion: reduceMotion),
-            value: isHovered
-        )
-        .accessibilityLabel(String(localized: "Open Link", bundle: .equinox, comment: "Event URL action"))
-        .accessibilityHint(url.absoluteString)
     }
 }

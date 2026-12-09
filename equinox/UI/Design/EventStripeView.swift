@@ -9,6 +9,8 @@ struct EventStripeView: View {
     var body: some View {
         RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             .fill(color)
+            .strokeBorder(CalendarMarkerOutline(color: color, background: EquinoxDesign.ColorToken.surfaceRaised),
+                          lineWidth: EquinoxDesign.selectionStrokeWidth)
             .frame(width: width)
             .padding(.vertical, verticalPadding)
     }

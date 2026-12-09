@@ -6,6 +6,29 @@ enum AgendaContentState: Equatable {
     case empty
     case content
 
+    @MainActor
+    static func resolve(for appState: AppState, hasVisibleEvents: Bool) -> Self {
+        resolve(
+            accessStatus: appState.events.calendarAccessStatus,
+            hasCompletedInitialLoad: appState.events.hasCompletedInitialEventLoad,
+            hasFetchError: appState.events.lastFetchError != nil,
+            hasVisibleEvents: hasVisibleEvents,
+            hasSelectedCalendars: appState.events.hasSelectedCalendars,
+            showEmptyDays: appState.preferences.showDaysWithNoEvents
+        )
+    }
+
+    /// Keep a refresh failure above the grid if it also affects cached events,
+    /// or if the empty agenda isn't on screen to offer a retry.
+    @MainActor
+    static func inlineFetchError(for appState: AppState) -> String? {
+        guard let error = appState.events.lastFetchError,
+              appState.preferences.showsAgenda, appState.layout.panelAgendaMaxHeight > 0,
+              appState.events.eventsByDate.isEmpty,
+              resolve(for: appState, hasVisibleEvents: false) == .empty else { return nil }
+        return error
+    }
+
     static func resolve(
         accessStatus: CalendarAccessStatus,
         hasCompletedInitialLoad: Bool,
@@ -44,7 +67,10 @@ struct AgendaView: View {
             from: displayRange.first, through: displayRange.last, pinnedDate: appState.events.selectedDate,
             showEmptyDays: prefs.showDaysWithNoEvents, eventsFor: appState.events.events(for:)
         )
-        let contentState = contentState(hasVisibleEvents: sections.contains { !$0.events.isEmpty })
+        let contentState = AgendaContentState.resolve(for: appState, hasVisibleEvents: sections.contains { !$0.events.isEmpty })
+        let showsCalendarNames = appState.events.calendarEntries.lazy.compactMap(\.calendar)
+            .filter(\.isSelected).prefix(2).count > 1
+        let calendar = appState.displayCalendar
         let today = appState.events.todayDate
         let focusedEventID = contentState == .content && appState.events.selectedDate == today
             ? AgendaFocus.focusEventID(from: today, in: sections, now: appState.events.currentTime)
@@ -65,7 +91,7 @@ struct AgendaView: View {
                 case .loading:
                     loadingAgenda
                 case .empty:
-                    emptyAgenda
+                    emptyAgenda(range: displayRange)
                 case .content:
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: EquinoxDesign.spacingXS, pinnedViews: [.sectionHeaders]) {
@@ -82,6 +108,8 @@ struct AgendaView: View {
                                                 metrics: metrics,
                                                 showLocation: prefs.showLocation,
                                                 now: appState.events.currentTime,
+                                                calendar: calendar,
+                                                showsCalendarName: showsCalendarNames,
                                                 isFocusedEvent: event.id == focusedEventID,
                                                 onTap: {
                                                     appState.panel.selectedEvent = event
@@ -105,7 +133,7 @@ struct AgendaView: View {
                                 } header: {
                                     AgendaSectionHeader(
                                         date: section.date,
-                                        calendar: appState.displayCalendar,
+                                        calendar: calendar,
                                         now: appState.events.currentTime,
                                         metrics: metrics,
                                         eventCount: section.events.count,
@@ -119,6 +147,12 @@ struct AgendaView: View {
                                                 value: [section.date: geometry.frame(in: .named(scrollViewport))]
                                             )
                                         }
+                                    }
+                                } footer: {
+                                    if section.date != sections.last?.date {
+                                        SettingsDivider()
+                                            .padding(.horizontal, EquinoxDesign.spacingSM)
+                                            .accessibilityHidden(true)
                                     }
                                 }
                             }
@@ -193,10 +227,8 @@ struct AgendaView: View {
             scrollCoordinator.scheduleScrollToFocus(events: appState.events)
         }
         .sheet(item: $pendingDelete) { pending in
-            ModalConfirmDialog(
-                title: EventDeletionConfirmation.title(isRecurring: pending.isRecurring),
-                message: EventDeletionConfirmation.message(for: pending, calendar: appState.calendar),
-                confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
+            EventDeletionConfirmation(
+                event: pending, calendar: appState.calendar,
                 onConfirm: {
                     pendingDelete = nil
                     Task { await appState.deleteEventFromAgenda(pending) }
@@ -236,99 +268,132 @@ struct AgendaView: View {
             + EquinoxDesign.spacingXS
     }
 
+    private var emptyEventMessage: String {
+        if appState.events.lastFetchError != nil {
+            return String(localized: "Events unavailable", bundle: .equinox, comment: "The last refresh failed and no events are cached")
+        }
+        return String(localized: "No events", bundle: .equinox, comment: "Agenda empty day")
+    }
+
     private func emptyDayRow(for date: CalendarDate) -> some View {
         HStack(spacing: EquinoxDesign.spacingSM) {
-            Label(String(localized: "No events", bundle: .equinox, comment: "Agenda empty day"), systemImage: "calendar.badge.minus")
+            Text(emptyEventMessage)
                 .font(.callout)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             Spacer(minLength: 0)
             if date == appState.events.selectedDate {
-                Button {
-                    appState.presentNewEvent(on: date)
-                } label: {
-                    Label(appState.panel.newEventActionTitle, systemImage: "plus")
-                }
-                .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
+                newEventButton(for: date)
             }
         }
         .padding(.horizontal, EquinoxDesign.spacingSM)
-        .padding(.vertical, EquinoxDesign.spacingSM)
+        .frame(minHeight: metrics.agendaRowMinHeight)
+    }
+
+    private func newEventButton(for date: CalendarDate) -> some View {
+        PanelIconButton(
+            symbol: appState.panel.newEventAction.symbol,
+            help: appState.panel.newEventAction.title,
+            buttonSize: metrics.toolbarButtonSize
+        ) {
+            appState.presentNewEvent(on: date)
+        }
     }
 
     private var loadingAgenda: some View {
-        HStack(spacing: EquinoxDesign.spacingSM) {
+        let label = String(localized: "Loading events", bundle: .equinox, comment: "Agenda initial loading state")
+        return HStack(spacing: EquinoxDesign.spacingSM) {
             ProgressView()
                 .controlSize(.small)
-            Text(String(localized: "Loading events", bundle: .equinox, comment: "Agenda initial loading state"))
+                .accessibilityLabel(label)
+            Text(label)
                 .font(.callout)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .accessibilityHidden(true)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var emptyAgenda: some View {
-        VStack(spacing: 0) {
-            AgendaSectionHeader(
-                date: appState.events.selectedDate,
-                calendar: appState.displayCalendar,
-                now: appState.events.currentTime,
-                metrics: metrics,
-                eventCount: 0,
-                isSelected: true
-            )
+    private func emptyAgenda(range: (first: CalendarDate, last: CalendarDate)) -> some View {
+        let error = AgendaContentState.inlineFetchError(for: appState)
+        let hasFailure = appState.events.lastFetchError != nil
+        let title = Text(emptyEventMessage)
+            .font(.headline)
+            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+        let detail = Text(error ?? EquinoxFormatters.dateRange(
+            from: range.first, through: range.last, locale: appState.displayCalendar.locale ?? .autoupdatingCurrent
+        ))
+        .font(.callout)
+        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        let action = emptyAgendaAction(last: range.last, offersRetry: error != nil)
+        let message = VStack(spacing: EquinoxDesign.spacingXS) {
+            title
+            detail
+        }
+        .accessibilityElement(children: .combine)
 
-            VStack(spacing: EquinoxDesign.spacingXS) {
-                emptyDayRow(for: appState.events.selectedDate)
-
-                Button {
-                    let range = scrollCoordinator.displayRange(anchor: appState.events.todayDate)
-                    scrollCoordinator.extendRangeIfNeeded(
-                        for: range.last,
-                        anchor: appState.events.todayDate
-                    )
-                    scrollCoordinator.commitAgendaToCoordinator(
-                        appState.events,
-                        anchor: appState.events.todayDate
-                    )
-                } label: {
-                    Text(String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range"))
-                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-                        .padding(.horizontal, EquinoxDesign.spacingXL)
-                        .frame(minHeight: metrics.toolbarButtonSize)
-                        .overlay(alignment: .trailing) {
-                            if appState.events.isFetchingEvents {
-                                ProgressView()
-                                    .controlSize(.mini)
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PanelButtonStyle())
-                .font(.callout)
-                .accessibilityLabel(
-                    String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range")
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                AgendaSectionHeader(
+                    date: appState.events.selectedDate,
+                    calendar: appState.displayCalendar,
+                    now: appState.events.currentTime,
+                    metrics: metrics,
+                    eventCount: 0,
+                    isSelected: true
                 )
-                .disabled(
-                    appState.events.isFetchingEvents
-                        || scrollCoordinator.displayRange(anchor: appState.events.todayDate).last
-                            == CalendarDate.maximumSupported
-                )
+                newEventButton(for: appState.events.selectedDate)
+                    .padding(.trailing, EquinoxDesign.spacingXS)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+
+            ViewThatFits(in: .vertical) {
+                VStack(spacing: EquinoxDesign.spacingSM) {
+                    Image(systemName: hasFailure ? "calendar.badge.exclamationmark" : "calendar")
+                        .font(.title)
+                        .foregroundStyle(hasFailure ? EquinoxDesign.ColorToken.warningText : EquinoxDesign.ColorToken.textSecondary)
+                        .accessibilityHidden(true)
+                    message
+                    action
+                }
+                VStack(spacing: EquinoxDesign.spacingSM) {
+                    message
+                    action
+                }
+                // At the minimum height, keep the heading and retry action in sight.
+                VStack(spacing: EquinoxDesign.spacingXS) {
+                    HStack(spacing: EquinoxDesign.spacingSM) {
+                        title
+                        action
+                    }
+                    ViewThatFits(in: .vertical) {
+                        detail
+                        ScrollView { detail }
+                    }
+                }
+            }
+            .multilineTextAlignment(.center)
+            .buttonStyle(EquinoxButtonStyle())
+            .padding(.horizontal, EquinoxDesign.spacingMD)
+            .padding(.bottom, EquinoxDesign.spacingSM)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func contentState(hasVisibleEvents: Bool) -> AgendaContentState {
-        AgendaContentState.resolve(
-            accessStatus: appState.events.calendarAccessStatus,
-            hasCompletedInitialLoad: appState.events.hasCompletedInitialEventLoad,
-            hasFetchError: appState.events.lastFetchError != nil,
-            hasVisibleEvents: hasVisibleEvents,
-            hasSelectedCalendars: appState.events.hasSelectedCalendars,
-            showEmptyDays: prefs.showDaysWithNoEvents
-        )
+    @ViewBuilder
+    private func emptyAgendaAction(last: CalendarDate, offersRetry: Bool) -> some View {
+        if offersRetry {
+            Button(String(localized: "Retry", bundle: .equinox, comment: "Retry loading events")) {
+                appState.events.retryFetchEvents()
+            }
+            .disabled(appState.events.isFetchingEvents)
+        } else if appState.events.lastFetchError == nil {
+            Button(String(localized: "Show next 30 days", bundle: .equinox, comment: "Extend empty agenda range")) {
+                scrollCoordinator.extendRangeIfNeeded(for: last, anchor: appState.events.todayDate)
+                scrollCoordinator.commitAgendaToCoordinator(appState.events, anchor: appState.events.todayDate)
+            }
+            .disabled(appState.events.isFetchingEvents || last == CalendarDate.maximumSupported)
+        }
     }
 
     private var agendaHeightBinding: Binding<Double> {

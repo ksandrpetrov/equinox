@@ -166,6 +166,7 @@ final class PreferencesStoreTests: XCTestCase {
             XCTAssertEqual(provider?.displayName, "Видеозвонок")
             XCTAssertTrue(SettingsSearchFilter.matches(searchText: "английский", keywords: "English"))
             let russianWeekdays = EquinoxFormatters.weekdaySymbols()
+            XCTAssertEqual(Set(russianWeekdays).count, 7)
 
             let changed = expectation(description: "Localized strings invalidate their SwiftUI readers")
             let label = withObservationTracking {
@@ -180,7 +181,9 @@ final class PreferencesStoreTests: XCTestCase {
             XCTAssertEqual(EquinoxFormatters.eventCount(1), "1 event")
             XCTAssertEqual(EquinoxFormatters.eventCount(21), "21 events")
             XCTAssertTrue(EquinoxFormatters.fullDate(date).contains("December"))
-            XCTAssertNotEqual(EquinoxFormatters.weekdaySymbols(), russianWeekdays)
+            let englishWeekdays = EquinoxFormatters.weekdaySymbols()
+            XCTAssertEqual(Set(englishWeekdays).count, 7, "Tuesday and Thursday, Saturday and Sunday need distinct headings")
+            XCTAssertNotEqual(englishWeekdays, russianWeekdays)
             XCTAssertEqual(provider?.displayName, "Video call")
             XCTAssertEqual(CalendarStoreError.emptyTitle.localizedDescription, "Enter an event title.")
             XCTAssertNotNil(Bundle.equinoxResources.url(forResource: "Licenses", withExtension: "txt"))

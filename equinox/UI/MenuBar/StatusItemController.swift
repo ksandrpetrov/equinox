@@ -103,10 +103,6 @@ final class StatusItemController: NSObject {
             Self.configureAccessibility(for: button)
         }
 
-        if let cell = statusItem.button?.cell as? NSButtonCell {
-            cell.highlightsBy = []
-        }
-
         updateMenuBarIcon()
 
         NotificationCenter.default.addObserver(
@@ -134,6 +130,10 @@ final class StatusItemController: NSObject {
     }
 
     @objc private func statusItemClicked() {
+        // AppKit clears the pressed highlight after dispatching the button action.
+        defer {
+            DispatchQueue.main.async { [weak self] in self?.updateStatusItemHighlight() }
+        }
         if let event = NSApp.currentEvent,
            event.type == .rightMouseUp
             || (event.type == .leftMouseUp && event.modifierFlags.contains(.control)) {
@@ -187,7 +187,7 @@ final class StatusItemController: NSObject {
             NSApp.activate()
             panelController.window?.makeKeyAndOrderFront(nil)
         }
-        updateDismissMonitoring()
+        updatePanelPresentation()
     }
 
     private func togglePanel() {
@@ -208,7 +208,7 @@ final class StatusItemController: NSObject {
     private func showPanel() {
         panelController.show(statusItem: statusItem, isPinned: appState.isPinned)
         handlePeriodicRefresh()
-        updateDismissMonitoring()
+        updatePanelPresentation()
     }
 
     private func showPanelIfHidden() {
@@ -218,7 +218,7 @@ final class StatusItemController: NSObject {
     private func hidePanel() {
         panelController.hide()
         handlePeriodicRefresh()
-        updateDismissMonitoring()
+        updatePanelPresentation()
     }
 
     @objc private func statusItemMoved() {
@@ -327,17 +327,22 @@ final class StatusItemController: NSObject {
         if button.image !== image { button.image = image }
         button.imagePosition = image == nil ? .noImage : (clockIsVisible ? .imageLeading : .imageOnly)
 
+        var value = EquinoxFormatters.fullDate(appState.events.todayDate)
         if let format = prefs.clockFormat, clockIsVisible {
             iconDateFormatter.dateFormat = format
-            var title = iconDateFormatter.string(from: Date())
-            if !prefs.isIconHidden { title = " " + title }
-            button.title = title
+            let clock = iconDateFormatter.string(from: Date())
+            button.title = image == nil ? clock : " " + clock
             button.font = NSFont.monospacedDigitSystemFont(ofSize: MenuBarDesign.clockFontSize, weight: .medium)
+            value += ", " + clock
         } else {
             button.title = ""
         }
 
-        button.setAccessibilityValue(EquinoxFormatters.fullDate(appState.events.todayDate))
+        if prefs.showMeetingIndicator && appState.events.shouldShowMeetingIndicator {
+            value += ", " + String(localized: "Online meeting now or soon", bundle: .equinox,
+                                   comment: "Meaning of the camera in the menu bar")
+        }
+        button.setAccessibilityValue(value)
     }
 
     func startPeriodicRefresh(using scheduler: PeriodicRefreshScheduler) {
@@ -381,7 +386,15 @@ final class StatusItemController: NSObject {
         }
     }
 
-    private func updateDismissMonitoring() {
+    private func updateStatusItemHighlight() {
+        // A pinned panel is independent of the menu bar and can stay open indefinitely.
+        let selected = isPanelActuallyVisible && !appState.isPinned
+        statusItem.button?.state = selected ? .on : .off
+        statusItem.button?.highlight(selected)
+    }
+
+    private func updatePanelPresentation() {
+        updateStatusItemHighlight()
         dismissMonitor.updateMonitoring(
             isPinned: appState.isPinned,
             isPanelVisible: isPanelActuallyVisible,

@@ -17,7 +17,7 @@
 "Background" = "Фон";
 "Calendar" = "Календарь";
 "Calendars" = "Календари";
-"Cancel" = "Отменить";
+"Cancel" = "Отмена";
 /* Dark theme name */
 "Dark" = "Тёмная";
 "Date & Time" = "Дата и время";
@@ -31,12 +31,13 @@
 "End repeat" = "Завершение повтора";
 "Ends" = "Окончание";
 "Event Details" = "Сведения о событии";
+"Show full title" = "Показать название целиком";
+"Collapse title" = "Свернуть название";
 "Every 2 Weeks" = "Каждые 2 недели";
 "Every Day" = "Каждый день";
 "Every Month" = "Каждый месяц";
 "Every Week" = "Каждую неделю";
 "Every Year" = "Каждый год";
-"First day of week:" = "Первый день недели:";
 "Friday" = "Пятница";
 /* General prefs tab label */
 "General" = "Основные";
@@ -49,6 +50,7 @@
 "Glass" = "Стеклянный";
 "Join Meeting" = "Присоединиться к встрече";
 "Open Link" = "Открыть ссылку";
+"Copy Meeting Link" = "Скопировать ссылку на встречу";
 "Keyboard shortcut" = "Горячая клавиша";
 "Large" = "Большой";
 "Launch at login" = "Запускать при входе";
@@ -65,6 +67,7 @@
 "New Event   ⌘N" = "Новое событие   ⌘N";
 "Next month" = "Следующий месяц";
 "No events" = "Нет событий";
+"Events unavailable" = "События недоступны";
 "Show next 30 days" = "Показать следующие 30 дней";
 /* Alert none
    Repeat none */
@@ -82,6 +85,7 @@
 "Choose month" = "Выбрать месяц";
 "Quit Equinox" = "Завершить работу Equinox";
 "Repeat" = "Повтор";
+"Repeats" = "Повторяется";
 "Saturday" = "Суббота";
 "Shortcuts" = "Горячие клавиши";
 "Show calendar weeks" = "Показывать номера недель";
@@ -104,7 +108,7 @@
 "Deleting this occurrence could affect other events in the series. Review the series in Calendar." = "Удаление этого события может затронуть другие повторы. Проверьте серию в Календаре.";
 "Theme" = "Тема";
 "Thursday" = "Четверг";
-"Title" = "Название";
+"Event title" = "Название события";
 "Today" = "Сегодня";
 "Tuesday" = "Вторник";
 "URL" = "URL";
@@ -116,8 +120,9 @@
 "You're going" = "Вы идёте";
 "Tomorrow" = "Завтра";
 "Now" = "Сейчас";
-"in %lld min" = "через %lld мин";
-"in %lld h" = "через %lld ч";
+"In %lld min" = "Через %lld мин";
+"In %lld h" = "Через %lld ч";
+"In %lld h %lld min" = "Через %lld ч %lld мин";
 "Show Details" = "Подробнее";
 "Show month boundaries" = "Показывать границы месяца";
 "Highlight days" = "Выделять дни";
@@ -125,14 +130,18 @@
 "Calendar Display" = "Отображение календаря";
 "Customize the calendar grid and agenda" = "Настройте сетку календаря и список событий";
 "Visible Calendars" = "Видимые календари";
+"Read Only" = "Только чтение";
 "Choose which calendars appear in Equinox" = "Выберите, какие календари показывать в Equinox";
 "Global Shortcut" = "Глобальная горячая клавиша";
+"Show or hide Equinox" = "Показать или скрыть Equinox";
+"Works in any app" = "Работает в любом приложении";
 "Show or hide the Equinox panel from anywhere" = "Открывайте и скрывайте панель Equinox из любого приложения";
 "Click to show or hide Equinox. Right-click for Preferences and Quit." = "Нажмите, чтобы открыть или скрыть Equinox. Правый клик — настройки и завершение работы.";
 "Panel Shortcuts" = "Горячие клавиши панели";
 "Go to Today" = "Перейти к сегодняшнему дню";
 "Search %@" = "Поиск: %@";
 "Preview" = "Предпросмотр";
+"Panel Preview" = "Предпросмотр панели";
 "Team standup" = "Командный стендап";
 "Open Equinox when you sign in" = "Открывать Equinox при входе в систему";
 "Allow Equinox in System Settings → General → Login Items." = "Разрешите Equinox в Системных настройках → Основные → Объекты входа.";
@@ -143,9 +152,11 @@
 "MIT License" = "Лицензия MIT";
 /* Privacy */
 "Privacy" = "Конфиденциальность";
-"Calendar Access" = "Доступ к календарю";
-"Equinox reads your calendars to show events and lets you create and delete events when you choose." = "Equinox читает ваши календари, чтобы показывать события, и позволяет создавать и удалять их по вашему действию.";
-"Equinox app" = "Приложение Equinox";
+"Calendar Access" = "Доступ к календарям";
+"Equinox reads your calendars to show events and lets you create and delete events when you choose." = "В Equinox вы можете просматривать, создавать и удалять события календаря.";
+"Continue" = "Продолжить";
+"Calendar Events Unavailable" = "События календаря недоступны";
+"Calendar Access Is Restricted" = "Доступ к календарям ограничен";
 "Full Access" = "Полный доступ";
 "Denied" = "Отказано";
 "Not Determined" = "Не определено";
@@ -158,13 +169,16 @@
 "Calendars…" = "Календари…";
 "Retry" = "Повторить";
 "Loading events" = "Загрузка событий";
-"New Event ⌘N · Today T · Pin P" = "Новое событие ⌘N · Сегодня T · Закрепить P";
+"Create" = "Создать";
+"Draft" = "Черновик";
+"Pin" = "Закрепить";
+"Unpin" = "Открепить";
 "Dismiss shortcut tip" = "Скрыть подсказку";
 "Calendar access is required to load events." = "Разрешите доступ к календарям, чтобы загрузить события.";
 /* Panel */
 "Panel" = "Панель";
 "Pin panel by default" = "Закреплять панель по умолчанию";
-"Keep the calendar panel open as a floating window" = "Оставлять панель календаря открытой в отдельном окне";
+"Keep the calendar panel open as a floating window" = "Календарь останется открытым в отдельном окне";
 "Agenda height" = "Высота списка событий";
 "Agenda" = "Расписание";
 "Adjust agenda height" = "Настроить высоту расписания";
@@ -174,18 +188,29 @@
 "Default proportion of the agenda section" = "Доля панели под список событий";
 "Advanced" = "Дополнительно";
 "Reset All Settings to Defaults" = "Сбросить все настройки";
+"Default Settings" = "Настройки по умолчанию";
+"Your calendars and events will stay intact." = "Календари и события сохранятся.";
+"Reset…" = "Сбросить…";
 "Reset all settings?" = "Сбросить все настройки?";
 "Reset" = "Сбросить";
-"This restores all preferences to their default values." = "Настройки вернутся к значениям по умолчанию.";
-"No Results" = "Нет результатов";
-"Try a different search term." = "Попробуйте другой поисковый запрос.";
+"Your shortcuts and calendar selection will reset. Your calendars and events will stay intact." = "Горячие клавиши и выбор календарей сбросятся. Календари и события сохранятся.";
+"No Results" = "Ничего не найдено";
+"Search is limited to “%@”." = "Поиск идёт только в разделе «%@».";
+"Clear Search" = "Очистить поиск";
 /* Menu bar advanced */
 "Menu Bar (Advanced)" = "Строка меню (дополнительно)";
 "Additional menu bar options" = "Дополнительные параметры строки меню";
 "Hide date icon" = "Скрыть значок даты";
-"Keep the clock and meeting indicator when enabled" = "Оставить часы и индикатор встречи, если они включены";
+"Show date" = "Показывать дату";
+"Date format" = "Формат даты";
+"Day of week" = "День недели";
+"Month" = "Месяц";
+"The calendar icon still opens Equinox." = "Открыть Equinox можно по значку календаря.";
 "Show meeting indicator" = "Показывать индикатор встречи";
-"Camera icon when a meeting is starting soon" = "Значок камеры, когда встреча скоро начнётся";
+"A camera icon appears before and during online meetings." = "Значок камеры виден перед онлайн-встречей и во время неё.";
+"Online meeting now or soon" = "Онлайн-встреча идёт или скоро начнётся";
+"Without a meeting" = "Без встречи";
+"With a meeting" = "Со встречей";
 "Clock format" = "Формат часов";
 "12-hour" = "12-часовой";
 "24-hour" = "24-часовой";
@@ -203,14 +228,15 @@
 "Go to Today   T" = "Перейти к сегодняшнему дню   T";
 "Calendar grid" = "Сетка календаря";
 "Use arrow keys to move between days. Hold Option for months and Shift-Option for years. Press Return to create an event." = "Переходите между днями клавишами со стрелками. Удерживайте Option для перехода по месяцам, Shift-Option для перехода по годам. Нажмите Return, чтобы создать событие.";
+"Use arrow keys to move between days. Hold Option for months and Shift-Option for years. Press Return to resume the draft." = "Переходите между днями клавишами со стрелками. Удерживайте Option для перехода по месяцам, Shift-Option для перехода по годам. Нажмите Return, чтобы открыть черновик.";
 "Use the New Event action to create an event." = "Чтобы добавить событие, выберите «Новое событие».";
+"Resume the draft on its original date." = "Черновик откроется с указанной в нём датой.";
 "Show event details." = "Открыть сведения о событии.";
 "No writable calendars available. Check Calendar access in Privacy settings." = "Нет календарей, в которые можно добавить событие. Проверьте доступ к календарям в разделе «Конфиденциальность».";
 "Could not delete event" = "Не удалось удалить событие.";
 "View on GitHub" = "Открыть на GitHub";
 /* Event detail & modals */
 "When" = "Когда";
-"Confirm" = "Подтвердить";
 /* Create event errors */
 "The calendar could not be found." = "Календарь не найден.";
 "This calendar is read-only." = "Этот календарь доступен только для чтения.";
@@ -228,7 +254,7 @@
 "Show the event timeline below the calendar" = "Показывать ленту событий под календарём";
 "Loading calendars" = "Загрузка календарей";
 "No calendars available" = "Нет доступных календарей";
-"No event calendars were found." = "Календари не найдены.";
+"Add a calendar in the Calendar app to see it here." = "Добавьте календарь в приложении «Календарь», и он появится здесь.";
 /* Panel */
 "Unpin Equinox   P" = "Открепить Equinox   P";
 /* Meeting providers */
@@ -243,17 +269,14 @@
 /* Privacy */
 "App state unavailable." = "Не удалось загрузить настройки доступа к календарю.";
 /* Calendar access guidance */
-"Calendar access is off. Enable Full Access in System Settings." = "Доступ к календарям выключен. Включите полный доступ в системных настройках.";
-"Calendar access is restricted by system policy." = "Доступ к календарям ограничен системной политикой.";
-"Full calendar access is enabled." = "Полный доступ к календарям включён.";
-"macOS will ask you to grant Full Access." = "macOS попросит предоставить полный доступ к календарям.";
+"macOS will ask you to grant Full Access." = "macOS запросит полный доступ.";
 "Enable Full Access for Equinox in System Settings." = "Включите полный доступ для Equinox в системных настройках.";
-"Access is restricted by system policy and cannot be requested here." = "Доступ ограничен системной политикой, запросить его здесь нельзя.";
+"Access is restricted by system policy and cannot be requested here." = "Правила системы не позволяют Equinox запросить доступ.";
 /* Shortcut recorder */
 "Click to record a shortcut" = "Нажмите, чтобы задать сочетание клавиш";
 "Clear shortcut" = "Удалить сочетание клавиш";
 "Record Shortcut" = "Задать сочетание";
-"Press shortcut…" = "Нажмите нужное сочетание…";
+"Press shortcut…" = "Нажмите клавиши…";
 "Use Command, Control, or Option with a key, or choose a function key." = "Используйте Command, Control или Option вместе с клавишей либо выберите функциональную клавишу.";
 "This shortcut is already used by macOS." = "Это сочетание уже используется macOS.";
 "This shortcut is already used by “%@”." = "Это сочетание уже используется командой «%@».";
@@ -270,7 +293,7 @@
 "OK" = "ОК";
 "Event dates must be between 1583 and 3333." = "Даты события должны быть в пределах 1583–3333 годов.";
 
-"Collapse event panel" = "Свернуть панель события";
+"Collapse the form and keep the draft until you quit Equinox." = "Свернуть форму и оставить черновик до выхода из Equinox.";
 "Close event panel" = "Закрыть панель события";
 "Year" = "Год";
 
@@ -282,9 +305,11 @@
 "Choose a calendar" = "Выберите календарь";
 "The previous calendar is no longer writable. Choose a calendar to save this event." = "В выбранный календарь больше нельзя записывать события. Выберите другой календарь.";
 "Add a calendar you can edit in the Calendar app, then return here." = "Добавьте календарь с правом записи в приложении «Календарь», затем вернитесь сюда.";
-"Event saved to hidden calendar “%@”." = "Событие сохранено в скрытом календаре «%@».";
+"Event saved to hidden calendar “%@”." = "Событие сохранено. Календарь «%@» скрыт.";
 "Show in agenda" = "Показать в расписании";
-"Resume draft" = "Вернуться к черновику";
-"Resume draft   ⌘N" = "Вернуться к черновику   ⌘N";
-"Discard draft" = "Отменить создание события";
+"Resume draft" = "Открыть черновик";
+"Resume draft   ⌘N" = "Открыть черновик   ⌘N";
+"Discard draft" = "Закрыть форму без сохранения черновика";
+"Discard" = "Не сохранять";
+"Keep Draft" = "Оставить черновик";
 "Drag to move the pinned panel" = "Потяните, чтобы переместить закреплённую панель";

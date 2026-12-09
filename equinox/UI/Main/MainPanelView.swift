@@ -28,10 +28,8 @@ struct MainPanelView: View {
             panelFeedback: appState.panel.panelFeedback,
             accessStatus: appState.events.calendarAccessStatus.rawValue,
             hasCompletedInitialLoad: appState.events.hasCompletedInitialEventLoad,
-            fetchError: appState.events.lastFetchError,
-            hasCalendars: appState.events.hasCalendars,
-            hasSelectedCalendars: appState.events.hasSelectedCalendars,
-            hasSeenShortcutTip: appState.preferences.hasSeenShortcutTip
+            overlay: PanelStateOverlayContent.resolve(for: appState),
+            hasSelectedCalendars: appState.events.hasSelectedCalendars
         )
     }
 
@@ -85,17 +83,18 @@ struct MainPanelView: View {
                 EquinoxBanner(
                     message: message,
                     style: .error,
-                    actionTitle: String(localized: "Dismiss", bundle: .equinox, comment: "Panel error dismiss action"),
-                    action: appState.dismissPanelFeedback
+                    dismissButtonSize: metrics.toolbarButtonSize,
+                    onDismiss: appState.dismissPanelFeedback
                 )
                 .padding(.bottom, EquinoxDesign.spacingXS)
             case let .savedToHiddenCalendar(_, title, _):
                 EquinoxBanner(
                     message: String(format: String(localized: "Event saved to hidden calendar “%@”.", bundle: .equinox,
                                                    comment: "Saved event is outside the current calendar filter"), title),
-                    style: .info,
+                    style: .success,
                     actionTitle: String(localized: "Show in agenda", bundle: .equinox, comment: "Reveal the saved event"),
                     action: { Task { await appState.showSavedEventInAgenda() } },
+                    dismissButtonSize: metrics.toolbarButtonSize,
                     onDismiss: appState.dismissPanelFeedback
                 )
                 .padding(.bottom, EquinoxDesign.spacingXS)
@@ -103,7 +102,7 @@ struct MainPanelView: View {
                 EmptyView()
             }
 
-            PanelStateOverlay(appState: appState)
+            PanelStateOverlay(appState: appState, metrics: metrics)
                 .padding(.bottom, EquinoxDesign.spacingXS)
 
             CalendarGridView(appState: appState, metrics: metrics)
@@ -130,8 +129,6 @@ private struct PanelLayoutState: Equatable {
     let panelFeedback: PanelFeedback?
     let accessStatus: Int
     let hasCompletedInitialLoad: Bool
-    let fetchError: String?
-    let hasCalendars: Bool
+    let overlay: PanelStateOverlayContent
     let hasSelectedCalendars: Bool
-    let hasSeenShortcutTip: Bool
 }

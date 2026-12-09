@@ -76,6 +76,7 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertTrue(window.isVisible)
         XCTAssertFalse(unrelated.isVisible)
         XCTAssertEqual(context.appState.panel.settingsInitialTab, .appearance)
+        XCTAssertEqual(window.title, String(localized: "Appearance", bundle: .equinox))
         let content = try XCTUnwrap(window.contentView)
         XCTAssertEqual(content.bounds.width, SettingsDesign.windowMinWidth, accuracy: 1)
         XCTAssertEqual(content.bounds.height, SettingsDesign.windowMinHeight, accuracy: 1)
@@ -96,6 +97,9 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertFalse(unrelated.isVisible)
         XCTAssertEqual(context.appState.panel.settingsInitialTab, .calendars)
         XCTAssertEqual(window.frame, movedFrame, "Reopening settings must preserve the user's window position")
+        try await waitUntil("The window title follows the selected settings pane") {
+            window.title == String(localized: "Calendars", bundle: .equinox)
+        }
     }
 
     func testEarlyLaunchAppliesThemeAndInstallsSettingsCloseHandling() async throws {
@@ -207,17 +211,26 @@ final class SurfaceLayoutTests: XCTestCase {
             NSApp.windows.first { $0.isSheet && $0.sheetParent === window }
         }
         try await waitUntil("Deletion confirmation belongs to the detail window") { confirmationSheet() != nil }
-        let sheet = try XCTUnwrap(confirmationSheet())
-        let confirm = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-            timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
-            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        func sendKeyToSheet(_ characters: String, code: UInt16) throws {
+            let sheet = try XCTUnwrap(confirmationSheet())
+            let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+            XCTAssertTrue(sheet.performKeyEquivalent(with: key))
+        }
+        try sendKeyToSheet("\u{1b}", code: 53)
+        try await waitUntil("Escape dismisses only the confirmation") { confirmationSheet() == nil }
+        XCTAssertTrue(state.panel.isEventDetailPresented)
+        XCTAssertTrue(context.store.deletedOccurrences.isEmpty)
+        try click(at: point, in: window)
+        try await waitUntil("Deletion can be requested again after cancelling") { confirmationSheet() != nil }
         let suspended = expectation(description: "Deletion awaiting store")
         var release: CheckedContinuation<Void, Never>?
         defer { release?.resume() }
         context.store.onDelete = { _ in
             await withCheckedContinuation { release = $0; suspended.fulfill() }
         }
-        XCTAssertTrue(sheet.performKeyEquivalent(with: confirm))
+        try sendKeyToSheet("\r", code: 36)
         await fulfillment(of: [suspended], timeout: 2)
         // A store change can remove the event before its own deletion finishes.
         // Once that drawer disappears, the user can start a new event.
@@ -241,7 +254,9 @@ final class SurfaceLayoutTests: XCTestCase {
     /// Store assets use the shipping views and an isolated calendar store, never personal events.
     /// Run with Xcode's -testLanguage/-testRegion; scripts/capture-app-store.sh exports both locales.
     func testStoreListingScreenshots() async throws {
-        let context = try CalendarTestContext()
+        let day = CalendarDate(year: 2026, monthIndex: 8, day: 29)
+        let base = day.date(in: Calendar.equinoxGregorian(timeZone: .current))
+        let context = try CalendarTestContext(now: base.addingTimeInterval(13 * 3600), timeZone: .current)
         defer { context.cleanUp() }
         let state = context.appState
         let isRussian = Bundle.equinox.preferredLocalizations.first == "ru"
@@ -250,8 +265,6 @@ final class SurfaceLayoutTests: XCTestCase {
             XCTAssertEqual(language, requested, "Store screenshots must use the requested bundle localization")
         }
         func copy(_ russian: String, _ english: String) -> String { isRussian ? russian : english }
-        let day = CalendarDate(year: 2026, monthIndex: 8, day: 29)
-        let base = day.date(in: Calendar.equinoxGregorian(timeZone: .current))
         let calendarTitle = copy("Работа", "Work")
         func event(_ offset: Int, _ hour: Int, _ title: String, meeting: Bool = false) -> DayEvent {
             let start = base.addingTimeInterval(Double(offset * 24 + hour) * 3600)
@@ -293,8 +306,6 @@ final class SurfaceLayoutTests: XCTestCase {
         state.preferences.weekStartWeekday = 1
         state.preferences.agendaHeightRatio = 0.5
         state.selectDate(day)
-        state.events.todayDate = day
-        state.events.currentTime = base.addingTimeInterval(13 * 3600)
         state.panel.isPanelVisible = true
         let metrics = SizeMetrics.metrics(for: .large)
         XCTAssertTrue(state.events.hasCalendars)
@@ -453,6 +464,18 @@ final class SurfaceLayoutTests: XCTestCase {
         try await waitForLayout(window)
         XCTAssertTrue(try key("n", 45, .command))
         try await waitUntil("Restored title receives focus") { (window.firstResponder as? NSTextView)?.string == title }
+        try await waitForLayout(window)
+        let keepDraft = NSPoint(
+            x: metrics.sheetWidth - ModalDesign.contentPadding - 4 * metrics.toolbarButtonSize,
+            y: window.contentLayoutRect.midY - view.fittingSize.height / 2 + EquinoxDesign.panelPadding + EquinoxDesign.spacingMD
+        )
+        try click(at: keepDraft, in: window)
+        try await waitUntil("Keep Draft collapses the form") { !state.panel.isModalSheetPresented }
+        XCTAssertEqual(state.panel.collapsedNewEvent?.title, title)
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+        try await waitForLayout(window)
+        XCTAssertTrue(try key("n", 45, .command))
+        try await waitUntil("Kept draft receives focus") { (window.firstResponder as? NSTextView)?.string == title }
         setAvailableCalendar("shared")
         await state.refreshCalendarAccessStatus()
         try await waitForLayout(window)
@@ -467,14 +490,54 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertNil(state.panel.collapsedNewEvent, "Explicit cancellation must discard the collapsed draft too")
     }
 
+    func testDayMenuResumesTheCollapsedDraftOnItsOwnDate() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let metrics = SizeMetrics.metrics(for: .small)
+        let view = NSHostingView(rootView: CalendarGridView(appState: state, metrics: metrics)
+            .frame(width: metrics.panelWidth).fixedSize(horizontal: false, vertical: true))
+        let window = KeyablePanel(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+
+        func dayMenu() throws -> NSMenu {
+            let point = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: point, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            let menu = try XCTUnwrap(view.menu(for: click))
+            menu.update()
+            return menu
+        }
+
+        XCTAssertEqual(try dayMenu().items.first?.title, String(localized: "New Event", bundle: .equinox))
+        let draftDay = state.events.selectedDate.addingDays(-42)
+        let date = draftDay.date(in: state.calendar)
+        state.collapseNewEvent(NewEventFormState(dates: (date, date.addingTimeInterval(3600))))
+        try await waitForLayout(window)
+        let menu = try dayMenu()
+        XCTAssertEqual(menu.items.first?.title, String(localized: "Resume draft", bundle: .equinox))
+        menu.performActionForItem(at: 0)
+        try await waitUntil("Day menu restores the original date") { state.panel.newEventInitialDate == draftDay }
+        XCTAssertTrue(state.panel.isNewEventSheetPresented)
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+    }
+
     func testPinnedToolbarDragHandleReceivesMouseDownWithoutCoveringNeighboringControls() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
         await context.finishInitialization()
         let state = context.appState
         state.isPinned = true
+        state.selectDate(CalendarDate(year: 2026, monthIndex: 4, day: 17))
         let metrics = SizeMetrics.metrics(for: .small)
-        let window = DragTrackingWindow(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth, height: metrics.commandBarHeight),
+        let barWidth = metrics.panelWidth - 2 * EquinoxDesign.panelPadding
+        let window = DragTrackingWindow(contentRect: NSRect(x: 0, y: 0, width: barWidth, height: metrics.commandBarHeight),
                                         styleMask: [.borderless], backing: .buffered, defer: false)
         let view = NSHostingView(rootView: PanelCommandBar(appState: state, metrics: metrics))
         window.contentView = view
@@ -496,6 +559,14 @@ final class SurfaceLayoutTests: XCTestCase {
             modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
         hit?.mouseDown(with: down)
         XCTAssertIdentical(window.dragEvent, down)
+        state.selectDate(CalendarDate(year: 2026, monthIndex: 8, day: 17))
+        try await waitForLayout(window)
+        let updated = try XCTUnwrap(handle(in: view))
+        let september = view.convert(updated.bounds, from: updated)
+        XCTAssertEqual(september.maxX, rect.maxX, accuracy: 0.5)
+        XCTAssertGreaterThanOrEqual(september.width, metrics.toolbarButtonSize)
+        let gripPoint = NSPoint(x: rect.maxX - metrics.toolbarButtonSize / 2, y: rect.midY)
+        XCTAssertIdentical(view.hitTest(view.convert(gripPoint, to: view.superview)), updated)
         state.isPinned = false
         try await waitForLayout(window)
         XCTAssertNil(handle(in: view))
@@ -701,6 +772,33 @@ final class SurfaceLayoutTests: XCTestCase {
         // scripts/test.sh also rejects SwiftUI's invalid-picker-selection diagnostic.
     }
 
+    func testLongEventTitleExpandsAndCollapsesInPlace() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let event = context.event(start: context.now, title: String(repeating: "Design review and planning. ", count: 8))
+        let metrics = SizeMetrics.metrics(for: .small)
+        let width = metrics.sheetWidth - 2 * ModalDesign.contentPadding
+        let view = NSHostingView(rootView: EventDetailHeroHeader(event: event, metrics: metrics)
+            .frame(width: width)
+            .frame(maxHeight: .infinity, alignment: .top))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: EquinoxDesign.panelDefaultHeight),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        let collapsedHeight = view.fittingSize.height
+        let buttonCenter = NSPoint(x: width - metrics.toolbarButtonSize / 2,
+                                   y: window.contentLayoutRect.height - metrics.toolbarButtonSize / 2)
+
+        try click(at: buttonCenter, in: window)
+        try await waitForLayout(window)
+        XCTAssertGreaterThan(view.fittingSize.height, collapsedHeight * 2)
+        try click(at: buttonCenter, in: window)
+        try await waitForLayout(window)
+        XCTAssertEqual(view.fittingSize.height, collapsedHeight, accuracy: 1)
+    }
+
     func testDenseAgendaAndLongNotesFitTheEventDrawer() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -731,14 +829,38 @@ final class SurfaceLayoutTests: XCTestCase {
         }
     }
 
+    func testDeletionConfirmationIdentifiesCalendarAndOccurrenceForSameNamedEvents() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let calendar = context.appState.calendar
+        let next = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: context.now))
+        for recurring in [false, true] {
+            for allDay in [false, true] {
+                let messages = try [context.now, next].map { date in
+                    let event = context.event(start: date, isAllDay: allDay, isRecurring: recurring)
+                    let text = try renderedText(in: EventDeletionConfirmation(
+                        event: event, calendar: calendar, onConfirm: {}, onCancel: {}
+                    ))
+                    let interval = EquinoxFormatters.eventInterval(for: event, calendar: calendar)
+                        .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                    XCTAssertTrue(text.contains(interval), text)
+                    XCTAssertTrue(text.contains(event.calendarTitle), text)
+                    XCTAssertTrue(text.contains(event.title), text)
+                    return text
+                }
+                XCTAssertNotEqual(messages[0], messages[1])
+            }
+        }
+    }
+
     func testDeletionConfirmationFitsWithLongAndMultilineEventTitles() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
         for message in ["Team meeting", String(repeating: "Обсуждение запуска — Planning meeting. ", count: 100),
                         Array(repeating: "A separate line in an imported event title", count: 80).joined(separator: "\n")] {
             for scheme in [ColorScheme.light, .dark] {
-                try await check(ModalConfirmDialog(
-                    title: EventDeletionConfirmation.title(isRecurring: true),
-                    message: message,
-                    confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
+                try await check(EventDeletionConfirmation(
+                    event: context.event(start: context.now, title: message), calendar: context.appState.calendar,
                     onConfirm: {}, onCancel: {}
                 ).environment(\.colorScheme, scheme),
                     width: ModalDesign.confirmWidth, height: EquinoxDesign.panelDefaultHeight,
@@ -823,6 +945,74 @@ final class SurfaceLayoutTests: XCTestCase {
         window.sendEvent(confirm)
         try await waitUntil("Return opens a draft for the selected grid day") { state.panel.isNewEventSheetPresented }
         XCTAssertEqual(state.panel.newEventInitialDate, CalendarDate(year: 2024, monthIndex: 1, day: 28))
+    }
+
+    func testEventDateFieldsKeepTheirWidthAcrossSingleAndDoubleDigitDates() throws {
+        let metrics = SizeMetrics.metrics(for: .small)
+        for locale in [Locale(identifier: "ru_RU"), Locale(identifier: "en_US")] {
+            let calendar = Calendar.equinoxGregorian(locale: locale, timeZone: .gmt)
+            let range = EventDraftDefaults.supportedDateRange(calendar: calendar)
+            let title = String(localized: "Ends", bundle: .equinox, comment: "End date field")
+            for showsTime in [true, false] {
+                func width(month: Int, day: Int) throws -> CGFloat {
+                    let date = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: day, hour: 9)))
+                    let view = NSHostingView(rootView: EventDatePicker(
+                        title: title, selection: .constant(date), range: range, showsTime: showsTime,
+                        calendar: calendar, weekStartWeekday: 1, metrics: metrics, onPresentationChange: { _ in }
+                    ).environment(\.locale, locale).fixedSize())
+                    return view.fittingSize.width
+                }
+                let short = try width(month: 5, day: 9)
+                let long = try width(month: 12, day: 10)
+                XCTAssertGreaterThan(short, 0)
+                XCTAssertEqual(short, long, accuracy: 1, "The date button should stay aligned in \(locale.identifier)")
+                XCTAssertLessThanOrEqual(long, metrics.sheetWidth - 2 * ModalDesign.contentPadding)
+            }
+        }
+    }
+
+    func testDateCalendarMonthPickerOffersOnlyReachableMonthsAndMarksDisplayedMonth() async throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = EquinoxFormatters.appLocale
+        let date = { (month: Int) throws in
+            try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: month, day: 12, hour: 10)))
+        }
+        let original = try date(9)
+        var selection = original
+        let view = NSHostingView(rootView: EventDateCalendar(
+            selection: Binding(get: { selection }, set: { selection = $0 }),
+            range: try date(7)...date(11), calendar: calendar, weekStartWeekday: 1,
+            metrics: .metrics(for: .small), onClose: { XCTFail("Browsing months must keep the picker open") }))
+        let window = KeyablePanel(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+
+        func popUp(in view: NSView) -> NSPopUpButton? {
+            if let button = view as? NSPopUpButton { return button }
+            return view.subviews.lazy.compactMap { popUp(in: $0) }.first
+        }
+        let button = try XCTUnwrap(popUp(in: view))
+        let observer = OpenedMenuCapture()
+        NotificationCenter.default.addObserver(observer, selector: #selector(OpenedMenuCapture.didOpen(_:)),
+                                               name: NSMenu.didBeginTrackingNotification, object: nil)
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let names = calendar.standaloneMonthSymbols.map { $0.capitalized(with: calendar.locale) }
+        for index in [8, 9] {
+            observer.menu = nil
+            button.performClick(nil)
+            let menu = try XCTUnwrap(observer.menu)
+            XCTAssertEqual(menu.items.filter(\.isEnabled).map(\.title), Array(names[6...10]))
+            XCTAssertEqual(menu.items.filter { $0.state == .on }.map(\.title), [names[index]])
+            if index == 8 {
+                let next = try XCTUnwrap(menu.items.firstIndex { $0.title == names[9] })
+                menu.performActionForItem(at: next)
+                try await waitUntil("October is displayed") { button.title == names[9] }
+            }
+        }
+        XCTAssertEqual(selection, original, "Browsing a month must not commit an event date")
     }
 
     func testDateCalendarKeyboardSelectionHonorsBothBoundsAndPreservesTime() async throws {
@@ -955,8 +1145,18 @@ final class SurfaceLayoutTests: XCTestCase {
         }
     }
 
+    private func statusItemPanel(for state: AppState, file: StaticString = #filePath, line: UInt = #line) throws -> KeyablePanel {
+        // A previous test's window can be released during initialization and its address reused.
+        // Identify the panel by its hosted state, independently of desktop focus.
+        let panels = NSApp.windows.compactMap { $0 as? KeyablePanel }.filter { panel in
+            let host = panel.contentViewController as? NSHostingController<MainPanelView>
+            return host?.rootView.appState === state
+        }
+        XCTAssertEqual(panels.count, 1, file: file, line: line)
+        return try XCTUnwrap(panels.first, file: file, line: line)
+    }
+
     func testStatusItemAppliesAppearanceAndSizeNotifications() async throws {
-        let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
         let state = context.appState
@@ -972,8 +1172,7 @@ final class SurfaceLayoutTests: XCTestCase {
         controller.setup()
         defer { controller.teardown() }
         state.onRequestPresentPanel?()
-        let window = try XCTUnwrap(NSApp.windows.compactMap { $0 as? KeyablePanel }
-            .first { !existingWindows.contains(ObjectIdentifier($0)) })
+        let window = try statusItemPanel(for: state)
         defer { window.orderOut(nil) }
         try await waitForLayout(window)
 
@@ -985,6 +1184,20 @@ final class SurfaceLayoutTests: XCTestCase {
         }
         let button = try XCTUnwrap(NSApp.windows.compactMap(\.contentView)
             .lazy.compactMap { statusButton(in: $0) }.first)
+        XCTAssertFalse(button.isHighlighted)
+        button.performClick(nil)
+        XCTAssertFalse(window.isVisible)
+        state.setPinned(false)
+        // Sending the action directly skips AppKit's release of the pressed highlight.
+        button.performClick(nil)
+        try await waitUntil("An open popover keeps its menu bar button highlighted after the click") {
+            window.isVisible && button.isHighlighted && button.state == .on
+        }
+        state.setPinned(true)
+        XCTAssertFalse(button.isHighlighted, "Pinning makes the panel independent of the menu bar")
+        XCTAssertEqual(button.state, .off)
+        let meetingValue = String(localized: "Online meeting now or soon", bundle: .equinox,
+                                  comment: "Meaning of the camera in the menu bar")
         let scale = button.window?.screen?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         enum ExpectedIcon { case date, calendar, meeting, none }
         let cases: [(Bool, String?, Bool, ExpectedIcon, NSControl.ImagePosition)] = [
@@ -1021,6 +1234,14 @@ final class SurfaceLayoutTests: XCTestCase {
             // With a clock title, the icon must precede it or be absent.
             if clock != nil { XCTAssertEqual(button.imagePosition, position) }
             if expected != nil { XCTAssertEqual(button.image?.isTemplate, true) }
+            let value = try XCTUnwrap(button.accessibilityValue() as? String)
+            XCTAssertTrue(value.hasPrefix(EquinoxFormatters.fullDate(day)))
+            XCTAssertEqual(value.contains(meetingValue), showsMeeting)
+            if clock != nil {
+                XCTAssertTrue(value.contains(button.title.trimmingCharacters(in: .whitespaces)))
+            } else if !showsMeeting {
+                XCTAssertEqual(value, EquinoxFormatters.fullDate(day))
+            }
         }
 
         let screen = try XCTUnwrap(button.window?.screen ?? NSScreen.main)
@@ -1039,7 +1260,6 @@ final class SurfaceLayoutTests: XCTestCase {
     }
 
     func testStatusItemReopensTodayWithoutOverridingDeepLinksOrDrafts() async throws {
-        let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
         await context.finishInitialization()
@@ -1059,8 +1279,7 @@ final class SurfaceLayoutTests: XCTestCase {
             state.selectDate(anotherDay)
             let previousScrollToken = state.events.agendaScrollToken
             XCTAssertTrue(NSApp.sendAction(click, to: controller, from: nil))
-            let window = try XCTUnwrap(NSApp.windows.compactMap { $0 as? KeyablePanel }
-                .first { !existingWindows.contains(ObjectIdentifier($0)) })
+            let window = try statusItemPanel(for: state)
             defer { window.orderOut(nil) }
             XCTAssertTrue(window.isVisible)
             XCTAssertEqual(state.events.selectedDate, today)
@@ -1093,7 +1312,6 @@ final class SurfaceLayoutTests: XCTestCase {
     }
 
     func testStatusItemToggleHidesOpenDrawersInBothPanelModes() async throws {
-        let existingWindows = Set(NSApp.windows.map(ObjectIdentifier.init))
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
         let state = context.appState
@@ -1114,12 +1332,7 @@ final class SurfaceLayoutTests: XCTestCase {
                 state.panel.isEventDetailPresented = !isCreating
                 state.panel.selectedEvent = isCreating ? nil : event
                 state.onRequestPresentPanel?()
-                // Key-window activation is asynchronous and depends on desktop focus.
-                // Identify this controller's panel without relying on the active app.
-                let panels = NSApp.windows.compactMap { $0 as? KeyablePanel }
-                    .filter { !existingWindows.contains(ObjectIdentifier($0)) }
-                XCTAssertEqual(panels.count, 1)
-                let window = try XCTUnwrap(panels.first)
+                let window = try statusItemPanel(for: state)
                 XCTAssertTrue(window.isVisible)
                 defer { window.orderOut(nil) }
 
@@ -1277,8 +1490,7 @@ final class SurfaceLayoutTests: XCTestCase {
                     let window = try XCTUnwrap(controller.window)
                     try await waitForLayout(window)
                     let expanded = window.frame
-                    // A refresh can dismiss a detail whose calendar disappeared. The same point
-                    // in the collapsed panel is the next-month button.
+                    // A refresh can dismiss a detail whose calendar disappeared, exposing the toolbar at the click point.
                     guard state.panel.isModalSheetPresented,
                           abs(expanded.width - metrics.panelWidth - metrics.sheetWidth) <= 1 else {
                         return XCTFail("Drawer closed before the click: pinned=\(isPinned), size=\(size), creating=\(isCreating)")
@@ -1295,6 +1507,7 @@ final class SurfaceLayoutTests: XCTestCase {
                     }
 
                     XCTAssertFalse(state.panel.isModalSheetPresented, "The header close button must dismiss only the drawer")
+                    XCTAssertNil(state.panel.collapsedNewEvent)
                     XCTAssertNil(state.panel.selectedEvent)
                     XCTAssertNil(state.panel.newEventInitialDate)
                     XCTAssertTrue(controller.isVisible)
@@ -1390,29 +1603,86 @@ final class SurfaceLayoutTests: XCTestCase {
     func testAppearanceSegmentsRemainInsideSettingsContent() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
+        let prefs = context.appState.preferences
         let width = SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth
-        let view = NSHostingView(rootView: AppearanceSettingsTab(searchText: "Theme", prefs: context.appState.preferences))
+        let view = NSHostingView(rootView: AppearanceSettingsTab(searchText: "Theme", prefs: prefs))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 400),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         defer { window.contentView = nil }
         view.frame = NSRect(x: 0, y: 0, width: width, height: 400)
-        view.layoutSubtreeIfNeeded()
-        await Task.yield()
-        view.layoutSubtreeIfNeeded()
-
         func segmentedControls(in parent: NSView) -> [NSSegmentedControl] {
             parent.subviews.flatMap { child in
                 (child as? NSSegmentedControl).map { [$0] } ?? segmentedControls(in: child)
             }
         }
-        let controls = segmentedControls(in: view)
-        XCTAssertEqual(controls.count, 3)
-        for control in controls {
-            let frame = control.convert(control.bounds, to: view)
-            XCTAssertGreaterThanOrEqual(frame.minX, SettingsDesign.detailPadding - 1)
-            XCTAssertLessThanOrEqual(frame.maxX, width - SettingsDesign.detailPadding + 1,
-                                     "Segmented options must not overflow their row: \(frame)")
+        var firstPositions: [CGFloat]?
+        for size in SizePreference.allCases {
+            prefs.sizePreference = size.rawValue
+            try await waitForLayout(window)
+            let frames = segmentedControls(in: view).map { $0.convert($0.bounds, to: view) }
+            XCTAssertEqual(frames.count, 3)
+            for frame in frames {
+                XCTAssertGreaterThanOrEqual(frame.minX, SettingsDesign.detailPadding - 1)
+                XCTAssertLessThanOrEqual(frame.maxX, width - SettingsDesign.detailPadding + 1,
+                                         "Segmented options must not overflow their row: \(frame)")
+            }
+            let positions = frames.map(\.midY).sorted()
+            if let firstPositions {
+                XCTAssertEqual(positions, firstPositions, "Changing size must not move controls under the pointer")
+            } else {
+                firstPositions = positions
+            }
+        }
+
+        let trailingInset = try XCTUnwrap(segmentedControls(in: view).map { width - $0.convert($0.bounds, to: view).maxX }.min())
+        let extraWidth = SettingsDesign.sidebarWidth
+        let wide = SettingsDesign.maxSectionWidth + 2 * SettingsDesign.detailPadding + extraWidth
+        window.setContentSize(NSSize(width: wide, height: view.bounds.height))
+        try await waitForLayout(window)
+        let expanded = segmentedControls(in: view).map { $0.convert($0.bounds, to: view) }
+        XCTAssertEqual(expanded.count, 3)
+        for frame in expanded {
+            XCTAssertEqual(wide - frame.maxX, trailingInset + extraWidth / 2, accuracy: 1,
+                           "Extra space must be shared between the two margins of the settings column")
+        }
+    }
+
+    func testMenuBarDateSwitchPreservesFormatAndClock() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let prefs = context.appState.preferences
+        prefs.isIconHidden = false
+        prefs.showMonthInIcon = true
+        prefs.showDayOfWeekInIcon = true
+        prefs.menuBarIconType = MenuBarIconStyle.classic.rawValue
+        prefs.clockFormat = "HH:mm"
+        prefs.showMeetingIndicator = false
+
+        let width = SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: width, height: SettingsDesign.windowMinHeight),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        defer { window.orderOut(nil); window.contentView = nil }
+        let view = NSHostingView(rootView: AppearanceSettingsTab(searchText: "Clock format", prefs: prefs))
+        window.contentView = view
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+
+        func switches(in parent: NSView) -> [NSSwitch] {
+            parent.subviews.flatMap { child in
+                (child as? NSSwitch).map { [$0] } ?? switches(in: child)
+            }
+        }
+        let dateSwitch = try XCTUnwrap(switches(in: view).first { $0.state == .on })
+        let frame = dateSwitch.convert(dateSwitch.bounds, to: nil)
+        for hidden in [true, false] {
+            try click(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+            try await waitUntil("Date visibility changes") { prefs.isIconHidden == hidden }
+            try await waitForLayout(window)
+            XCTAssertTrue(prefs.showMonthInIcon && prefs.showDayOfWeekInIcon)
+            XCTAssertEqual(prefs.menuBarIconType, MenuBarIconStyle.classic.rawValue)
+            XCTAssertEqual(prefs.clockFormat, "HH:mm")
+            XCTAssertFalse(prefs.showMeetingIndicator)
         }
     }
 
@@ -1476,12 +1746,27 @@ final class SurfaceLayoutTests: XCTestCase {
                 if snapshot.accessStatus == .notDetermined {
                     // The panel asks AppKit for its fitting height before it resizes the window.
                     let proposal = ProposedViewSize(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding, height: 0)
-                    let text = try renderedText(in: PanelStateOverlay(appState: state), proposal: proposal)
+                    let text = try renderedText(in: PanelStateOverlay(appState: state, metrics: metrics), proposal: proposal)
                     let disclosure = String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.",
                                             bundle: .equinox, comment: "Permission banner body")
                     let fullText = try renderedText(in: Text(verbatim: disclosure).font(.caption).fixedSize())
                     XCTAssertFalse(fullText.isEmpty)
                     XCTAssertTrue(text.contains(fullText), "\(size): \(text)")
+                }
+                if name == "loaded-empty" || name == "error" {
+                    let text = try renderedText(in: AgendaView(appState: state, metrics: metrics, height: AgendaLayout.minHeight)
+                        .frame(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding))
+                    let empty = String(localized: "No events", bundle: .equinox, comment: "Agenda empty day")
+                    let unavailable = String(localized: "Events unavailable", bundle: .equinox, comment: "Refresh failed")
+                    // PDFKit can map identical Cyrillic glyphs to alternate Unicode scalars.
+                    let retry = try renderedText(in: Text(String(localized: "Retry", bundle: .equinox,
+                                                                 comment: "Retry loading events")).fixedSize())
+                    let extend = try renderedText(in: Text(String(localized: "Show next 30 days", bundle: .equinox,
+                                                                  comment: "Extend empty agenda range")).fixedSize())
+                    XCTAssertTrue(text.contains(name == "error" ? unavailable : empty), "\(size): \(text)")
+                    XCTAssertFalse(text.contains(name == "error" ? empty : unavailable), "\(size): \(text)")
+                    XCTAssertTrue(text.contains(name == "error" ? retry : extend), "\(size): \(text)")
+                    XCTAssertFalse(text.contains(name == "error" ? extend : retry), "\(size): \(text)")
                 }
                 let agenda = NSHostingView(rootView: AgendaView(appState: state, metrics: metrics, height: agendaHeight))
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth, height: 250),
@@ -1499,6 +1784,52 @@ final class SurfaceLayoutTests: XCTestCase {
                                     name: "state-\(name)-\(size)-\(scheme)")
                 }
             }
+        }
+    }
+
+    func testCompactAgendaRetriesCurrentRangeBeforeOfferingMoreDays() async throws {
+        for size in SizePreference.allCases {
+            let context = try CalendarTestContext()
+            defer { context.cleanUp() }
+            let state = context.appState
+            let failure = CalendarStoreError.calendarNotFound.localizedDescription
+            context.store.readSnapshot = {
+                StubCalendarEventStore.snapshot(status: .authorized, lastFetchError: failure)
+            }
+            await context.finishInitialization()
+            state.panel.isPanelVisible = true
+            state.preferences.showsAgenda = true
+            state.preferences.showDaysWithNoEvents = false
+            state.preferences.sizePreference = size.rawValue
+            let metrics = SizeMetrics.metrics(for: size)
+            let width = metrics.panelWidth - 2 * EquinoxDesign.panelPadding
+            let height = AgendaLayout.minHeight
+            let view = NSHostingView(rootView: AgendaView(appState: state, metrics: metrics, height: height))
+            let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height + metrics.toolbarButtonSize),
+                                      styleMask: [.borderless], backing: .buffered, defer: false)
+            defer { window.orderOut(nil); window.contentView = nil }
+            window.contentView = view
+            window.makeKeyAndOrderFront(nil)
+            try await waitForLayout(window)
+            XCTAssertEqual(state.events.lastFetchError, failure)
+            XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .none)
+            let initial = AgendaDisplayRange.initialRange(anchor: state.events.todayDate)
+            let retries = context.store.refetchedRanges.count
+            context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized) }
+            // Both native buttons occupy the bottom centre of the compact agenda.
+            let actionPoint = NSPoint(x: width / 2, y: EquinoxDesign.spacingSM + metrics.toolbarButtonSize / 2)
+            try click(at: actionPoint, in: window)
+            try await waitUntil("Retry reloads the same interval") {
+                context.store.refetchedRanges.count > retries && !state.events.isFetchingEvents
+            }
+            XCTAssertEqual(context.store.refetchedRanges.last?.last, initial.last)
+            XCTAssertNil(state.events.lastFetchError)
+            try await waitForLayout(window)
+            try click(at: actionPoint, in: window)
+            try await waitUntil("A successful empty result offers 30 more days") {
+                context.store.fetchedRanges.last?.last == AgendaDisplayRange.extendedFuture(from: initial.last)
+            }
+            XCTAssertEqual(context.store.refetchedRanges.count, retries + 1)
         }
     }
 
@@ -1828,6 +2159,19 @@ final class SurfaceLayoutTests: XCTestCase {
     }
 
 
+}
+
+@MainActor
+private final class OpenedMenuCapture: NSObject {
+    var menu: NSMenu?
+
+    @objc func didOpen(_ notification: Notification) {
+        guard let opened = notification.object as? NSMenu else { return }
+        menu = opened
+        // SwiftUI populates the native menu when tracking begins.
+        opened.perform(#selector(NSMenu.cancelTrackingWithoutAnimation), with: nil, afterDelay: 0,
+                       inModes: [.eventTracking, .default, .modalPanel])
+    }
 }
 
 @MainActor

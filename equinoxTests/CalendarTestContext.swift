@@ -47,6 +47,7 @@ final class CalendarTestContext {
         start: Date,
         title: String = "Test meeting",
         isAllDay: Bool = false,
+        isRecurring: Bool = true,
         location: String? = nil,
         notes: String? = nil,
         participationStatus: EventParticipationStatus? = nil
@@ -60,8 +61,8 @@ final class CalendarTestContext {
             isEventAllDay: isAllDay, isSlotAllDay: isAllDay, joinURL: isAllDay ? nil : URL(string: "https://zoom.us/j/123"),
             calendarIdentifier: "work", calendarTitle: "Work",
             calendarColorRed: 0.2, calendarColorGreen: 0.5, calendarColorBlue: 0.8, calendarColorAlpha: 1,
-            isRecurring: true, allowsContentModifications: true, participationStatus: participationStatus,
-            originalOccurrenceDate: start
+            isRecurring: isRecurring, allowsContentModifications: true, participationStatus: participationStatus,
+            originalOccurrenceDate: isRecurring ? start : nil
         )
     }
 }

@@ -5,12 +5,17 @@ struct CalendarsSettingsTab: View {
     @Bindable var appState: AppState
 
     var body: some View {
-        SettingsDetailScaffold(title: String(localized: "Calendars", bundle: .equinox, comment: "")) {
+        let events = appState.events
+        let filteredEntries = CalendarListEntryFiltering.filter(events.calendarEntries, query: searchText)
+        let showsNoResults = events.calendarAccessStatus.isAuthorized && events.hasCalendars && filteredEntries.isEmpty
+        SettingsDetailScaffold(tab: .calendars, showsNoResults: showsNoResults) {
             SettingsSection(
                 String(localized: "Visible Calendars", bundle: .equinox, comment: "Settings calendars section title"),
-                subtitle: String(localized: "Choose which calendars appear in Equinox", bundle: .equinox, comment: "Calendars section subtitle")
+                subtitle: events.hasCalendars
+                    ? String(localized: "Choose which calendars appear in Equinox", bundle: .equinox, comment: "Calendars section subtitle")
+                    : nil
             ) {
-                CalendarsSettingsSection(appState: appState, filterText: searchText)
+                CalendarsSettingsSection(appState: appState, filteredEntries: filteredEntries)
             }
         }
     }

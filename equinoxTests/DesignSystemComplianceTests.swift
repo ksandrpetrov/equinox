@@ -127,11 +127,15 @@ final class DesignSystemComplianceTests: XCTestCase {
         let root = try repoRoot()
         let agendaPath = root.appendingPathComponent("equinox/UI/Main/AgendaComponents.swift").path
         let overlayPath = root.appendingPathComponent("equinox/UI/Main/PanelStateOverlay.swift").path
+        let componentsPath = root.appendingPathComponent("equinox/UI/Design/EquinoxComponents.swift").path
         let agendaSource = try String(contentsOfFile: agendaPath, encoding: .utf8)
         let overlaySource = try String(contentsOfFile: overlayPath, encoding: .utf8)
+        let components = try String(contentsOfFile: componentsPath, encoding: .utf8)
+        let notice = try XCTUnwrap(components.components(separatedBy: "\nstruct ").first { $0.hasPrefix("CalendarAccessNotice:") })
 
         XCTAssertFalse(agendaSource.contains(".accessibilityElement(children: .combine)"))
-        XCTAssertTrue(overlaySource.contains(".accessibilityElement(children: .contain)"))
+        XCTAssertTrue(overlaySource.contains("CalendarAccessNotice("))
+        XCTAssertTrue(notice.contains(".accessibilityElement(children: .contain)"))
     }
 
     func testCalendarGridPreservesDayCellAccessibilityElements() throws {
@@ -208,8 +212,8 @@ final class DesignSystemComplianceTests: XCTestCase {
         XCTAssertEqual(localized("Show event details."), "Открыть сведения о событии.")
         XCTAssertEqual(localized("Delete this occurrence?"), "Удалить только это событие?")
         XCTAssertEqual(
-            localized("Camera icon when a meeting is starting soon"),
-            "Значок камеры, когда встреча скоро начнётся"
+            localized("A camera icon appears before and during online meetings."),
+            "Значок камеры виден перед онлайн-встречей и во время неё."
         )
         XCTAssertEqual(localized("Could not delete event"), "Не удалось удалить событие.")
         let deletionWarning = "Deleting this occurrence could affect other events in the series. Review the series in Calendar."

@@ -31,22 +31,29 @@ struct PanelCommandBar: View {
         return Array(symbols.prefix(12))
     }
 
+    private var showsMonthProgress: Bool {
+        guard appState.events.shouldShowLoadingIndicator else { return false }
+        guard appState.preferences.showsAgenda, appState.layout.panelAgendaMaxHeight > 0,
+              !appState.events.hasCompletedInitialEventLoad else { return true }
+        return AgendaContentState.resolve(for: appState, hasVisibleEvents: false) != .loading
+    }
+
     var body: some View {
         VStack(spacing: EquinoxDesign.spacingSM) {
             HStack(spacing: EquinoxDesign.spacingXS) {
                 monthMenu
+                    .padding(.trailing, EquinoxDesign.spacingLG)
+                    .overlay(alignment: .trailing) {
+                        if showsMonthProgress {
+                            ProgressView()
+                                .controlSize(.small)
+                                .accessibilityLabel(String(localized: "Loading events", bundle: .equinox, comment: ""))
+                        }
+                    }
                     .layoutPriority(1)
 
                 if appState.isPinned {
-                    ZStack {
-                        Image(systemName: "line.3.horizontal")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                            .accessibilityHidden(true)
-                        PanelDragHandle()
-                    }
-                    .frame(minWidth: metrics.toolbarButtonSize, maxWidth: .infinity, minHeight: metrics.toolbarButtonSize)
-                    .help(String(localized: "Drag to move the pinned panel", bundle: .equinox, comment: "Pinned calendar drag handle"))
+                    dragHandle
                 } else {
                     Spacer(minLength: EquinoxDesign.spacingSM)
                 }
@@ -102,16 +109,28 @@ struct PanelCommandBar: View {
             }
         }
         .frame(height: metrics.commandBarHeight)
-        .overlay(alignment: .bottom) {
-            if appState.events.shouldShowLoadingIndicator {
-                ProgressView()
-                    .progressViewStyle(.linear)
-                    .controlSize(.mini)
-                    .tint(EquinoxDesign.ColorToken.action)
-                    .padding(.horizontal, EquinoxDesign.spacingSM)
-                    .accessibilityLabel(String(localized: "Loading events", bundle: .equinox, comment: ""))
+    }
+
+    private var dragHandle: some View {
+        // The entire gap remains draggable. Keep its grip anchored beside the pin as the month changes.
+        PanelDragHandle()
+            .frame(minWidth: metrics.toolbarButtonSize, maxWidth: .infinity, minHeight: metrics.toolbarButtonSize)
+            .overlay(alignment: .trailing) {
+                VStack(spacing: EquinoxDesign.spacingMicro) {
+                    ForEach(0..<2, id: \.self) { _ in
+                        HStack(spacing: EquinoxDesign.spacingMicro) {
+                            ForEach(0..<5, id: \.self) { _ in
+                                Circle().frame(width: EquinoxDesign.spacingMicro, height: EquinoxDesign.spacingMicro)
+                            }
+                        }
+                    }
+                }
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .padding(.trailing, EquinoxDesign.spacingSM)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
-        }
+            .help(String(localized: "Drag to move the pinned panel", bundle: .equinox, comment: "Pinned calendar drag handle"))
     }
 
     private var monthNavigation: some View {
@@ -156,9 +175,8 @@ struct PanelCommandBar: View {
             appState.presentNewEvent(on: appState.events.selectedDate)
         } label: {
             ViewThatFits(in: .horizontal) {
-                Label(appState.panel.newEventActionTitle,
-                      systemImage: appState.panel.collapsedNewEvent == nil ? "plus" : "square.and.pencil")
-                Text(appState.panel.newEventActionTitle)
+                Label(appState.panel.newEventAction.title, systemImage: appState.panel.newEventAction.symbol)
+                Text(appState.panel.newEventAction.title)
             }
             .font(.callout.weight(.medium))
             .foregroundStyle(EquinoxDesign.ColorToken.actionText)
@@ -170,7 +188,7 @@ struct PanelCommandBar: View {
         .buttonStyle(PanelButtonStyle())
         .background(EquinoxDesign.ColorToken.actionTint, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
         .keyboardShortcut("n", modifiers: .command)
-        .help(appState.panel.collapsedNewEvent == nil
+        .help(appState.panel.newEventAction == .create
             ? String(localized: "New Event   ⌘N", bundle: .equinox, comment: "")
             : String(localized: "Resume draft   ⌘N", bundle: .equinox, comment: "Resume the collapsed event form"))
     }
@@ -197,19 +215,16 @@ struct PanelCommandBar: View {
             }
             .disabled(appState.events.selectedDate.year >= CalendarDate.maxYear)
 
-            Divider()
-
-            ForEach(Array(monthSymbols.enumerated()), id: \.offset) { index, name in
-                Button {
-                    navigateToMonth(index)
-                } label: {
-                    if index == appState.events.monthDate.monthIndex {
-                        Label(name.capitalized(with: EquinoxFormatters.appLocale), systemImage: "checkmark")
-                    } else {
-                        Text(name.capitalized(with: EquinoxFormatters.appLocale))
-                    }
+            Picker(
+                String(localized: "Choose month", bundle: .equinox, comment: "Month navigator help"),
+                selection: Binding(get: { appState.events.monthDate.monthIndex }, set: navigateToMonth)
+            ) {
+                ForEach(Array(monthSymbols.enumerated()), id: \.offset) { index, name in
+                    Text(name.capitalized(with: EquinoxFormatters.appLocale)).tag(index)
                 }
             }
+            .labelsHidden()
+            .pickerStyle(.inline)
         } label: {
             ViewThatFits(in: .horizontal) {
                 monthLabel(monthTitle)

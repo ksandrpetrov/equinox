@@ -2,7 +2,7 @@ import SwiftUI
 
 struct SizeMetrics {
     var commandBarHeight: CGFloat { toolbarButtonSize * 2 + EquinoxDesign.spacingSM }
-    var dayMarkerInset: CGFloat { cellDotWidth + EquinoxDesign.spacingMicro }
+    var dayMarkerInset: CGFloat { EquinoxDesign.eventMarkerRowHeight - EquinoxDesign.spacingMicro }
 
     let fontSize: CGFloat
     let calendarTitleFontSize: CGFloat

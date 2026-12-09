@@ -34,7 +34,6 @@ enum EquinoxDesign {
     static let settingsSectionSpacing: CGFloat = 24
     static let settingsDetailPadding: CGFloat = 24
     static let settingsRowVerticalPadding: CGFloat = 10
-    static let settingsCalendarListMinHeight: CGFloat = 200
 
     static let hoverAnimation = Animation.snappy(duration: 0.2)
     static let expandAnimation = Animation.smooth(duration: 0.22)
@@ -64,14 +63,10 @@ enum EquinoxDesign {
         static let monthBoundary = Color("MonthBoundary", bundle: .equinoxResources)
         static let semanticRed = Color("SemanticRed", bundle: .equinoxResources)
         static let semanticOrange = Color("SemanticOrange", bundle: .equinoxResources)
-        static let semanticGreen = Color("SemanticGreen", bundle: .equinoxResources)
-        static let participationGreen = surfaceColor(light: 0x17632F, dark: 0x72DC88)
+        static let successText = Color("SemanticGreen", bundle: .equinoxResources)
         static let warningText = surfaceColor(light: 0x805000, dark: 0xFFBF68)
         static let errorText = surfaceColor(light: 0xA52A27, dark: 0xFF9C96)
         static let participationBlue = surfaceColor(light: 0x1C549C, dark: 0x8CC4FF)
-        static let warning = semanticOrange
-        static let success = semanticGreen
-        static let error = semanticRed
 
         static var accentSoft: Color { accent.opacity(0.16) }
         static var actionTint: Color { accent.opacity(0.10) }
@@ -105,10 +100,6 @@ enum EquinoxDesign {
         static let cornerRadius: CGFloat = 2
     }
 
-    enum ChipMetrics {
-        static let detailDotSize: CGFloat = 7
-    }
-
     enum ControlWidth {
         static let settingsPicker: CGFloat = 160
         static let weekdayCell: CGFloat = 32
@@ -128,7 +119,6 @@ enum EquinoxDesign {
         static let glassTint: Double = 0.72
         static let badgeTint: Double = 0.12
         static let chipForegroundSubtle: Double = 0.85
-        static let warningBannerTint: Double = 0.08
         static let currentEventBackground: Double = 0.09
         static let monthBoundary: Double = 0.55
     }
@@ -169,8 +159,8 @@ enum EquinoxDesign {
         .system(size: size, weight: .regular)
     }
 
-    static func microFont(size: CGFloat = minimumReadableFontSize) -> Font {
-        .system(size: size, weight: .bold)
+    static var calendarEventCountFont: Font {
+        .system(size: minimumReadableFontSize, weight: .medium).monospacedDigit()
     }
 
     static func sectionHeaderFont() -> Font { .headline }
@@ -192,15 +182,12 @@ enum MenuBarDesign {
     static let badgeHorizontalPadding: CGFloat = EquinoxDesign.spacingXS
     static let classicBadgeHorizontalPadding: CGFloat = EquinoxDesign.spacingXS + EquinoxDesign.spacingMicro
     static let classicBadgeVerticalPadding: CGFloat = EquinoxDesign.spacingMicro
-    static let classicBadgeOutlineWidth: CGFloat = 0.5
-    static let dateFontSize: CGFloat = 11.5
+    static let dateFontSize: CGFloat = 12
     static let clockFontSize: CGFloat = 13
-    static let meetingIconSize: CGFloat = 14
-    static let meetingLeadingPadding: CGFloat = 3
+    static let meetingIconSize: CGFloat = 12
+    static let meetingSpacing = EquinoxDesign.spacingXS
     static let previewHorizontalPadding: CGFloat = 6
     static let previewVerticalPadding: CGFloat = 4
-    static let previewCapsuleHorizontalPadding: CGFloat = EquinoxDesign.spacingSM + 2
-    static let previewCapsuleVerticalPadding: CGFloat = EquinoxDesign.spacingXS + 2
 
     /// Template menu bar images must rasterize as opaque black; the system tints them.
     static let templateInk = Color.black
@@ -208,8 +195,12 @@ enum MenuBarDesign {
     static let previewInkLight = Color.black
     static let previewInkDark = Color.white
 
-    static func dateFont(minimal: Bool) -> Font {
-        .system(size: dateFontSize, weight: minimal ? .bold : .semibold)
+    static func dateFont(style: MenuBarIconStyle) -> Font {
+        switch style {
+        case .minimal: .system(size: dateFontSize, weight: .bold).monospacedDigit()
+        case .classic: .system(size: dateFontSize, weight: .semibold).monospacedDigit()
+        case .compact: EquinoxDesign.monoTimeFont(size: clockFontSize)
+        }
     }
 
     static func meetingIconFont() -> Font {
@@ -220,7 +211,8 @@ enum MenuBarDesign {
 enum ModalDesign {
     static var contentPadding: CGFloat { EquinoxDesign.spacingXL }
     static var sectionSpacing: CGFloat { EquinoxDesign.spacingLG }
-    static let confirmWidth: CGFloat = 280
+    static var confirmWidth: CGFloat { SizeMetrics.metrics(for: .small).sheetWidth - 2 * EquinoxDesign.panelPadding }
+    static let confirmIconSize: CGFloat = 48
 }
 
 enum SettingsDesign {
@@ -230,6 +222,7 @@ enum SettingsDesign {
     static var detailPadding: CGFloat { EquinoxDesign.settingsDetailPadding }
     static var rowVerticalPadding: CGFloat { EquinoxDesign.settingsRowVerticalPadding }
 
+    static let maxSectionWidth: CGFloat = 600
     static let windowMinWidth: CGFloat = 720
     static let windowMinHeight: CGFloat = 560
 

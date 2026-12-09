@@ -12,15 +12,11 @@ struct AboutSettingsTab: View {
             ) {
                 aboutContent
             } else {
-                ContentUnavailableView(
-                    String(localized: "No Results", bundle: .equinox, comment: "Settings search empty"),
-                    systemImage: "magnifyingglass",
-                    description: Text(String(localized: "Try a different search term.", bundle: .equinox, comment: ""))
-                )
+                SettingsSearchEmptyState(tab: .about)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .navigationTitle(String(localized: "About", bundle: .equinox, comment: "About prefs tab label"))
+        .navigationTitle(SettingsTab.about.title)
         .sheet(isPresented: $showsLicenses) { licensesContent }
     }
 
@@ -34,10 +30,13 @@ struct AboutSettingsTab: View {
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(String(localized: "Done", bundle: .equinox, comment: "Close license viewer")) {
-                showsLicenses = false
+            HStack {
+                Spacer()
+                Button(String(localized: "Done", bundle: .equinox, comment: "Close license viewer")) {
+                    showsLicenses = false
+                }
+                .keyboardShortcut(.defaultAction)
             }
-            .keyboardShortcut(.defaultAction)
         }
         .padding(EquinoxDesign.spacingLG)
         .frame(width: SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth,
@@ -53,52 +52,72 @@ struct AboutSettingsTab: View {
     }
 
     private var aboutContent: some View {
-        VStack(spacing: EquinoxDesign.spacingLG) {
-            Spacer()
-
-            Image("AppLogo", bundle: .equinoxResources)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: EquinoxDesign.ControlWidth.aboutLogo, height: EquinoxDesign.ControlWidth.aboutLogo)
-
-            Text(String(localized: "Equinox", bundle: .equinox, comment: "App name"))
-                .font(EquinoxDesign.aboutTitleFont())
-
-            if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
-               let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
-                Text("\(String(localized: "Version", bundle: .equinox, comment: "")) \(version) (\(build))")
-                    .font(.subheadline)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            }
-
-            Text(String(localized: "MIT License", bundle: .equinox, comment: "About license line"))
-                .font(.footnote)
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-
-            Link(
-                String(localized: "View on GitHub", bundle: .equinox, comment: "About link"),
-                destination: URL(string: "https://github.com/ksandrpetrov/equinox")!
-            )
-            .font(.callout)
-            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-
-            HStack(spacing: EquinoxDesign.spacingMD) {
-                Link(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"),
-                     destination: EquinoxDocumentation.privacyPolicy)
-                Link(String(localized: "Support", bundle: .equinox, comment: "Support link"),
-                     destination: EquinoxDocumentation.support)
-                Button(String(localized: "Licenses", bundle: .equinox, comment: "Open license viewer")) {
-                    showsLicenses = true
+        VStack(spacing: SettingsDesign.sectionSpacing) {
+            VStack(spacing: EquinoxDesign.spacingXS) {
+                Image("AppLogo", bundle: .equinoxResources)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: EquinoxDesign.ControlWidth.aboutLogo, height: EquinoxDesign.ControlWidth.aboutLogo)
+                    .accessibilityHidden(true)
+                Text(String(localized: "Equinox", bundle: .equinox, comment: "App name"))
+                    .font(EquinoxDesign.aboutTitleFont())
+                    .accessibilityAddTraits(.isHeader)
+                if let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+                   let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String {
+                    Text("\(String(localized: "Version", bundle: .equinox, comment: "")) \(version) (\(build))")
+                        .font(.callout)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .textSelection(.enabled)
                 }
-                .buttonStyle(.link)
             }
-            .font(.callout)
-            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
 
-            Spacer()
+            SettingsSection {
+                resourceLink(String(localized: "Support", bundle: .equinox, comment: "Support link"),
+                             symbol: "questionmark.circle", destination: EquinoxDocumentation.support)
+                SettingsDivider()
+                resourceLink(String(localized: "View on GitHub", bundle: .equinox, comment: "Project repository"),
+                             symbol: "chevron.left.forwardslash.chevron.right", destination: URL(string: "https://github.com/ksandrpetrov/equinox")!)
+                SettingsDivider()
+                resourceLink(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"),
+                             symbol: "hand.raised", destination: EquinoxDocumentation.privacyPolicy)
+                SettingsDivider()
+                Button {
+                    showsLicenses = true
+                } label: {
+                    resourceLabel(String(localized: "Licenses", bundle: .equinox, comment: "Open license viewer"), symbol: "doc.text") {
+                        Text(String(localized: "MIT License", bundle: .equinox, comment: "About license line"))
+                            .font(.callout)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
         }
-        .padding(EquinoxDesign.spacingXL + EquinoxDesign.spacingMD)
-        .padding(.top, 1)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(SettingsDesign.detailPadding)
+        .frame(maxWidth: SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth)
+    }
+
+    private func resourceLink(_ title: String, symbol: String, destination: URL) -> some View {
+        Link(destination: destination) {
+            resourceLabel(title, symbol: symbol) {
+                Image(systemName: "arrow.up.right")
+                    .font(.subheadline.weight(.medium))
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func resourceLabel(_ title: String, symbol: String, @ViewBuilder trailing: () -> some View) -> some View {
+        HStack(spacing: EquinoxDesign.spacingSM) {
+            Image(systemName: symbol)
+                .frame(width: EquinoxDesign.ControlWidth.trailingLabel)
+                .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                .accessibilityHidden(true)
+            Text(title)
+                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            Spacer(minLength: EquinoxDesign.spacingSM)
+            trailing().foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        }
+        .padding(.vertical, SettingsDesign.rowVerticalPadding)
+        .contentShape(Rectangle())
     }
 }

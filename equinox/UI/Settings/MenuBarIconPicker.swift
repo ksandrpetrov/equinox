@@ -3,6 +3,7 @@ import SwiftUI
 struct MenuBarIconPicker: View {
     @Bindable var prefs: PreferencesStore
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     private var selection: Int { prefs.menuBarIconType }
 
@@ -32,7 +33,7 @@ struct MenuBarIconPicker: View {
         Button {
             prefs.menuBarIconType = index
         } label: {
-            VStack(spacing: EquinoxDesign.spacingSM) {
+            VStack(spacing: EquinoxDesign.spacingXS) {
                 styleThumbnail(for: style)
                 Text(styleNames[index])
                     .font(.subheadline)
@@ -40,7 +41,7 @@ struct MenuBarIconPicker: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, EquinoxDesign.spacingLG)
+            .padding(.vertical, EquinoxDesign.spacingSM)
             .contentShape(Rectangle())
             .overlay(alignment: .topTrailing) {
                 if selection == index {
@@ -60,10 +61,10 @@ struct MenuBarIconPicker: View {
     @ViewBuilder
     private func styleThumbnail(for style: MenuBarIconStyle) -> some View {
         if let icon = MenuBarIconRenderer.previewImage(
-            text: previewText,
+            text: String(AppearancePreview.sampleDay.day),
             iconStyle: style,
-            showMeetingIndicator: false,
-            colorScheme: colorScheme
+            colorScheme: colorScheme,
+            scale: displayScale
         ) {
             Image(nsImage: icon)
                 .frame(height: EquinoxDesign.ControlWidth.menuBarPickerPreviewHeight)
@@ -71,13 +72,5 @@ struct MenuBarIconPicker: View {
             Color.clear
                 .frame(height: EquinoxDesign.ControlWidth.menuBarPickerPreviewHeight)
         }
-    }
-
-    private var previewText: String {
-        MenuBarIconRenderer.iconText(
-            prefs: prefs,
-            calendar: Calendar.equinoxGregorian(),
-            today: CalendarDate(year: 2026, monthIndex: 5, day: 13)
-        )
     }
 }

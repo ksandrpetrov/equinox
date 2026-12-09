@@ -8,13 +8,15 @@ struct ShortcutsSettingsTab: View {
     @State private var shortcutError: String?
 
     var body: some View {
-        SettingsDetailScaffold(title: String(localized: "Shortcuts", bundle: .equinox, comment: "Settings section: shortcuts")) {
-            if showsGlobalShortcutSection {
-                SettingsSection(
-                    String(localized: "Global Shortcut", bundle: .equinox, comment: "Settings shortcuts section"),
-                    subtitle: String(localized: "Show or hide the Equinox panel from anywhere", bundle: .equinox, comment: "Shortcut section subtitle")
-                ) {
-                    SettingsRow(title: String(localized: "Keyboard shortcut", bundle: .equinox, comment: "")) {
+        let showsGlobal = showsGlobalShortcutSection
+        let showsPanel = showsPanelShortcutsSection
+        SettingsDetailScaffold(tab: .shortcuts, showsNoResults: !showsGlobal && !showsPanel) {
+            if showsGlobal {
+                SettingsSection(String(localized: "Global Shortcut", bundle: .equinox, comment: "Settings shortcuts section")) {
+                    SettingsRow(
+                        title: String(localized: "Show or hide Equinox", bundle: .equinox, comment: "Action for the global shortcut"),
+                        subtitle: String(localized: "Works in any app", bundle: .equinox, comment: "Global shortcut availability")
+                    ) {
                         EquinoxShortcutRecorder(validationMessage: $shortcutError)
                             .frame(width: EquinoxDesign.ControlWidth.shortcutRecorder, height: EquinoxDesign.ControlWidth.shortcutRecorderHeight)
                     }
@@ -22,11 +24,12 @@ struct ShortcutsSettingsTab: View {
                     if let shortcutError {
                         SettingsDivider()
                         SettingsFooter(text: shortcutError, style: .error)
+                            .padding(.vertical, SettingsDesign.rowVerticalPadding)
                     }
                 }
             }
 
-            if showsPanelShortcutsSection {
+            if showsPanel {
                 SettingsSection(String(localized: "Panel Shortcuts", bundle: .equinox, comment: "Settings panel shortcuts section")) {
                     shortcutRow(String(localized: "New Event", bundle: .equinox, comment: ""), "⌘N")
                     SettingsDivider()
@@ -37,17 +40,14 @@ struct ShortcutsSettingsTab: View {
                     shortcutRow(String(localized: "Go to Today", bundle: .equinox, comment: "Shortcut cheat sheet"), "T")
                 }
             }
-
-            if !searchText.isEmpty && !showsGlobalShortcutSection && !showsPanelShortcutsSection {
-                settingsSearchEmptyState
-            }
         }
     }
 
     private var showsGlobalShortcutSection: Bool {
         SettingsSearchFilter.matches(
             searchText: searchText,
-            keywords: "Global Shortcut", "Keyboard shortcut", "Show or hide the Equinox panel from anywhere"
+            keywords: "Global Shortcut", "Keyboard shortcut", "Show or hide the Equinox panel from anywhere",
+            "Show or hide Equinox", "Works in any app"
         )
     }
 
@@ -58,33 +58,11 @@ struct ShortcutsSettingsTab: View {
         )
     }
 
-    private var settingsSearchEmptyState: some View {
-        ContentUnavailableView(
-            String(localized: "No Results", bundle: .equinox, comment: "Settings search empty"),
-            systemImage: "magnifyingglass",
-            description: Text(String(localized: "Try a different search term.", bundle: .equinox, comment: ""))
-        )
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, EquinoxDesign.spacingXL)
-    }
-
     private func shortcutRow(_ title: String, _ shortcut: String) -> some View {
         HStack {
             Text(title)
             Spacer()
-            Text(shortcut)
-                .font(EquinoxDesign.monoTimeFont(size: 11))
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .padding(.horizontal, EquinoxDesign.spacingSM)
-                .padding(.vertical, EquinoxDesign.spacingXS)
-                .background {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                        .fill(EquinoxDesign.ColorToken.interactionSubtle)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                                .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth)
-                        }
-                }
+            ShortcutKeycap(shortcut: shortcut)
         }
         .padding(.vertical, SettingsDesign.rowVerticalPadding)
     }
@@ -127,6 +105,7 @@ private final class ShortcutRecorderView: NSView {
     private let name: KeyboardShortcuts.Name
     private let captureButton = ShortcutCaptureButton()
     private let clearButton = NSButton()
+    private lazy var captureTrailing = captureButton.trailingAnchor.constraint(equalTo: trailingAnchor)
     private let reportValidation: (String?) -> Void
 
     init(name: KeyboardShortcuts.Name, reportValidation: @escaping (String?) -> Void) {
@@ -136,7 +115,7 @@ private final class ShortcutRecorderView: NSView {
 
         captureButton.bezelStyle = .rounded
         captureButton.setButtonType(.momentaryPushIn)
-        captureButton.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .medium)
+        captureButton.font = .systemFont(ofSize: NSFont.systemFontSize)
         captureButton.toolTip = String(localized: "Click to record a shortcut", bundle: .equinox, comment: "Shortcut recorder help")
         captureButton.setAccessibilityLabel(String(localized: "Keyboard shortcut", bundle: .equinox, comment: ""))
         captureButton.onCommit = { [weak self] shortcut in
@@ -160,7 +139,7 @@ private final class ShortcutRecorderView: NSView {
             captureButton.leadingAnchor.constraint(equalTo: leadingAnchor),
             captureButton.topAnchor.constraint(equalTo: topAnchor),
             captureButton.bottomAnchor.constraint(equalTo: bottomAnchor),
-            clearButton.leadingAnchor.constraint(equalTo: captureButton.trailingAnchor, constant: EquinoxDesign.spacingXS),
+            captureTrailing,
             clearButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             clearButton.centerYAnchor.constraint(equalTo: centerYAnchor),
             clearButton.widthAnchor.constraint(equalToConstant: EquinoxDesign.toolbarButtonSize),
@@ -181,6 +160,7 @@ private final class ShortcutRecorderView: NSView {
             captureButton.title = shortcut?.description ?? String(localized: "Record Shortcut", bundle: .equinox, comment: "Shortcut recorder empty state")
         }
         clearButton.isHidden = shortcut == nil
+        captureTrailing.constant = clearButton.isHidden ? 0 : -(EquinoxDesign.toolbarButtonSize + EquinoxDesign.spacingXS)
     }
 
     private func commit(_ shortcut: KeyboardShortcuts.Shortcut?) {

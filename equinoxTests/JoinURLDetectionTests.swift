@@ -184,6 +184,23 @@ final class JoinURLDetectionTests: XCTestCase {
         XCTAssertEqual(display, "Dial-in info\nPassword: 1234")
     }
 
+    func testLocationOnlyReplacesTheExactMeetingLinkAndPreservesDirections() throws {
+        let web = try XCTUnwrap(URL(string: "https://zoom.us/j/123?pwd=example"))
+        let native = try XCTUnwrap(URL(string: "zoommtg://zoom.us/join?confno=123&pwd=example"))
+        for value in ["  \(web.absoluteString)\n", native.absoluteString, "Zoom"] {
+            XCTAssertNil(JoinURLPresentation.location(value, joinURL: native, sourceJoinURL: web, showsProvider: false))
+            XCTAssertEqual(JoinURLPresentation.location(value, joinURL: native, sourceJoinURL: web, showsProvider: true), "Zoom")
+        }
+        for value in ["Room 12 · \(web.absoluteString)", "\(web.absoluteString)2", "https://zoom.us/j/123"] {
+            for showsProvider in [false, true] {
+                XCTAssertEqual(JoinURLPresentation.location(value, joinURL: native, sourceJoinURL: web,
+                                                            showsProvider: showsProvider), value)
+            }
+        }
+        XCTAssertEqual(JoinURLPresentation.location(web.absoluteString, joinURL: nil, sourceJoinURL: nil,
+                                                    showsProvider: false), web.absoluteString)
+    }
+
     func testSupplementalEventURLHidesMeetingURLButKeepsIndependentLink() {
         let joinURL = URL(string: "https://zoom.us/j/123456789")!
         let documentURL = URL(string: "https://example.com/agenda")!

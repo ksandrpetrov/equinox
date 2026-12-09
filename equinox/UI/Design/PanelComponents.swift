@@ -45,6 +45,20 @@ extension View {
     }
 }
 
+struct TodayIndicator: View {
+    let metrics: SizeMetrics
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
+            .fill(EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.currentEventBackground))
+            .strokeBorder(
+                EquinoxDesign.ColorToken.present,
+                lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
+            )
+    }
+}
+
 struct PanelButtonStyle: ButtonStyle {
     var isSelected: Bool = false
     var isProminent: Bool = false
@@ -88,6 +102,38 @@ struct PanelButtonStyle: ButtonStyle {
     private func pressScale(isPressed: Bool) -> CGFloat {
         guard isEnabled, isPressed, !reduceMotion else { return 1 }
         return EquinoxDesign.pressScale
+    }
+}
+
+struct ShortcutKeycap: View {
+    let shortcut: String
+    var compact = false
+
+    var body: some View {
+        Text(verbatim: shortcut)
+            .font(.subheadline.weight(.medium).monospacedDigit())
+            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            .padding(.horizontal, compact ? EquinoxDesign.spacingXS : EquinoxDesign.spacingSM)
+            .padding(.vertical, compact ? EquinoxDesign.spacingMicro : EquinoxDesign.spacingXS)
+            .background {
+                let shape = RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
+                shape.fill(EquinoxDesign.ColorToken.interactionSubtle)
+                    .overlay { shape.strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth) }
+            }
+            .fixedSize()
+    }
+}
+
+extension PanelPresentationState.EventAction {
+    var title: String {
+        switch self {
+        case .create: String(localized: "New Event", bundle: .equinox, comment: "Create an event")
+        case .resumeDraft: String(localized: "Resume draft", bundle: .equinox, comment: "Resume the collapsed event form")
+        }
+    }
+
+    var symbol: String {
+        self == .create ? "plus" : "square.and.pencil"
     }
 }
 
@@ -139,7 +185,7 @@ struct PanelIconMenuButton<MenuContent: View>: View {
     }
 }
 
-private func panelIconLabel(
+func panelIconLabel(
     symbol: String,
     isSelected: Bool = false,
     buttonSize: CGFloat

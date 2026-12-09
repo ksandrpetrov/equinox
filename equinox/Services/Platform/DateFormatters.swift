@@ -63,8 +63,8 @@ enum EquinoxFormatters {
         return formatter
     }
 
-    static func timeRange(from start: Date, to end: Date) -> String {
-        "\(shortTime(start)) – \(shortTime(end))"
+    static func timeRange(from start: Date, to end: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+        "\(shortTime(start, timeZone: timeZone)) – \(shortTime(end, timeZone: timeZone))"
     }
 
     static func shortTime(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
@@ -72,7 +72,8 @@ enum EquinoxFormatters {
             .string(from: date)
     }
 
-    static func mediumDateTime(from start: Date, to end: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
+    static func mediumDateTime(from start: Date, to end: Date, timeZone: TimeZone = .autoupdatingCurrent,
+                               splitOvernight: Bool = false) -> String {
         let formatter = formatter(key: "datetime.medium", timeZone: timeZone) {
             $0.dateStyle = .medium
             $0.timeStyle = .short
@@ -80,12 +81,14 @@ enum EquinoxFormatters {
         if formatter.calendar.isSameCivilDay(start, end) {
             return "\(formatter.string(from: start)) – \(shortTime(end, timeZone: timeZone))"
         }
-        return "\(formatter.string(from: start)) – \(formatter.string(from: end))"
+        let separator = splitOvernight ? " –\n" : " – "
+        return formatter.string(from: start) + separator + formatter.string(from: end)
     }
 
-    static func eventInterval(for event: DayEvent, calendar: Calendar) -> String {
+    static func eventInterval(for event: DayEvent, calendar: Calendar, splitOvernight: Bool = false) -> String {
         guard event.isEventAllDay else {
-            return mediumDateTime(from: event.startDate, to: event.endDate, timeZone: calendar.timeZone)
+            return mediumDateTime(from: event.startDate, to: event.endDate, timeZone: calendar.timeZone,
+                                  splitOvernight: splitOvernight)
         }
         let formatter = formatter(key: "date.medium", timeZone: calendar.timeZone) { $0.dateStyle = .medium }
         let lastDay = inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: calendar)
@@ -96,13 +99,38 @@ enum EquinoxFormatters {
     }
 
     static func fullDate(_ day: CalendarDate, locale: Locale = appLocale) -> String {
-        let style = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: civilCalendar, timeZone: .gmt)
+        let style = Date.FormatStyle(date: .complete, time: .omitted, locale: locale, calendar: civilCalendar,
+                                     timeZone: .gmt, capitalizationContext: .beginningOfSentence)
+        return style.format(day.date(in: civilCalendar))
+    }
+
+    static func compactWeekdayDate(_ day: CalendarDate, locale: Locale = appLocale) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt,
+                                     capitalizationContext: .beginningOfSentence)
+            .weekday(.abbreviated).day().month(.abbreviated).year()
         return style.format(day.date(in: civilCalendar))
     }
 
     static func agendaHeader(_ day: CalendarDate, locale: Locale = appLocale) -> String {
         let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt).month(.abbreviated).day()
         return style.format(day.date(in: civilCalendar))
+    }
+
+    static func dateRange(from first: CalendarDate, through last: CalendarDate, locale: Locale = appLocale) -> String {
+        let style = Date.IntervalFormatStyle(date: .abbreviated, time: .omitted, locale: locale, calendar: civilCalendar, timeZone: .gmt)
+        return style.format(first.date(in: civilCalendar)..<last.date(in: civilCalendar))
+    }
+
+    static func agendaDayRange(for event: DayEvent, calendar: Calendar) -> String? {
+        let first = CalendarDate(date: event.startDate, calendar: calendar)
+        let last = CalendarDate(date: inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: calendar),
+                                calendar: calendar)
+        guard first < last else { return nil }
+        let locale = calendar.locale ?? appLocale
+        if first.year != last.year { return dateRange(from: first, through: last, locale: locale) }
+        let style = Date.IntervalFormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt)
+            .month(.abbreviated).day()
+        return style.format(first.date(in: civilCalendar)..<last.date(in: civilCalendar))
     }
 
     static func agendaWeekday(_ day: CalendarDate, locale: Locale = appLocale) -> String {
@@ -118,7 +146,7 @@ enum EquinoxFormatters {
     }
 
     static func weekdaySymbols() -> [String] {
-        formatter(key: "weekday.veryShort") { _ in }.veryShortWeekdaySymbols
+        formatter(key: "weekday.shortStandalone") { _ in }.shortStandaloneWeekdaySymbols
     }
 
     static func relativeTime(until eventStart: Date, from now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String? {
@@ -128,11 +156,15 @@ enum EquinoxFormatters {
         }
         let interval = eventStart.timeIntervalSince(now)
         let minutes = max(1, Int(ceil(interval / 60)))
-        if interval < 60 * 60 {
-            return String(format: String(localized: "in %lld min", bundle: .equinox, comment: "Relative event time"), minutes)
+        if minutes < 60 {
+            return String(format: String(localized: "In %lld min", bundle: .equinox, comment: "Relative event time"), minutes)
         }
-        let hours = minutes / 60
-        return String(format: String(localized: "in %lld h", bundle: .equinox, comment: "Relative event time hours"), hours)
+        let (hours, remainingMinutes) = minutes.quotientAndRemainder(dividingBy: 60)
+        if remainingMinutes == 0 {
+            return String(format: String(localized: "In %lld h", bundle: .equinox, comment: "Relative event time hours"), hours)
+        }
+        return String(format: String(localized: "In %lld h %lld min", bundle: .equinox, comment: "Hours and minutes until an event"),
+                      hours, remainingMinutes)
     }
 
     static func relativeTimeDuringEvent() -> String {

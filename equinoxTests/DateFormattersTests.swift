@@ -2,6 +2,16 @@ import XCTest
 @testable import EquinoxKit
 
 final class DateFormattersTests: XCTestCase {
+    func testAgendaRangeIncludesBothCivilDatesAcrossNewYear() {
+        let first = CalendarDate(year: 2026, monthIndex: 11, day: 31)
+        let last = CalendarDate(year: 2027, monthIndex: 0, day: 2)
+        for language in ["ru_RU", "en_US"] {
+            let label = EquinoxFormatters.dateRange(from: first, through: last, locale: Locale(identifier: language))
+            let numbers = label.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }
+            XCTAssertEqual(numbers, [31, 2026, 2, 2027], label)
+        }
+    }
+
     func testRepeatedEveningUsesTheSameDateForDetailsAndRelativeTime() throws {
         let zone = try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay"))
         let calendar = Calendar.equinoxGregorian(timeZone: zone)
@@ -70,6 +80,7 @@ final class DateFormattersTests: XCTestCase {
         XCTAssertEqual(text.components(separatedBy: date).count - 1, 1)
         XCTAssertTrue(text.contains(EquinoxFormatters.shortTime(start)))
         XCTAssertTrue(text.hasSuffix(EquinoxFormatters.shortTime(end)))
+        XCTAssertEqual(EquinoxFormatters.mediumDateTime(from: start, to: end, splitOvernight: true), text)
     }
 
     func testOvernightEventKeepsBothDates() {
@@ -80,6 +91,10 @@ final class DateFormattersTests: XCTestCase {
         let text = EquinoxFormatters.mediumDateTime(from: start, to: end)
         XCTAssertTrue(text.contains(date.string(from: start)))
         XCTAssertTrue(text.contains(date.string(from: end)))
+        let lines = EquinoxFormatters.mediumDateTime(from: start, to: end, splitOvernight: true).components(separatedBy: "\n")
+        XCTAssertEqual(lines.count, 2)
+        XCTAssertEqual(lines.joined(separator: " "), text)
+        XCTAssertTrue(lines.last?.hasPrefix(date.string(from: end)) == true)
     }
 
     func testExplicitInvalidationReleasesCachedFormatterAndReconfiguresIt() {
@@ -131,7 +146,7 @@ final class DateFormattersTests: XCTestCase {
         let now = Date(timeIntervalSinceReferenceDate: 1_000_000)
         let eventStart = now.addingTimeInterval(15)
         let expected = String(
-            format: String(localized: "in %lld min", bundle: .equinox, comment: "Relative event time"),
+            format: String(localized: "In %lld min", bundle: .equinox, comment: "Relative event time"),
             1
         )
 
@@ -139,6 +154,23 @@ final class DateFormattersTests: XCTestCase {
             EquinoxFormatters.relativeTime(until: eventStart, from: now),
             expected
         )
+    }
+
+    func testAgendaCountdownKeepsMinutesAndRoundsOnceAtTheHourBoundary() {
+        let calendar = Calendar.equinoxGregorian(timeZone: .gmt)
+        let now = Date(timeIntervalSinceReferenceDate: 12 * 3600)
+        let russian = Bundle.equinox.preferredLocalizations.first == "ru"
+        let cases: [(TimeInterval, String, String)] = [
+            (3540, "In 59 min", "Через 59 мин"),
+            (3599, "In 1 h", "Через 1 ч"),
+            (3600, "In 1 h", "Через 1 ч"),
+            (3601, "In 1 h 1 min", "Через 1 ч 1 мин"),
+            (6300, "In 1 h 45 min", "Через 1 ч 45 мин")
+        ]
+        for (seconds, en, ru) in cases {
+            XCTAssertEqual(EquinoxFormatters.relativeTime(until: now.addingTimeInterval(seconds), from: now, calendar: calendar),
+                           russian ? ru : en)
+        }
     }
 
     func testCachedFormattersUseAutoupdatingSystemTimeZone() {

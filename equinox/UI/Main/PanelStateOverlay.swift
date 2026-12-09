@@ -2,10 +2,36 @@ import SwiftUI
 
 enum PanelStateOverlayContent: Equatable {
     case none
+    case shortcutTip
     case permission
     case fetchError(String)
     case noCalendarsSelected
     case noCalendarsAvailable
+
+    @MainActor
+    static func resolve(for appState: AppState) -> Self {
+        let events = appState.events
+        let content = resolve(
+            accessStatus: events.calendarAccessStatus,
+            hasCompletedInitialLoad: events.hasCompletedInitialEventLoad,
+            fetchError: events.lastFetchError,
+            hasCalendars: events.hasCalendars,
+            hasSelectedCalendars: events.hasSelectedCalendars
+        )
+        switch content {
+        case .none where events.hasSelectedCalendars && !appState.preferences.hasSeenShortcutTip
+            && appState.panel.panelFeedback == nil:
+            return .shortcutTip
+        case .fetchError where AgendaContentState.inlineFetchError(for: appState) != nil:
+            return .none
+        case .noCalendarsSelected:
+            // The save confirmation already offers to reveal the hidden calendar.
+            if case .savedToHiddenCalendar = appState.panel.panelFeedback { return .none }
+            return content
+        default:
+            return content
+        }
+    }
 
     static func resolve(
         accessStatus: CalendarAccessStatus,
@@ -26,17 +52,20 @@ enum PanelStateOverlayContent: Equatable {
 
 struct PanelStateOverlay: View {
     @Bindable var appState: AppState
+    let metrics: SizeMetrics
 
     var body: some View {
-        VStack(spacing: EquinoxDesign.spacingSM) {
-            if shouldShowShortcutTip {
-                shortcutTipBanner
-            }
-            switch contentState {
+        VStack(spacing: 0) {
+            switch PanelStateOverlayContent.resolve(for: appState) {
             case .none:
                 EmptyView()
+            case .shortcutTip:
+                shortcutTipBanner
             case .permission:
-                permissionBanner
+                CalendarAccessNotice(appState: appState)
+                    .padding(EquinoxDesign.spacingMD)
+                    .background(EquinoxDesign.ColorToken.surfaceRaised,
+                                in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
             case .fetchError(let error):
                 errorBanner(error)
             case .noCalendarsSelected:
@@ -47,99 +76,32 @@ struct PanelStateOverlay: View {
         }
     }
 
-    private var contentState: PanelStateOverlayContent {
-        PanelStateOverlayContent.resolve(
-            accessStatus: appState.events.calendarAccessStatus,
-            hasCompletedInitialLoad: appState.events.hasCompletedInitialEventLoad,
-            fetchError: appState.events.lastFetchError,
-            hasCalendars: appState.events.hasCalendars,
-            hasSelectedCalendars: appState.events.hasSelectedCalendars
-        )
-    }
-
-    private var shouldShowShortcutTip: Bool {
-        !appState.preferences.hasSeenShortcutTip
-            && appState.events.calendarAccessStatus.isAuthorized
-            && appState.events.lastFetchError == nil
-            && appState.events.hasSelectedCalendars
-    }
-
     private var shortcutTipBanner: some View {
-        HStack(spacing: EquinoxDesign.spacingXS) {
-            Text(String(localized: "New Event ⌘N · Today T · Pin P", bundle: .equinox, comment: "Shortcut tip banner"))
-                .font(.subheadline)
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+        HStack(spacing: EquinoxDesign.spacingSM) {
+            shortcutTip(appState.panel.newEventAction == .create
+                ? String(localized: "Create", bundle: .equinox, comment: "Shortcut to create an event")
+                : String(localized: "Draft", bundle: .equinox, comment: "Shortcut to resume a draft"), key: "⌘N")
+            shortcutTip(String(localized: "Today", bundle: .equinox, comment: ""), key: "T")
+            shortcutTip(appState.isPinned
+                ? String(localized: "Unpin", bundle: .equinox, comment: "Unpin panel shortcut")
+                : String(localized: "Pin", bundle: .equinox, comment: "Pin panel shortcut"), key: "P")
             Spacer(minLength: 0)
-            PanelIconButton(symbol: "xmark", help: String(localized: "Dismiss shortcut tip", bundle: .equinox, comment: "")) {
+            PanelIconButton(symbol: "xmark", help: String(localized: "Dismiss shortcut tip", bundle: .equinox, comment: ""),
+                            buttonSize: metrics.toolbarButtonSize) {
                 appState.preferences.hasSeenShortcutTip = true
             }
         }
-        .padding(.leading, EquinoxDesign.spacingSM)
-        .background(EquinoxDesign.ColorToken.interactionSubtle, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
     }
 
-    private var permissionBanner: some View {
-        VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
-            Label {
-                Text(String(localized: "Calendar access required", bundle: .equinox, comment: "Permission banner title"))
-                    .font(.headline)
-            } icon: {
-                Image(systemName: "calendar.badge.exclamationmark")
-                    .foregroundStyle(EquinoxDesign.ColorToken.warningText)
-            }
-
-            Text(permissionMessage)
-                .font(.callout)
+    private func shortcutTip(_ title: String, key: String) -> some View {
+        HStack(spacing: EquinoxDesign.spacingXS) {
+            Text(title)
+                .font(.subheadline)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: EquinoxDesign.spacingSM) {
-                    permissionActions
-                }
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
-                    permissionActions
-                }
-            }
+            ShortcutKeycap(shortcut: key, compact: true)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(EquinoxDesign.spacingMD)
-        .background {
-            RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous)
-                .fill(EquinoxDesign.ColorToken.semanticOrange.opacity(EquinoxDesign.StateOpacity.warningBannerTint))
-        }
-        .accessibilityElement(children: .contain)
-    }
-
-    private var permissionMessage: String {
-        switch appState.events.calendarAccessStatus {
-        case .notDetermined:
-            String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.", bundle: .equinox, comment: "Permission banner body")
-        case .denied:
-            String(localized: "Calendar access is off. Enable Full Access in System Settings.", bundle: .equinox, comment: "Permission denied banner body")
-        case .restricted:
-            String(localized: "Calendar access is restricted by system policy.", bundle: .equinox, comment: "Permission restricted banner body")
-        case .authorized:
-            ""
-        }
-    }
-
-    @ViewBuilder
-    private var permissionActions: some View {
-        if appState.events.calendarAccessStatus == .notDetermined {
-            Button(String(localized: "Request Access", bundle: .equinox, comment: "")) {
-                appState.requestCalendarAccessIfNeeded()
-            }
-            .buttonStyle(EquinoxButtonStyle(variant: .prominent, size: .small))
-            .fixedSize(horizontal: true, vertical: false)
-        }
-
-        Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
-            appState.openCalendarPrivacySettings()
-        }
-        .buttonStyle(EquinoxButtonStyle(variant: .bordered, size: .small))
-        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityElement(children: .combine)
     }
 
     private func errorBanner(_ message: String) -> some View {
@@ -149,6 +111,7 @@ struct PanelStateOverlay: View {
             actionTitle: String(localized: "Retry", bundle: .equinox, comment: ""),
             action: { appState.events.retryFetchEvents() }
         )
+        .disabled(appState.events.isFetchingEvents)
     }
 
     private func noCalendarsBanner(hasCalendars: Bool) -> some View {

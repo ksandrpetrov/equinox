@@ -7,8 +7,8 @@ struct DayCellView: View {
     var isKeyboardFocused = false
     var selectionNamespace: Namespace.ID?
     let isInCurrentMonth: Bool
-    let isMonthBoundaryStart: Bool
-    let isMonthBoundaryEnd: Bool
+    var showMonthBoundaries = false
+    var eventAction: PanelPresentationState.EventAction = .create
     let eventCount: Int
     let dotColors: [Color]?
     let metrics: SizeMetrics
@@ -17,7 +17,6 @@ struct DayCellView: View {
     let onDoubleClick: () -> Void
 
     @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
     @State private var selectionTrigger = false
@@ -35,6 +34,10 @@ struct DayCellView: View {
         return values.joined(separator: ", ")
     }
 
+    private var showsMonthStart: Bool {
+        showMonthBoundaries && !isInCurrentMonth && date.day == 1 && date.isValid
+    }
+
     var body: some View {
         let accessibilityDateLabel = EquinoxFormatters.fullDate(date, locale: calendar.locale ?? .autoupdatingCurrent)
         Button(action: {
@@ -46,11 +49,7 @@ struct DayCellView: View {
                     .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
                     .overlay {
                         if isToday && !isSelected {
-                            RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                                .strokeBorder(
-                                    EquinoxDesign.ColorToken.present,
-                                    lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
-                                )
+                            TodayIndicator(metrics: metrics)
                         }
                     }
 
@@ -58,14 +57,13 @@ struct DayCellView: View {
                     selectedBackground
                         .transition(.identity)
                 }
-
-                Text("\(date.day)")
-                    .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: isToday || isSelected))
+            }
+            .frame(width: showsMonthStart ? nil : metrics.cellSize, height: metrics.cellSize)
+            .overlay {
+                dayLabel
                     .foregroundStyle(textColor)
-                    .contentTransition(.numericText())
                     .padding(.bottom, dotColors == nil ? 0 : metrics.dayMarkerInset)
             }
-            .frame(width: metrics.cellSize, height: metrics.cellSize)
             .overlay(alignment: .bottom) {
                 dotRow
             }
@@ -76,22 +74,6 @@ struct DayCellView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-            .overlay(alignment: .leading) {
-                if isMonthBoundaryStart {
-                    Rectangle()
-                        .fill(EquinoxDesign.ColorToken.monthBoundary)
-                        .opacity(EquinoxDesign.StateOpacity.monthBoundary)
-                        .frame(width: EquinoxDesign.monthBoundaryWidth)
-                }
-            }
-            .overlay(alignment: .trailing) {
-                if isMonthBoundaryEnd {
-                    Rectangle()
-                        .fill(EquinoxDesign.ColorToken.monthBoundary)
-                        .opacity(EquinoxDesign.StateOpacity.monthBoundary)
-                        .frame(width: EquinoxDesign.monthBoundaryWidth)
-                }
-            }
             .contentShape(Rectangle())
             .animation(EquinoxDesign.animation(EquinoxDesign.hoverAnimation, reduceMotion: reduceMotion), value: isHovered)
         }
@@ -107,7 +89,7 @@ struct DayCellView: View {
             Button {
                 if date.isValid { onDoubleClick() }
             } label: {
-                Label(String(localized: "New Event", bundle: .equinox, comment: "Day cell context action"), systemImage: "plus")
+                Label(eventAction.title, systemImage: eventAction.symbol)
             }
             .disabled(!date.isValid)
         }
@@ -115,11 +97,33 @@ struct DayCellView: View {
         .accessibilityLabel(accessibilityDateLabel)
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(
-            String(localized: "Use the New Event action to create an event.", bundle: .equinox, comment: "Day cell hint")
+            eventAction == .create
+                ? String(localized: "Use the New Event action to create an event.", bundle: .equinox, comment: "Day cell hint")
+                : String(localized: "Resume the draft on its original date.", bundle: .equinox, comment: "Day cell hint for a collapsed draft")
         )
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .accessibilityAction(named: Text(String(localized: "New Event", bundle: .equinox, comment: "Day cell accessibility action"))) {
+        .accessibilityAction(named: Text(eventAction.title)) {
             if date.isValid { onDoubleClick() }
+        }
+    }
+
+    @ViewBuilder
+    private var dayLabel: some View {
+        let numeral = Text("\(date.day)")
+            .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: isToday || isSelected))
+            .contentTransition(.numericText())
+        if showsMonthStart {
+            let dateLabel = Text(EquinoxFormatters.agendaHeader(date, locale: calendar.locale ?? .autoupdatingCurrent))
+                .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
+            ViewThatFits(in: .horizontal) {
+                dateLabel
+                dateLabel.fontWidth(.condensed)
+                numeral
+            }
+            .lineLimit(1)
+            .padding(.horizontal, EquinoxDesign.spacingMicro)
+        } else {
+            numeral
         }
     }
 
@@ -169,11 +173,12 @@ struct DayCellView: View {
                     Text(String(localized: "99+", bundle: .equinox, comment: "Day marker when the full event count cannot fit"))
                 }
             }
-            .font(EquinoxDesign.microFont())
-            .foregroundStyle(textColor)
+            .font(EquinoxDesign.calendarEventCountFont)
+            .foregroundStyle(isSelected || isToday ? textColor : EquinoxDesign.ColorToken.textSecondary)
             .lineLimit(1)
-            .padding(.horizontal, EquinoxDesign.spacingXS)
+            .padding(.horizontal, EquinoxDesign.spacingMicro)
             .frame(height: EquinoxDesign.eventMarkerRowHeight)
+            .padding(.bottom, EquinoxDesign.spacingMicro)
             .accessibilityHidden(true)
         }
     }
@@ -183,6 +188,11 @@ struct DayCellView: View {
             ForEach(Array(colors.prefix(limit).enumerated()), id: \.offset) { _, color in
                 Circle()
                     .fill(isSelected ? EquinoxDesign.onAccentForeground : color)
+                    .overlay {
+                        if !isSelected {
+                            Circle().stroke(CalendarMarkerOutline(color: color), lineWidth: EquinoxDesign.selectionStrokeWidth)
+                        }
+                    }
                     .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
             }
             if eventCount > 3 { eventCountLabel }

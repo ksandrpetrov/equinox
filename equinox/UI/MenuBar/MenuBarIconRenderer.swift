@@ -8,6 +8,7 @@ struct MenuBarIconView: View {
     var forPreview = false
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.displayScale) private var displayScale
 
     private var ink: Color {
         if forPreview {
@@ -17,14 +18,12 @@ struct MenuBarIconView: View {
     }
 
     private var outline: Bool { iconStyle == .classic }
-    private var plain: Bool { iconStyle == .compact }
     private var meeting: Bool { showMeetingIndicator && shouldShowMeetingIndicator }
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: MenuBarDesign.meetingSpacing) {
             if meeting {
-                MenuBarMeetingGlyph(filled: iconStyle != .minimal)
-                    .padding(.leading, MenuBarDesign.meetingLeadingPadding)
+                MenuBarMeetingGlyph()
             }
             dateBadge
         }
@@ -34,24 +33,31 @@ struct MenuBarIconView: View {
 
     @ViewBuilder
     private var dateBadge: some View {
-        let textView = Text(text)
-            .font(MenuBarDesign.dateFont(minimal: iconStyle == .minimal))
-            .padding(.horizontal, outline ? MenuBarDesign.classicBadgeHorizontalPadding : MenuBarDesign.badgeHorizontalPadding)
+        // Reserve two digits even on the first of the month, without constraining a localized date.
+        let textView = ZStack {
+            Text(verbatim: "00").hidden().accessibilityHidden(true)
+            Text(verbatim: text)
+        }
+        .font(MenuBarDesign.dateFont(style: iconStyle))
+        .fixedSize()
 
-        if plain {
+        switch iconStyle {
+        case .compact:
             textView
-        } else if outline {
+        case .classic:
             textView
+                .padding(.horizontal, MenuBarDesign.classicBadgeHorizontalPadding)
                 .padding(.vertical, MenuBarDesign.classicBadgeVerticalPadding)
                 .background {
                     RoundedRectangle(cornerRadius: MenuBarDesign.badgeRadius, style: .continuous)
-                        .strokeBorder(ink, lineWidth: MenuBarDesign.classicBadgeOutlineWidth)
+                        .strokeBorder(ink, lineWidth: max(EquinoxDesign.hairlineWidth, 1 / displayScale))
                 }
-        } else {
+        case .minimal:
             ZStack {
                 RoundedRectangle(cornerRadius: MenuBarDesign.badgeRadius, style: .continuous)
                     .fill(ink)
                 textView
+                    .padding(.horizontal, MenuBarDesign.badgeHorizontalPadding)
                     .blendMode(.destinationOut)
             }
             .compositingGroup()
@@ -62,13 +68,11 @@ struct MenuBarIconView: View {
 /// Shared meeting indicator glyph so the menu bar icon and hidden-icon fallback
 /// stay visually identical. Rendered as a template so the system tints it.
 struct MenuBarMeetingGlyph: View {
-    var filled: Bool = true
-
     var body: some View {
-        Image(systemName: filled ? "video.fill" : "video")
+        Image(systemName: "video.fill")
             .font(MenuBarDesign.meetingIconFont())
             .symbolRenderingMode(.monochrome)
-            .frame(width: MenuBarDesign.meetingIconSize, height: MenuBarDesign.meetingIconSize)
+            .fixedSize()
     }
 }
 
@@ -136,7 +140,7 @@ struct MenuBarIconRenderer {
     @MainActor
     static func hiddenDateFallbackImage(scale: CGFloat) -> NSImage? {
         let view = Image(systemName: "calendar")
-            .font(MenuBarDesign.meetingIconFont())
+            .font(.body.weight(.medium))
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(MenuBarDesign.templateInk)
             .frame(height: MenuBarDesign.barHeight)
@@ -169,34 +173,24 @@ struct MenuBarIconRenderer {
     }
 
     @MainActor
-    static func previewImage(text: String, prefs: PreferencesStore, colorScheme: ColorScheme) -> NSImage? {
-        previewImage(
-            text: text,
-            iconStyle: MenuBarIconStyle(rawValue: prefs.menuBarIconType) ?? .minimal,
-            showMeetingIndicator: prefs.showMeetingIndicator,
-            colorScheme: colorScheme
-        )
-    }
-
-    @MainActor
-    static func previewImage(text: String, iconStyle: MenuBarIconStyle, showMeetingIndicator: Bool, colorScheme: ColorScheme) -> NSImage? {
+    static func previewImage(text: String, iconStyle: MenuBarIconStyle, colorScheme: ColorScheme, scale: CGFloat) -> NSImage? {
         let view = MenuBarIconView(
             text: text,
             iconStyle: iconStyle,
-            showMeetingIndicator: showMeetingIndicator,
+            showMeetingIndicator: false,
             shouldShowMeetingIndicator: false,
             forPreview: true
         )
         .padding(.horizontal, MenuBarDesign.previewHorizontalPadding)
         .padding(.vertical, MenuBarDesign.previewVerticalPadding)
-        return rasterize(view, colorScheme: colorScheme, scale: NSScreen.main?.backingScaleFactor ?? 2)
+        return rasterize(view, colorScheme: colorScheme, scale: scale)
     }
 
     /// Rasterizes a view at the display's pixel scale so text stays crisp in the
     /// menu bar instead of being rendered at 1x and upscaled by the system.
     @MainActor
     private static func rasterize(_ view: some View, colorScheme: ColorScheme, scale: CGFloat) -> NSImage? {
-        let renderer = ImageRenderer(content: view.environment(\.colorScheme, colorScheme))
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, colorScheme).environment(\.displayScale, scale))
         renderer.isOpaque = false
         renderer.scale = scale
         guard let cgImage = renderer.cgImage else { return nil }

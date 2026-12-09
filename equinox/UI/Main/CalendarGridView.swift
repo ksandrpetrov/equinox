@@ -4,51 +4,42 @@ struct CalendarGridView: View {
     @Bindable var appState: AppState
     let metrics: SizeMetrics
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.isEnabled) private var isEnabled
     @FocusState private var isGridFocused: Bool
     @Namespace private var daySelection
 
-    private var prefs: PreferencesStore { appState.preferences }
-    private var numRows: Int { prefs.calendarRowCount }
-
-    private var gridDates: [CalendarDate] {
-        appState.events.visibleGridDates
-    }
-
-    private var dowSymbols: [String] {
-        let base = EquinoxFormatters.weekdaySymbols()
-        return (0..<7).map { col in
-            base[weekdayForColumn(startDOW: prefs.weekStartWeekday, col: col)]
-        }
-    }
-
     var body: some View {
-        VStack(spacing: EquinoxDesign.spacingXS) {
-            weekdayHeaderRow
-                .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
-
-            gridBody
-                .background { highlightedColumns }
-                .animation(
-                    EquinoxDesign.animation(EquinoxDesign.expandAnimation, reduceMotion: reduceMotion),
-                    value: appState.events.selectedDate.julian
-                )
-                .transaction(value: appState.events.monthDate.julian) { transaction in
-                    transaction.disablesAnimations = true
-                }
+        let calendar = appState.displayCalendar
+        let selectedDate = appState.events.selectedDate
+        let eventAction = appState.panel.newEventAction
+        CalendarGridContent(
+            prefs: appState.preferences, metrics: metrics, gridDates: appState.events.visibleGridDates,
+            month: appState.events.monthDate, selectedDate: selectedDate
+        ) { date, inMonth in
+            let events = appState.events.events(for: date)
+            // An empty marker row reserves the same baseline as a day with events.
+            let dots: [Color]? = appState.preferences.showEventDots
+                ? DayEvent.makeSwiftUIDotColors(for: events) ?? []
+                : nil
+            return DayCellView(
+                date: date,
+                isToday: date.isSameCalendarDay(as: appState.events.todayDate),
+                isSelected: date.isSameCalendarDay(as: selectedDate),
+                isKeyboardFocused: isGridFocused && date.isSameCalendarDay(as: selectedDate),
+                selectionNamespace: daySelection,
+                isInCurrentMonth: inMonth,
+                showMonthBoundaries: appState.preferences.showMonthBoundaries,
+                eventAction: eventAction,
+                eventCount: events.count,
+                dotColors: dots,
+                metrics: metrics,
+                calendar: calendar,
+                onSelect: {
+                    appState.selectDate(date)
+                    isGridFocused = true
+                },
+                onDoubleClick: { appState.presentNewEvent(on: date) }
+            )
         }
-        .overlay(alignment: .leading) {
-            if prefs.showWeeks {
-                Rectangle()
-                    .fill(EquinoxDesign.ColorToken.separator)
-                    .frame(width: EquinoxDesign.hairlineWidth)
-                    .frame(width: metrics.weekColumnWidth, alignment: .trailing)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .padding(EquinoxDesign.spacingXS)
         .focusable()
         .focused($isGridFocused)
         .focusEffectDisabled()
@@ -65,138 +56,12 @@ struct CalendarGridView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(String(localized: "Calendar grid", bundle: .equinox, comment: ""))
         .accessibilityHint(
-            String(
-                localized: "Use arrow keys to move between days. Hold Option for months and Shift-Option for years. Press Return to create an event.",
-                bundle: .equinox, comment: "Calendar grid keyboard hint"
-            )
+            eventAction == .create
+                ? String(localized: "Use arrow keys to move between days. Hold Option for months and Shift-Option for years. Press Return to create an event.",
+                         bundle: .equinox, comment: "Calendar grid keyboard hint")
+                : String(localized: "Use arrow keys to move between days. Hold Option for months and Shift-Option for years. Press Return to resume the draft.",
+                         bundle: .equinox, comment: "Calendar grid keyboard hint with a collapsed draft")
         )
-    }
-
-    private var weekdayHeaderRow: some View {
-        HStack(spacing: 0) {
-            if prefs.showWeeks {
-                weekNumberHeader
-            }
-            ForEach(Array(dowSymbols.enumerated()), id: \.offset) { index, symbol in
-                Text(symbol.uppercased())
-                    .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
-                    .foregroundStyle(isHighlighted(index) ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
-                    .frame(maxWidth: .infinity)
-            }
-        }
-    }
-
-    private func isHighlighted(_ column: Int) -> Bool {
-        prefs.isWeekdayHighlighted(column, weekStartWeekday: prefs.weekStartWeekday)
-    }
-
-    private var highlightedColumns: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<7, id: \.self) { column in
-                let leading = column == 0 || !isHighlighted(column - 1) ? metrics.cellRadius : 0
-                let trailing = column == 6 || !isHighlighted(column + 1) ? metrics.cellRadius : 0
-                UnevenRoundedRectangle(
-                    topLeadingRadius: leading, bottomLeadingRadius: leading,
-                    bottomTrailingRadius: trailing, topTrailingRadius: trailing
-                )
-                .fill(isHighlighted(column) ? EquinoxDesign.ColorToken.weekendTint : .clear)
-            }
-        }
-        .padding(.leading, prefs.showWeeks ? metrics.weekColumnWidth : 0)
-        .opacity(EquinoxDesign.StateOpacity.weekendHighlight)
-        .accessibilityHidden(true)
-    }
-
-    private var gridBody: some View {
-        let gridDates = gridDates
-        let calendar = appState.displayCalendar
-        return VStack(spacing: EquinoxDesign.spacingXS) {
-            ForEach(0..<numRows, id: \.self) { row in
-                HStack(spacing: 0) {
-                    if prefs.showWeeks {
-                        weekNumberCell(row: row, gridDates: gridDates)
-                            .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
-                    }
-                    ForEach(0..<7, id: \.self) { col in
-                        let index = row * 7 + col
-                        let date = gridDates[index]
-                        let events = appState.events.events(for: date)
-                        // An empty row reserves the same baseline as a day with events.
-                        let dots: [Color]? = prefs.showEventDots
-                            ? DayEvent.makeSwiftUIDotColors(for: events) ?? []
-                            : nil
-                        let (boundaryStart, boundaryEnd) = monthBoundaryFlags(for: date, col: col, row: row, gridDates: gridDates)
-                        DayCellView(
-                            date: date,
-                            isToday: date.isSameCalendarDay(as: appState.events.todayDate),
-                            isSelected: date.isSameCalendarDay(as: appState.events.selectedDate),
-                            isKeyboardFocused: isGridFocused
-                                && date.isSameCalendarDay(as: appState.events.selectedDate),
-                            selectionNamespace: daySelection,
-                            isInCurrentMonth: date.monthIndex == appState.events.monthDate.monthIndex
-                                && date.year == appState.events.monthDate.year,
-                            isMonthBoundaryStart: boundaryStart && !(prefs.showWeeks && col == 0),
-                            isMonthBoundaryEnd: boundaryEnd,
-                            eventCount: events.count,
-                            dotColors: dots,
-                            metrics: metrics,
-                            calendar: calendar,
-                            onSelect: {
-                                appState.selectDate(date)
-                                isGridFocused = true
-                            },
-                            onDoubleClick: {
-                                appState.presentNewEvent(on: date)
-                            }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private var weekNumberHeader: some View {
-        Text("#")
-            .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
-            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            .frame(width: metrics.weekColumnWidth)
-            .accessibilityLabel(String(localized: "Week number", bundle: .equinox, comment: "Calendar week column header"))
-    }
-
-    private func weekNumberCell(row: Int, gridDates: [CalendarDate]) -> some View {
-        let mondayColumn = columnForWeekday(startDOW: prefs.weekStartWeekday, dow: 1)
-        let weekDate = gridDates[row * 7 + mondayColumn]
-        let weekNumber = CalendarDate.weekOfYear(
-            year: weekDate.year,
-            monthIndex: weekDate.monthIndex,
-            day: weekDate.day
-        )
-        let rowDates = gridDates[(row * 7)..<(row * 7 + 7)]
-        let isSelectedWeek = rowDates.contains(appState.events.selectedDate)
-
-        return Text("\(weekNumber)")
-            .font(EquinoxDesign.weekNumberFont(size: metrics.fontSize))
-            .foregroundStyle(
-                isSelectedWeek
-                    ? EquinoxDesign.ColorToken.actionText
-                    : EquinoxDesign.ColorToken.textSecondary
-            )
-            .contentTransition(.numericText())
-            .padding(.bottom, prefs.showEventDots ? metrics.dayMarkerInset : 0)
-            .frame(width: metrics.weekColumnWidth, height: metrics.cellSize)
-            .background {
-                if isSelectedWeek {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                        .fill(EquinoxDesign.ColorToken.accentSoft)
-                        .padding(EquinoxDesign.spacingMicro)
-                }
-            }
-            .accessibilityLabel(
-                String(
-                    format: String(localized: "Week %lld", bundle: .equinox, comment: "Calendar week number"),
-                    Int64(weekNumber)
-                )
-            )
     }
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
@@ -240,16 +105,191 @@ struct CalendarGridView: View {
         }
         return .ignored
     }
+}
 
-    private func monthBoundaryFlags(for date: CalendarDate, col: Int, row: Int, gridDates: [CalendarDate]) -> (Bool, Bool) {
+/// The settings sample uses the same columns and day geometry without taking keyboard focus.
+struct CalendarGridContent<Day: View>: View {
+    let prefs: PreferencesStore
+    let metrics: SizeMetrics
+    let gridDates: [CalendarDate]
+    let month: CalendarDate
+    let selectedDate: CalendarDate
+    let dayCell: (CalendarDate, Bool) -> Day
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    private var dowSymbols: [String] {
+        let base = EquinoxFormatters.weekdaySymbols()
+        return (0..<7).map { col in
+            base[weekdayForColumn(startDOW: prefs.weekStartWeekday, col: col)]
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            weekdayHeaderRow
+                .padding(.vertical, EquinoxDesign.spacingXS)
+                .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
+
+            gridBody
+                .animation(
+                    EquinoxDesign.animation(EquinoxDesign.expandAnimation, reduceMotion: reduceMotion),
+                    value: selectedDate.julian
+                )
+                .transaction(value: month.julian) { transaction in
+                    transaction.disablesAnimations = true
+                }
+        }
+        .background { highlightedColumns }
+        .overlay(alignment: .leading) {
+            if prefs.showWeeks {
+                Rectangle()
+                    .fill(EquinoxDesign.ColorToken.separator)
+                    .frame(width: EquinoxDesign.hairlineWidth)
+                    .frame(width: metrics.weekColumnWidth, alignment: .trailing)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
+        .padding([.horizontal, .bottom], EquinoxDesign.spacingXS)
+    }
+
+    private var weekdayHeaderRow: some View {
+        HStack(spacing: 0) {
+            if prefs.showWeeks {
+                weekNumberHeader
+            }
+            ForEach(Array(dowSymbols.enumerated()), id: \.offset) { index, symbol in
+                Text(symbol.uppercased())
+                    .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
+                    .foregroundStyle(isHighlighted(index) ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
+                    .frame(maxWidth: .infinity)
+            }
+        }
+    }
+
+    private func isHighlighted(_ column: Int) -> Bool {
+        prefs.isWeekdayHighlighted(column, weekStartWeekday: prefs.weekStartWeekday)
+    }
+
+    private var highlightedColumns: some View {
+        HStack(spacing: 0) {
+            ForEach(0..<7, id: \.self) { column in
+                let leading = column == 0 || !isHighlighted(column - 1) ? metrics.cellRadius : 0
+                let trailing = column == 6 || !isHighlighted(column + 1) ? metrics.cellRadius : 0
+                UnevenRoundedRectangle(
+                    topLeadingRadius: leading, bottomLeadingRadius: leading,
+                    bottomTrailingRadius: trailing, topTrailingRadius: trailing
+                )
+                .fill(isHighlighted(column) ? EquinoxDesign.ColorToken.weekendTint : .clear)
+            }
+        }
+        .padding(.leading, prefs.showWeeks ? metrics.weekColumnWidth : 0)
+        .opacity(EquinoxDesign.StateOpacity.weekendHighlight)
+        .accessibilityHidden(true)
+    }
+
+    private var gridBody: some View {
+        VStack(spacing: EquinoxDesign.spacingXS) {
+            ForEach(0..<(gridDates.count / 7), id: \.self) { row in
+                HStack(spacing: 0) {
+                    if prefs.showWeeks {
+                        weekNumberCell(row: row)
+                            .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
+                    }
+                    ForEach(0..<7, id: \.self) { col in
+                        let index = row * 7 + col
+                        let date = gridDates[index]
+                        let inMonth = date.monthIndex == month.monthIndex && date.year == month.year
+                        dayCell(date, inMonth)
+                            .background {
+                                if prefs.showMonthBoundaries {
+                                    monthBoundary(at: index, row: row, column: col)
+                                }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
+    // Both sides contribute half the divider, including when a ten-week grid spans three months.
+    private func monthBoundary(at index: Int, row: Int, column: Int) -> some View {
+        let date = gridDates[index]
         let flags = monthGridBoundaryFlags(
-            for: date,
-            monthIndex: appState.events.monthDate.monthIndex,
-            col: col,
-            row: row,
-            gridDates: gridDates,
-            showMonthBoundaries: prefs.showMonthBoundaries
+            for: date, monthIndex: date.monthIndex, col: column, row: row,
+            gridDates: gridDates, showMonthBoundaries: prefs.showMonthBoundaries
         )
-        return (flags.start, flags.end)
+        let line = Rectangle().fill(contrast == .increased
+            ? EquinoxDesign.ColorToken.textSecondary : EquinoxDesign.ColorToken.monthBoundary)
+        let width = EquinoxDesign.monthBoundaryWidth
+        let halfGap = EquinoxDesign.spacingXS / 2
+        return ZStack {
+            if flags.start && column > 0 {
+                line.frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if flags.end && column < 6 {
+                line.frame(width: width).frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            if index >= 7 && gridDates[index - 7].monthIndex != date.monthIndex {
+                line.frame(height: width).frame(maxHeight: .infinity, alignment: .top)
+            }
+            if index + 7 < gridDates.count && gridDates[index + 7].monthIndex != date.monthIndex {
+                line.frame(height: width).frame(maxHeight: .infinity, alignment: .bottom)
+            }
+        }
+        .opacity(contrast == .increased ? 1 : EquinoxDesign.StateOpacity.monthBoundary)
+        .padding(.top, row == 0 ? 0 : -halfGap)
+        .padding(.bottom, index + 7 < gridDates.count ? -halfGap : 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private var weekNumberHeader: some View {
+        Text("#")
+            .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .frame(width: metrics.weekColumnWidth)
+            .accessibilityLabel(String(localized: "Week number", bundle: .equinox, comment: "Calendar week column header"))
+    }
+
+    private func weekNumberCell(row: Int) -> some View {
+        let mondayColumn = columnForWeekday(startDOW: prefs.weekStartWeekday, dow: 1)
+        let weekDate = gridDates[row * 7 + mondayColumn]
+        let weekNumber = CalendarDate.weekOfYear(
+            year: weekDate.year,
+            monthIndex: weekDate.monthIndex,
+            day: weekDate.day
+        )
+        let rowDates = gridDates[(row * 7)..<(row * 7 + 7)]
+        let isSelectedWeek = rowDates.contains(selectedDate)
+
+        return Text("\(weekNumber)")
+            .font(EquinoxDesign.weekNumberFont(size: metrics.fontSize))
+            .foregroundStyle(
+                isSelectedWeek
+                    ? EquinoxDesign.ColorToken.actionText
+                    : EquinoxDesign.ColorToken.textSecondary
+            )
+            .contentTransition(.numericText())
+            .frame(width: metrics.weekColumnWidth)
+            .padding(.vertical, EquinoxDesign.spacingMicro)
+            .background {
+                if isSelectedWeek {
+                    RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
+                        .fill(EquinoxDesign.ColorToken.accentSoft)
+                        .padding(.horizontal, EquinoxDesign.spacingMicro)
+                }
+            }
+            .padding(.bottom, prefs.showEventDots ? metrics.dayMarkerInset : 0)
+            .frame(height: metrics.cellSize)
+            .accessibilityLabel(
+                String(
+                    format: String(localized: "Week %lld", bundle: .equinox, comment: "Calendar week number"),
+                    Int64(weekNumber)
+                )
+            )
     }
 }

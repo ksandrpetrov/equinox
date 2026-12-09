@@ -104,12 +104,6 @@ struct AgendaHorizonControl: View {
     }
 }
 
-enum AgendaTimelineEmphasis {
-    case none
-    case next
-    case current
-}
-
 struct AgendaTimelineMarker: View {
     let calendarColor: Color
     let emphasis: AgendaTimelineEmphasis
@@ -131,6 +125,8 @@ struct AgendaEventCard: View {
     let metrics: SizeMetrics
     let showLocation: Bool
     let now: Date
+    let calendar: Calendar
+    var showsCalendarName = false
     var isFocusedEvent = false
     var onTap: (() -> Void)? = nil
 
@@ -148,8 +144,9 @@ struct AgendaEventCard: View {
     }
 
     private var visibleLocation: String? {
-        guard showLocation, let location = event.location, !location.isEmpty else { return nil }
-        return location
+        guard showLocation else { return nil }
+        return JoinURLPresentation.location(event.location, joinURL: event.joinURL,
+                                            sourceJoinURL: event.sourceJoinURL, showsProvider: true)
     }
 
     var body: some View {
@@ -205,64 +202,90 @@ struct AgendaEventCard: View {
         }
     }
 
-    @ViewBuilder
+    private var startsBeforeSlot: Bool { event.startDate < event.slotStartDate }
+    private var endsAfterSlot: Bool { event.endDate > event.slotEndDate }
+
     private var timeColumn: some View {
-        if event.displaysAsAllDay {
-            Text(String(localized: "All-day", bundle: .equinox, comment: ""))
-                .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .lineLimit(1)
-                .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaTimeFontSize)
-                .frame(width: metrics.agendaTimeColumnWidth, alignment: .center)
-        } else {
-            VStack(alignment: .center, spacing: EquinoxDesign.spacingMicro) {
-                Text(EquinoxFormatters.shortTime(event.slotStartDate))
+        VStack(spacing: EquinoxDesign.spacingMicro) {
+            if event.displaysAsAllDay {
+                Text(String(localized: "All-day", bundle: .equinox, comment: ""))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            } else {
+                let labels = timedLabels
+                Text(verbatim: labels.time)
                     .foregroundStyle(.primary)
-                Text(EquinoxFormatters.shortTime(event.slotEndDate))
+                Text(verbatim: labels.subtitle)
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
-            .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
-            .lineLimit(1)
-            .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaTimeFontSize)
-            .frame(width: metrics.agendaTimeColumnWidth, alignment: .center)
         }
+        .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
+        .lineLimit(1)
+        .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaTimeFontSize)
+        .frame(width: metrics.agendaTimeColumnWidth)
+    }
+
+    private var timedLabels: (time: String, subtitle: String) {
+        func time(_ date: Date) -> String { EquinoxFormatters.shortTime(date, timeZone: calendar.timeZone) }
+        // A day boundary inside an event isn't its actual start or end.
+        if startsBeforeSlot && !endsAfterSlot {
+            return (time(event.slotEndDate), String(localized: "Ends", bundle: .equinox, comment: "Last day of an overnight event"))
+        }
+        if endsAfterSlot && !startsBeforeSlot {
+            return (time(event.slotStartDate), String(localized: "Starts", bundle: .equinox, comment: "First day of an overnight event"))
+        }
+        return (time(event.slotStartDate), time(event.slotEndDate))
     }
 
     private var eventContent: some View {
-        VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
-                Text(event.title)
-                    .font(
-                        EquinoxDesign.agendaEventTitleFont(
-                            size: metrics.agendaEventTitleFontSize,
-                            emphasized: isHappeningNow || isFocusedEvent
-                        )
-                    )
-                    .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
-                    .strikethrough(isDeclined)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .layoutPriority(1)
-                Spacer(minLength: 0)
-                relativeTimeLabel
-                    .fixedSize(horizontal: true, vertical: false)
-                    .layoutPriority(2)
-            }
+        let relative = relativeTimeString
+        let details = secondaryDetails
+        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+            Text(event.title)
+                .font(EquinoxDesign.agendaEventTitleFont(
+                    size: metrics.agendaEventTitleFontSize,
+                    emphasized: isHappeningNow || isFocusedEvent
+                ))
+                .foregroundStyle(isDeclined || temporalState == .past ? EquinoxDesign.ColorToken.textSecondary : .primary)
+                .strikethrough(isDeclined)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
 
-            secondaryDetails
+            if relative != nil || details != nil {
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                    if let relative {
+                        AgendaRelativeTimeLabel(text: relative, emphasis: timelineEmphasis)
+                    }
+                    if let details {
+                        if relative != nil { Text(verbatim: "·") }
+                        ViewThatFits(in: .horizontal) {
+                            if let secondary = details.secondary {
+                                Text(verbatim: "\(details.primary) · \(secondary)").fixedSize()
+                            }
+                            Text(verbatim: details.primary)
+                                .truncationMode(details.primary == event.calendarTitle ? .middle : .tail)
+                        }
+                    }
+                }
                 .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .lineLimit(1)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder
-    private var secondaryDetails: some View {
-        if differentiateWithoutColor && !event.calendarTitle.isEmpty {
-            Label([event.calendarTitle, visibleLocation].compactMap { $0 }.joined(separator: " · "), systemImage: "calendar")
-        } else if let location = visibleLocation {
-            Label([location, event.calendarTitle].filter { !$0.isEmpty }.joined(separator: " · "), systemImage: "mappin")
+    private var secondaryDetails: (primary: String, secondary: String?)? {
+        let name = (showsCalendarName || differentiateWithoutColor) && !event.calendarTitle.isEmpty
+            ? event.calendarTitle : nil
+        let location = visibleLocation.flatMap { $0 == name ? nil : $0 }
+        let span = event.displaysAsAllDay && (startsBeforeSlot || endsAfterSlot)
+            ? EquinoxFormatters.agendaDayRange(for: event, calendar: calendar) : nil
+        if differentiateWithoutColor, let name {
+            return (name, span ?? location)
         }
+        if let span { return (span, location ?? name) }
+        if let location { return (location, name) }
+        return name.map { ($0, nil) }
     }
 
     private var eventAccessibilityLabel: String {
@@ -270,7 +293,7 @@ struct AgendaEventCard: View {
         if !event.calendarTitle.isEmpty {
             parts.append(event.calendarTitle)
         }
-        if let location = visibleLocation {
+        if let location = visibleLocation, location != event.calendarTitle {
             parts.append(location)
         }
         if let status = event.participationStatus {
@@ -284,7 +307,7 @@ struct AgendaEventCard: View {
 
     private var eventHelp: String {
         var parts = [event.title, timeRangeString]
-        if let location = visibleLocation { parts.append(location) }
+        if let location = visibleLocation, location != event.calendarTitle { parts.append(location) }
         if !event.calendarTitle.isEmpty {
             parts.append(event.calendarTitle)
         }
@@ -292,8 +315,11 @@ struct AgendaEventCard: View {
     }
 
     private var timeRangeString: String {
+        if startsBeforeSlot || endsAfterSlot {
+            return EquinoxFormatters.eventInterval(for: event, calendar: calendar)
+        }
         if event.displaysAsAllDay { return String(localized: "All-day", bundle: .equinox, comment: "") }
-        return EquinoxFormatters.timeRange(from: event.slotStartDate, to: event.slotEndDate)
+        return EquinoxFormatters.timeRange(from: event.slotStartDate, to: event.slotEndDate, timeZone: calendar.timeZone)
     }
 
     private var relativeTimeString: String? {
@@ -301,7 +327,7 @@ struct AgendaEventCard: View {
         case .ongoing:
             return EquinoxFormatters.relativeTimeDuringEvent()
         case .upcoming:
-            return EquinoxFormatters.relativeTime(until: event.slotStartDate, from: now)
+            return EquinoxFormatters.relativeTime(until: event.slotStartDate, from: now, calendar: calendar)
         case .notApplicable, .past:
             return nil
         }
@@ -323,16 +349,5 @@ struct AgendaEventCard: View {
 
     private var isJoinUrgent: Bool {
         MeetingIndicator.isJoinActionUrgent(event, now: now)
-    }
-
-    @ViewBuilder
-    private var relativeTimeLabel: some View {
-        if isHappeningNow {
-            AgendaNowLabel()
-        } else if let relative = relativeTimeString {
-            Text(relative)
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-        }
     }
 }

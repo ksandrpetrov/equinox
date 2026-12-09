@@ -12,16 +12,18 @@ struct GeneralSettingsTab: View {
     @State private var isResetting = false
 
     var body: some View {
-        SettingsDetailScaffold(title: String(localized: "General", bundle: .equinox, comment: "General prefs tab label")) {
-            let showsLanguage = self.showsLanguage
-            let showsStartup = SettingsSearchFilter.matches(
-                searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in"
-            )
-            let showsPanel = SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel", "Pin panel by default")
-            let showsReset = SettingsSearchFilter.matches(
-                searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults"
-            )
-            let showsPreferences = showsLanguage || showsStartup || showsPanel
+        let showsStartup = SettingsSearchFilter.matches(
+            searchText: searchText, keywords: "Startup", "Launch at login", "Open Equinox when you sign in"
+        )
+        let showsPanel = SettingsSearchFilter.matches(
+            searchText: searchText, keywords: "Panel", "Pin panel by default", "Keep the calendar panel open as a floating window"
+        )
+        let showsReset = SettingsSearchFilter.matches(
+            searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults", "Default Settings",
+            "Your calendars and events will stay intact."
+        )
+        let showsPreferences = showsLanguage || showsStartup || showsPanel
+        SettingsDetailScaffold(tab: .general, showsNoResults: !showsPreferences && !showsReset) {
             if showsPreferences {
                 SettingsSection {
                     if showsLanguage {
@@ -33,14 +35,13 @@ struct GeneralSettingsTab: View {
                                 }
                             }
                             .labelsHidden()
-                            .frame(width: EquinoxDesign.ControlWidth.settingsPicker)
+                            .frame(width: EquinoxDesign.ControlWidth.settingsPicker, alignment: .trailing)
                         }
                     }
                     if showsStartup {
                         if showsLanguage { SettingsDivider() }
                         SettingsLabeledToggle(
-                            title: String(localized: "Launch at login", bundle: .equinox, comment: ""),
-                            subtitle: String(localized: "Open Equinox when you sign in", bundle: .equinox, comment: "Launch at login subtitle"),
+                            title: String(localized: "Open Equinox when you sign in", bundle: .equinox, comment: "Launch at login toggle"),
                             isOn: Binding(
                                 get: { launchAtLogin },
                                 set: { updateLaunchAtLogin($0) }
@@ -69,22 +70,23 @@ struct GeneralSettingsTab: View {
             }
 
             if showsReset {
-                SettingsSection(String(localized: "Advanced", bundle: .equinox, comment: "")) {
-                    Button(String(localized: "Reset All Settings to Defaults", bundle: .equinox, comment: ""), role: .destructive) {
-                        showResetConfirmation = true
+                SettingsSection {
+                    SettingsRow(
+                        title: String(localized: "Default Settings", bundle: .equinox, comment: "Restore app preferences"),
+                        subtitle: String(localized: "Your calendars and events will stay intact.", bundle: .equinox, comment: "Scope of resetting preferences"),
+                        controlLabel: String(localized: "Reset All Settings to Defaults", bundle: .equinox, comment: "Reset button accessibility label")
+                    ) {
+                        Button(String(localized: "Reset…", bundle: .equinox, comment: "Open the reset confirmation"), role: .destructive) {
+                            showResetConfirmation = true
+                        }
+                        .fixedSize()
                     }
-                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
                 }
-            }
-
-            if !showsPreferences && !showsReset {
-                settingsSearchEmptyState
             }
         }
         .sheet(isPresented: $showResetConfirmation) {
             ModalConfirmDialog(
                 title: String(localized: "Reset all settings?", bundle: .equinox, comment: ""),
-                message: String(localized: "This restores all preferences to their default values.", bundle: .equinox, comment: ""),
                 confirmTitle: String(localized: "Reset", bundle: .equinox, comment: ""),
                 isConfirming: isResetting,
                 onConfirm: {
@@ -102,7 +104,12 @@ struct GeneralSettingsTab: View {
                 onCancel: {
                     showResetConfirmation = false
                 }
-            )
+            ) {
+                Text(String(localized: "Your shortcuts and calendar selection will reset. Your calendars and events will stay intact.",
+                            bundle: .equinox, comment: "What changes when resetting Equinox preferences"))
+                    .font(.body)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
             .equinoxSheetPresentation(style: BackgroundStyle(rawValue: prefs.backgroundStyle) ?? .glass)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
@@ -142,16 +149,6 @@ struct GeneralSettingsTab: View {
             searchText: searchText, bundle: .equinoxStrings(for: .russian),
             keywords: "Interface", "Language", "System Default", "English", "Russian"
         )
-    }
-
-    private var settingsSearchEmptyState: some View {
-        ContentUnavailableView(
-            String(localized: "No Results", bundle: .equinox, comment: "Settings search empty"),
-            systemImage: "magnifyingglass",
-            description: Text(String(localized: "Try a different search term.", bundle: .equinox, comment: ""))
-        )
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, EquinoxDesign.spacingXL)
     }
 }
 

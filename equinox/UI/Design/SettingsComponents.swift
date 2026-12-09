@@ -22,15 +22,6 @@ extension View {
     }
 }
 
-struct SettingsSidebarLabel: View {
-    let title: String
-    let symbol: String
-
-    var body: some View {
-        Label(title, systemImage: symbol)
-    }
-}
-
 struct SettingsSection<Content: View>: View {
     let title: String?
     var subtitle: String? = nil
@@ -87,33 +78,74 @@ struct SettingsFooter: View {
     }
 }
 
+struct SettingsSearchEmptyState: View {
+    @Environment(\.dismissSearch) private var dismissSearch
+    let tab: SettingsTab
+
+    var body: some View {
+        ContentUnavailableView {
+            Label {
+                Text(String(localized: "No Results", bundle: .equinox, comment: "Settings search empty"))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            } icon: {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
+        } description: {
+            Text(String(
+                format: String(localized: "Search is limited to “%@”.", bundle: .equinox, comment: "Current settings search scope"),
+                tab.title
+            ))
+            .font(.body)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+        } actions: {
+            Button(String(localized: "Clear Search", bundle: .equinox, comment: "Show all settings in this section")) {
+                dismissSearch()
+            }
+        }
+        .padding(SettingsDesign.detailPadding)
+    }
+}
+
 struct SettingsDetailScaffold<Content: View>: View {
-    let title: String
+    let tab: SettingsTab
+    var showsNoResults = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: SettingsDesign.sectionSpacing) {
-                content()
+        Group {
+            if showsNoResults {
+                SettingsSearchEmptyState(tab: tab)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: SettingsDesign.sectionSpacing) {
+                        content()
+                    }
+                    .frame(maxWidth: SettingsDesign.maxSectionWidth, alignment: .leading)
+                    .padding(SettingsDesign.detailPadding)
+                    .frame(maxWidth: .infinity)
+                }
+                .settingsToolbarScrollWorkaround()
             }
-            .padding(SettingsDesign.detailPadding)
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .settingsToolbarScrollWorkaround()
-        .navigationTitle(title)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .navigationTitle(tab.title)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
 struct SettingsRow<Control: View>: View {
+    @Environment(\.isEnabled) private var isEnabled
     let title: String
     var subtitle: String? = nil
+    var controlLabel: String? = nil
     @ViewBuilder let control: () -> Control
 
     var body: some View {
         HStack(alignment: .center, spacing: EquinoxDesign.spacingMD) {
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 Text(title)
+                    .foregroundStyle(isEnabled ? Color.primary : EquinoxDesign.ColorToken.textSecondary)
                 if let subtitle {
                     Text(subtitle)
                         .font(.subheadline)
@@ -123,7 +155,7 @@ struct SettingsRow<Control: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             control()
-                .settingsControlLabel(title, subtitle: subtitle)
+                .settingsControlLabel(controlLabel ?? title, subtitle: subtitle)
         }
         .padding(.vertical, SettingsDesign.rowVerticalPadding)
     }

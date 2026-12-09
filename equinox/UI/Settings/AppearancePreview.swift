@@ -1,8 +1,7 @@
 import SwiftUI
 
 struct AppearancePreview: View {
-    @Bindable var prefs: PreferencesStore
-    @Environment(\.colorScheme) private var colorScheme
+    let prefs: PreferencesStore
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var previewMetrics: SizeMetrics {
@@ -14,8 +13,16 @@ struct AppearancePreview: View {
         Calendar.equinoxGregorian(locale: EquinoxFormatters.appLocale)
     }
 
-    private var previewMonth: CalendarDate {
-        CalendarDate(year: 2026, monthIndex: 5, day: 1)
+    static let sampleDay = CalendarDate(year: 2026, monthIndex: 8, day: 29)
+
+    fileprivate static func meetingStart(in calendar: Calendar) -> Date {
+        sampleDay.date(in: calendar).addingTimeInterval(9 * 3600)
+    }
+
+    private var previewWeek: [CalendarDate] {
+        // The 29th is always in the fifth row, whichever weekday starts the grid.
+        let dates = monthGridDates(monthDate: Self.sampleDay, weekStartWeekday: prefs.weekStartWeekday, numRows: 5)
+        return Array(dates.suffix(7))
     }
 
     private var previewEventColor: Color {
@@ -27,57 +34,35 @@ struct AppearancePreview: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: SettingsDesign.sectionHeaderBottomPadding) {
-            Text(String(localized: "Preview", bundle: .equinox, comment: "Appearance preview section title"))
-                .font(EquinoxDesign.sectionHeaderFont())
-
-            VStack(spacing: EquinoxDesign.spacingMD) {
-                HStack(spacing: EquinoxDesign.spacingSM) {
-                    if let icon = MenuBarIconRenderer.previewImage(
-                        text: MenuBarIconRenderer.iconText(
-                            prefs: prefs,
-                            calendar: previewCalendar,
-                            today: CalendarDate(year: 2026, monthIndex: 5, day: 13)
-                        ),
-                        prefs: prefs,
-                        colorScheme: colorScheme
-                    ) {
-                        Image(nsImage: icon)
-                            .padding(.horizontal, MenuBarDesign.previewCapsuleHorizontalPadding)
-                            .padding(.vertical, MenuBarDesign.previewCapsuleVerticalPadding)
-                            .background(EquinoxDesign.ColorToken.interactionSubtle, in: Capsule())
-                    }
-
-                    Spacer(minLength: EquinoxDesign.spacingSM)
-                    previewDayCell(day: 12, isToday: false, isSelected: false, inMonth: false, eventCount: 0)
-                    previewDayCell(day: 13, isToday: true, isSelected: false, inMonth: true)
-                    previewDayCell(day: 14, isToday: false, isSelected: true, inMonth: true, eventCount: 5)
-                    previewDayCell(day: 15, isToday: false, isSelected: false, inMonth: true, eventCount: 0)
-                }
-
+        VStack(spacing: EquinoxDesign.spacingSM) {
+            CalendarGridContent(prefs: prefs, metrics: previewMetrics, gridDates: previewWeek,
+                                month: Self.sampleDay, selectedDate: Self.sampleDay) { date, inMonth in
+                previewDayCell(date: date, inMonth: inMonth)
+            }
+            if prefs.showsAgenda {
                 previewEventRow
             }
-            .padding(.horizontal, EquinoxDesign.spacingMD)
-            .padding(.vertical, EquinoxDesign.spacingMD)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .panelBackground(
-                style: previewBackgroundStyle,
-                reduceTransparency: reduceTransparency
-            )
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
+        .padding(.horizontal, EquinoxDesign.panelPadding)
+        .padding(.vertical, EquinoxDesign.spacingMD)
+        .frame(maxWidth: previewMetrics.panelWidth)
+        .panelBackground(style: previewBackgroundStyle, reduceTransparency: reduceTransparency)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 
     private var previewEventRow: some View {
-        HStack(alignment: .center, spacing: 0) {
+        let meetingStart = Self.meetingStart(in: previewCalendar)
+        return HStack(alignment: .center, spacing: 0) {
             VStack(alignment: .center, spacing: EquinoxDesign.spacingMicro) {
-                Text(verbatim: "09:00")
+                Text(EquinoxFormatters.shortTime(meetingStart))
                     .foregroundStyle(.primary)
-                Text(verbatim: "10:00")
+                Text(EquinoxFormatters.shortTime(meetingStart.addingTimeInterval(3600)))
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .font(EquinoxDesign.monoTimeFont(size: previewMetrics.agendaTimeFontSize))
+            .lineLimit(1)
+            .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / previewMetrics.agendaTimeFontSize)
             .frame(width: previewMetrics.agendaTimeColumnWidth, alignment: .center)
 
             AgendaTimelineMarker(
@@ -86,7 +71,7 @@ struct AppearancePreview: View {
                 width: previewMetrics.agendaTimelineColumnWidth
             )
 
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 Text(String(localized: "Team standup", bundle: .equinox, comment: "Appearance preview sample event"))
                     .font(
                         EquinoxDesign.agendaEventTitleFont(
@@ -95,14 +80,19 @@ struct AppearancePreview: View {
                         )
                     )
                     .lineLimit(1)
-                    .layoutPriority(1)
-                Spacer(minLength: EquinoxDesign.spacingXS)
-                AgendaNowLabel()
+                HStack(spacing: EquinoxDesign.spacingXS) {
+                    AgendaRelativeTimeLabel(text: EquinoxFormatters.relativeTimeDuringEvent(), emphasis: .current)
+                    if prefs.showLocation {
+                        Text(verbatim: "·")
+                        Text(String(localized: "Google Meet", bundle: .equinox, comment: "Appearance preview meeting location"))
+                    }
+                }
+                .font(EquinoxDesign.agendaEventMetaFont(size: previewMetrics.agendaEventMetaFontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.leading, EquinoxDesign.spacingXS)
             .padding(.trailing, EquinoxDesign.spacingSM)
-
-            Spacer(minLength: 0)
         }
         .padding(.vertical, EquinoxDesign.spacingXS)
         .equinoxCard(style: .activeTimeline)
@@ -112,27 +102,69 @@ struct AppearancePreview: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func previewDayCell(
-        day: Int,
-        isToday: Bool,
-        isSelected: Bool,
-        inMonth: Bool,
-        eventCount: Int = 1
-    ) -> some View {
-        DayCellView(
-            date: CalendarDate(year: previewMonth.year, monthIndex: previewMonth.monthIndex, day: day),
+    private func previewDayCell(date: CalendarDate, inMonth: Bool) -> some View {
+        let isToday = date == Self.sampleDay
+        let eventCount = isToday ? 5 : ([28, 1, 3].contains(date.day) ? 1 : 0)
+        return DayCellView(
+            date: date,
             isToday: isToday,
-            isSelected: isSelected,
+            isSelected: isToday,
             isInCurrentMonth: inMonth,
-            isMonthBoundaryStart: false,
-            isMonthBoundaryEnd: false,
+            showMonthBoundaries: prefs.showMonthBoundaries,
             eventCount: eventCount,
-            dotColors: prefs.showEventDots ? [EquinoxDesign.ColorToken.accent] : nil,
+            dotColors: prefs.showEventDots ? [previewEventColor] : nil,
             metrics: previewMetrics,
             calendar: previewCalendar,
             onSelect: {},
             onDoubleClick: {}
         )
-        .frame(width: previewMetrics.cellSize)
+    }
+}
+
+struct MenuBarPreview: View {
+    let prefs: PreferencesStore
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        HStack(spacing: EquinoxDesign.spacingSM) {
+            if prefs.showMeetingIndicator {
+                sample(String(localized: "Without a meeting", bundle: .equinox, comment: "Normal menu bar preview"),
+                       meetingIsDue: false)
+                Divider()
+                sample(String(localized: "With a meeting", bundle: .equinox, comment: "Menu bar preview with the camera"),
+                       meetingIsDue: true)
+            } else {
+                sample(String(localized: "Preview", bundle: .equinox, comment: "Sample menu bar item"), meetingIsDue: false)
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func sample(_ title: String, meetingIsDue: Bool) -> some View {
+        let calendar = Calendar.equinoxGregorian(locale: EquinoxFormatters.appLocale)
+        var renderer = MenuBarIconRenderer()
+        let clock = prefs.clockFormat ?? ""
+        let icon = renderer.statusImage(
+            prefs: prefs, calendar: calendar, today: AppearancePreview.sampleDay,
+            meetingIsDue: meetingIsDue, clockIsVisible: !clock.isEmpty, scale: displayScale
+        )
+        return VStack(spacing: EquinoxDesign.spacingXS) {
+            Text(title)
+                .font(.subheadline)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            HStack(spacing: EquinoxDesign.spacingXS) {
+                if let icon {
+                    Image(nsImage: icon).renderingMode(.template)
+                }
+                if !clock.isEmpty {
+                    let formatter = EquinoxFormatters.formatter(key: "preview.clock.\(clock)") { $0.dateFormat = clock }
+                    Text(verbatim: formatter.string(from: AppearancePreview.meetingStart(in: calendar)))
+                        .font(EquinoxDesign.monoTimeFont(size: MenuBarDesign.clockFontSize))
+                }
+            }
+            .fixedSize()
+            .frame(minHeight: EquinoxDesign.ControlWidth.menuBarPickerPreviewHeight)
+        }
+        .frame(maxWidth: .infinity)
     }
 }

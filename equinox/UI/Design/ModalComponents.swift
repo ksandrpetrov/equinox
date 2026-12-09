@@ -7,13 +7,37 @@ enum ModalBannerStyle {
     case warning
 }
 
-enum EventDeletionConfirmation {
-    static func message(for event: DayEvent, calendar: Calendar) -> String {
-        guard event.isRecurring else { return event.title }
-        return "\(EquinoxFormatters.eventInterval(for: event, calendar: calendar))\n\(event.title)"
+struct EventDeletionConfirmation: View {
+    let event: DayEvent
+    let calendar: Calendar
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        ModalConfirmDialog(
+            title: Self.title(isRecurring: event.isRecurring),
+            confirmTitle: String(localized: "Delete", bundle: .equinox, comment: ""),
+            onConfirm: onConfirm, onCancel: onCancel
+        ) {
+            VStack(spacing: EquinoxDesign.spacingXS) {
+                Text(verbatim: event.title)
+                    .font(.body.weight(.medium))
+                    .lineLimit(4)
+                    .help(event.title)
+                    .accessibilityLabel(event.title)
+                Text(verbatim: EquinoxFormatters.eventInterval(for: event, calendar: calendar, splitOvernight: true))
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                if !event.calendarTitle.isEmpty {
+                    EventDetailCalendarLabel(title: event.calendarTitle, color: event.swiftUIColor)
+                        .lineLimit(2)
+                        .help(event.calendarTitle)
+                }
+            }
+        }
     }
 
-    static func title(isRecurring: Bool) -> String {
+    nonisolated static func title(isRecurring: Bool) -> String {
         if isRecurring {
             return String(
                 localized: "Delete this occurrence?",
@@ -61,6 +85,16 @@ struct EventDrawerScaffold<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     private var isBusy: Bool { isConfirming || isDestructiveInProgress }
+    private var collapseTitle: String {
+        onCollapse == nil ? cancelLabel :
+            String(localized: "Keep Draft", bundle: .equinox, comment: "Collapse the new event form")
+    }
+
+    private var collapseHelp: String {
+        onCollapse == nil ? cancelLabel :
+            String(localized: "Collapse the form and keep the draft until you quit Equinox.",
+                   bundle: .equinox, comment: "The draft stays in memory while Equinox is running")
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -69,14 +103,23 @@ struct EventDrawerScaffold<Content: View>: View {
                     .font(.headline)
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                     .lineLimit(2)
+                    .accessibilityAddTraits(.isHeader)
                     .frame(minHeight: metrics.toolbarButtonSize)
                 Spacer(minLength: 0)
-                PanelIconButton(
-                    symbol: "xmark",
-                    help: cancelLabel,
-                    buttonSize: metrics.toolbarButtonSize,
-                    action: onCancel
-                )
+                Button(action: onCancel) {
+                    HStack(spacing: 0) {
+                        if onCollapse != nil {
+                            Text(String(localized: "Discard", bundle: .equinox, comment: "Close a draft without keeping it"))
+                                .font(.callout)
+                                .padding(.leading, EquinoxDesign.spacingSM)
+                        }
+                        panelIconLabel(symbol: "xmark", buttonSize: metrics.toolbarButtonSize)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PanelButtonStyle())
+                .accessibilityLabel(cancelLabel)
+                .help(cancelLabel)
                 .disabled(isBusy)
                 .keyboardShortcut(isCancelShortcutEnabled && onCollapse == nil ? .cancelAction : nil)
             }
@@ -87,15 +130,25 @@ struct EventDrawerScaffold<Content: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if onConfirm != nil || onDestructive != nil {
                 Divider()
-                HStack {
+                HStack(spacing: EquinoxDesign.spacingSM) {
                     if let destructiveTitle, let onDestructive {
-                        Button(destructiveTitle, role: .destructive, action: onDestructive)
-                            .buttonStyle(.bordered)
-                            .disabled(isBusy)
+                        Button(role: .destructive, action: onDestructive) {
+                            Label(destructiveTitle, systemImage: "trash")
+                                .foregroundStyle(EquinoxDesign.ColorToken.errorText)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(isBusy)
                     }
                     Spacer()
                     if isBusy {
                         ProgressView().controlSize(.small)
+                    }
+                    if let onCollapse {
+                        Button(collapseTitle, action: onCollapse)
+                            .buttonStyle(.bordered)
+                            .disabled(isBusy)
+                            .help(collapseHelp)
+                            .accessibilityHint(collapseHelp)
                     }
                     if let confirmTitle, let onConfirm {
                         Button(confirmTitle, action: onConfirm)
@@ -110,73 +163,83 @@ struct EventDrawerScaffold<Content: View>: View {
         }
         .frame(width: metrics.sheetWidth)
         .overlay(alignment: .trailing) {
+            let diameter = metrics.toolbarButtonSize - EquinoxDesign.spacingXS
             Button(action: onCollapse ?? onCancel) {
                 Image(systemName: "chevron.right")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: EquinoxDesign.spacingMD, height: metrics.toolbarButtonSize * 4)
-                    .background(EquinoxDesign.ColorToken.surfaceRaised)
-                    .clipShape(RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .frame(width: diameter, height: diameter)
+                    .background(EquinoxDesign.ColorToken.surfaceRaised, in: Circle())
                     .overlay {
-                        RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM)
+                        Circle()
                             .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth)
                     }
-                    .frame(width: metrics.toolbarButtonSize)
+                    .frame(width: metrics.toolbarButtonSize, height: metrics.toolbarButtonSize * 4)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .disabled(isBusy)
             .keyboardShortcut(isCancelShortcutEnabled && onCollapse != nil ? .cancelAction : nil)
-            .accessibilityLabel(String(localized: "Collapse event panel", bundle: .equinox, comment: "Close the event drawer"))
-            .help(String(localized: "Collapse event panel", bundle: .equinox, comment: "Close the event drawer"))
+            .panelAccessibilityLabel(collapseTitle, hint: onCollapse == nil ? nil : collapseHelp)
+            .help(collapseHelp)
             .offset(x: metrics.toolbarButtonSize / 2)
         }
     }
 }
 
-struct ModalConfirmDialog: View {
+struct ModalConfirmDialog<Details: View>: View {
     let title: String
-    let message: String
-    var confirmTitle: String = String(localized: "Confirm", bundle: .equinox, comment: "Modal confirm button")
-    var cancelTitle: String = String(localized: "Cancel", bundle: .equinox, comment: "Modal cancel button")
+    let confirmTitle: String
     var isConfirming = false
     let onConfirm: () -> Void
     let onCancel: () -> Void
+    @ViewBuilder let details: () -> Details
 
     var body: some View {
-        VStack(alignment: .leading, spacing: ModalDesign.sectionSpacing) {
-            Text(title)
-                .font(.headline)
-
-            Text(message)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .lineLimit(6)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(message)
-                .accessibilityLabel(message)
-
-            HStack {
-                Spacer()
-                Button(cancelTitle, action: onCancel)
-                    .buttonStyle(.bordered)
-                    .keyboardShortcut(.cancelAction)
-                Button(confirmTitle, role: .destructive, action: onConfirm)
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+        VStack(spacing: ModalDesign.sectionSpacing) {
+            VStack(spacing: EquinoxDesign.spacingSM) {
+                Image("AppLogo", bundle: .equinoxResources)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: ModalDesign.confirmIconSize, height: ModalDesign.confirmIconSize)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.title3.bold())
+                    .accessibilityAddTraits(.isHeader)
+                details()
+                    .fixedSize(horizontal: false, vertical: true)
             }
+            .multilineTextAlignment(.center)
+
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                Button(role: .cancel, action: onCancel) {
+                    Text(String(localized: "Cancel", bundle: .equinox, comment: "Cancel a confirmation"))
+                        .frame(maxWidth: .infinity)
+                }
+                .keyboardShortcut(.cancelAction)
+                Button(role: .destructive, action: onConfirm) {
+                    Text(confirmTitle)
+                        .frame(maxWidth: .infinity)
+                        .opacity(isConfirming ? 0 : 1)
+                        .overlay {
+                            if isConfirming { ProgressView().controlSize(.small) }
+                        }
+                }
+                .keyboardShortcut(.defaultAction)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
         }
         .padding(ModalDesign.contentPadding)
         .disabled(isConfirming)
         .interactiveDismissDisabled(isConfirming)
         .frame(width: ModalDesign.confirmWidth)
         .presentationSizing(.fitted)
-        .equinoxSheetPresentation()
     }
 }
 
 extension View {
-    func equinoxSheetPresentation(style: BackgroundStyle = .glass) -> some View {
+    func equinoxSheetPresentation(style: BackgroundStyle) -> some View {
         presentationBackground {
             EquinoxSurface(style: style, cornerRadius: 0, showsBorder: false)
         }

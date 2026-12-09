@@ -69,9 +69,11 @@ final class PanelPresentationState {
         isNewEventSheetPresented || isEventDetailPresented
     }
 
-    var newEventActionTitle: String {
-        collapsedNewEvent == nil
-            ? String(localized: "New Event", bundle: .equinox, comment: "Create an event")
-            : String(localized: "Resume draft", bundle: .equinox, comment: "Resume the collapsed event form")
+    enum EventAction {
+        case create, resumeDraft
+    }
+
+    var newEventAction: EventAction {
+        collapsedNewEvent == nil ? .create : .resumeDraft
     }
 }

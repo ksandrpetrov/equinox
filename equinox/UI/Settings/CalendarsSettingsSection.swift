@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CalendarsSettingsSection: View {
     @Bindable var appState: AppState
-    var filterText: String = ""
+    let filteredEntries: [CalendarListEntry]
     @State private var selectedCalendarIDs: Set<String> = []
 
     private var entries: [CalendarListEntry] {
@@ -10,41 +10,34 @@ struct CalendarsSettingsSection: View {
     }
 
     var body: some View {
-        let filteredEntries = filteredEntries
-        return ScrollView {
-            if entries.isEmpty {
+        VStack(alignment: .leading, spacing: 0) {
+            if !appState.events.calendarAccessStatus.isAuthorized {
+                CalendarAccessNotice(appState: appState)
+                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
+            } else if entries.isEmpty {
                 calendarListEmptyState
-            } else if filteredEntries.isEmpty && !filterText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                ContentUnavailableView(
-                    String(localized: "No Results", bundle: .equinox, comment: "Settings search empty"),
-                    systemImage: "magnifyingglass",
-                    description: Text(String(localized: "Try a different search term.", bundle: .equinox, comment: ""))
-                )
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, EquinoxDesign.spacingXL)
             } else {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(filteredEntries.enumerated()), id: \.offset) { index, item in
-                        if index > 0, case .calendar = item, case .source = filteredEntries[index - 1] {
+                ForEach(Array(filteredEntries.enumerated()), id: \.offset) { index, item in
+                    switch item {
+                    case .source(let source):
+                        HStack(spacing: EquinoxDesign.spacingSM) {
+                            Text(source)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .layoutPriority(1)
+                                .accessibilityAddTraits(.isHeader)
                             SettingsDivider()
                         }
-
-                        switch item {
-                        case .source(let source):
-                            Text(source)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                                .padding(.top, index == 0 ? EquinoxDesign.spacingXS : EquinoxDesign.spacingMD)
-                                .padding(.bottom, EquinoxDesign.spacingXS)
-                        case .calendar(let calendar):
-                            calendarRow(calendar)
-                        }
+                        .padding(.top, index == 0 ? EquinoxDesign.spacingSM : EquinoxDesign.spacingMD)
+                        .padding(.bottom, EquinoxDesign.spacingXS)
+                    case .calendar(let calendar):
+                        calendarRow(calendar)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .frame(minHeight: EquinoxDesign.settingsCalendarListMinHeight, maxHeight: EquinoxDesign.panelAgendaMaxHeight)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onAppear {
             reloadCalendars()
         }
@@ -53,27 +46,9 @@ struct CalendarsSettingsSection: View {
         }
     }
 
-    private var filteredEntries: [CalendarListEntry] {
-        CalendarListEntryFiltering.filter(entries, query: filterText)
-    }
-
     @ViewBuilder
     private var calendarListEmptyState: some View {
-        if !appState.events.calendarAccessStatus.isAuthorized {
-            ContentUnavailableView {
-                Label(
-                    String(localized: "Calendar access required", bundle: .equinox, comment: "Permission banner title"),
-                    systemImage: "calendar.badge.exclamationmark"
-                )
-            } description: {
-                Text(String(localized: "Enable Full Access for Equinox in System Settings.", bundle: .equinox, comment: "Calendar privacy guidance"))
-            } actions: {
-                Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
-                    appState.openCalendarPrivacySettings()
-                }
-                .buttonStyle(EquinoxButtonStyle(variant: .bordered))
-            }
-        } else if let error = appState.events.lastFetchError {
+        if let error = appState.events.lastFetchError {
             EquinoxBanner(
                 message: error,
                 style: .warning,
@@ -81,20 +56,26 @@ struct CalendarsSettingsSection: View {
                 action: { appState.events.retryFetchEvents() }
             )
         } else if appState.events.isFetchingEvents || !appState.events.hasCompletedInitialEventLoad {
-            VStack(spacing: EquinoxDesign.spacingSM) {
+            HStack(spacing: EquinoxDesign.spacingSM) {
                 ProgressView()
                     .controlSize(.small)
                 Text(String(localized: "Loading calendars", bundle: .equinox, comment: "Calendar settings loading state"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .frame(maxWidth: .infinity)
+            .padding(.vertical, EquinoxDesign.spacingXL)
         } else {
             ContentUnavailableView(
                 String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state"),
                 systemImage: "calendar.badge.minus",
-                description: Text(String(localized: "No event calendars were found.", bundle: .equinox, comment: "Calendar settings empty state"))
+                description: Text(String(localized: "Add a calendar in the Calendar app to see it here.",
+                                         bundle: .equinox, comment: "Calendar settings empty state"))
+                    .font(.body)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, EquinoxDesign.spacingXL)
         }
     }
 
@@ -125,12 +106,20 @@ struct CalendarsSettingsSection: View {
             }
         )) {
             HStack(spacing: EquinoxDesign.spacingSM) {
-                Circle()
-                    .fill(calendar.swiftUIColor)
-                    .frame(width: EquinoxDesign.ControlWidth.calendarColorDot, height: EquinoxDesign.ControlWidth.calendarColorDot)
+                CalendarColorDot(color: calendar.swiftUIColor, background: EquinoxDesign.ColorToken.surfaceRaised)
                 Text(calendar.title)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                if !calendar.allowsContentModifications {
+                    Text(String(localized: "Read Only", bundle: .equinox, comment: "Events in this calendar cannot be edited"))
+                        .font(.subheadline)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .fixedSize()
+                }
             }
+            .contentShape(Rectangle())
         }
+        .toggleStyle(.checkbox)
         .padding(.vertical, SettingsDesign.rowVerticalPadding)
     }
 }
