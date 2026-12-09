@@ -99,7 +99,7 @@ struct PanelStateOverlay: View {
                 .font(.subheadline)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
-            ShortcutKeycap(shortcut: key, compact: true)
+            ShortcutKeycap(shortcut: key)
         }
         .accessibilityElement(children: .combine)
     }
@@ -109,19 +109,50 @@ struct PanelStateOverlay: View {
             message: message,
             style: .warning,
             actionTitle: String(localized: "Retry", bundle: .equinox, comment: ""),
-            action: { appState.events.retryFetchEvents() }
+            action: appState.retryFetchEvents
         )
         .disabled(appState.events.isFetchingEvents)
     }
 
     private func noCalendarsBanner(hasCalendars: Bool) -> some View {
-        EquinoxBanner(
-            message: hasCalendars
-                ? String(localized: "No calendars selected", bundle: .equinox, comment: "No calendars banner")
-                : String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state"),
-            style: .info,
-            actionTitle: String(localized: "Calendars…", bundle: .equinox, comment: "Open calendars settings"),
-            action: { SettingsActivationHandler.openSettings(appState: appState, initialTab: .calendars) }
-        )
+        let title = hasCalendars
+            ? String(localized: "All calendars are hidden", bundle: .equinox, comment: "The Equinox visibility filter hides every calendar")
+            : String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state")
+        let heading = Label {
+            Text(title)
+        } icon: {
+            Image(systemName: hasCalendars ? "eye.slash" : "calendar")
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .accessibilityHidden(true)
+        }
+        .font(.headline)
+        .accessibilityAddTraits(.isHeader)
+
+        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+            if hasCalendars {
+                CalendarNoticeActionRow {
+                    heading
+                } action: {
+                    Button(String(localized: "Choose Calendars…", bundle: .equinox, comment: "Open Equinox calendar visibility settings")) {
+                        SettingsActivationHandler.openSettings(appState: appState, initialTab: .calendars)
+                    }
+                    .buttonStyle(EquinoxButtonStyle())
+                }
+            } else {
+                heading
+                CalendarNoticeActionRow {
+                    Text(String(localized: "Add a calendar in the Calendar app to see it here.",
+                                bundle: .equinox, comment: "Calendar settings empty state"))
+                        .font(.callout)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                } action: {
+                    OpenCalendarLink()
+                }
+            }
+        }
+        .padding(EquinoxDesign.spacingMD)
+        .background(EquinoxDesign.ColorToken.surfaceRaised,
+                    in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }

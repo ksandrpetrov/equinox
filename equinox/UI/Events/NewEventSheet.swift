@@ -50,8 +50,9 @@ struct NewEventSheet: View {
     ]
 
     var body: some View {
+        let dates = normalizedDates
         let saveDisabled = draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || selectedCalendarIdentifier == nil || isSaving
+            || selectedCalendarIdentifier == nil || dates == nil || isSaving
         EventDrawerScaffold(
             title: String(localized: "New Event", bundle: .equinox, comment: ""),
             metrics: metrics,
@@ -94,7 +95,7 @@ struct NewEventSheet: View {
                     .padding(.horizontal, EquinoxDesign.spacingMD)
                     .padding(.top, EquinoxDesign.spacingSM)
                 }
-                formContent
+                formContent(dates: dates)
                     .disabled(isSaving)
             }
         }
@@ -113,7 +114,7 @@ struct NewEventSheet: View {
         }
     }
 
-    private var formContent: some View {
+    private func formContent(dates: (start: Date, end: Date)?) -> some View {
         Form {
             Section {
                 let title = String(localized: "Event title", bundle: .equinox, comment: "Title field in the new event form")
@@ -123,9 +124,11 @@ struct NewEventSheet: View {
                     .font(.title3.weight(.medium))
                     .focused($focusedField, equals: .title)
                     .help(draft.title.isEmpty ? title : draft.title)
+
+                calendarDestination
             }
 
-            Section(String(localized: "Date & Time", bundle: .equinox, comment: "")) {
+            Section {
                 Toggle(String(localized: "All-day", bundle: .equinox, comment: ""), isOn: $draft.isAllDay)
                     .onChange(of: draft.isAllDay) { _, _ in
                         draft.updateEndForAllDay(calendar: appState.calendar)
@@ -148,30 +151,34 @@ struct NewEventSheet: View {
                         }
                     }
 
-                eventDatePicker(String(localized: "Ends", bundle: .equinox, comment: ""), selection: $draft.endDate,
-                                range: supportedDates.lowerBound...latestEndDate, showsTime: !draft.isAllDay)
-            }
-
-            Section {
-                let calendars = modifiableCalendars
-                if !calendars.isEmpty {
-                    calendarField(calendars)
-                    if draft.calendarSelection == .needsSelection {
-                        ModalErrorBanner(
-                            message: String(localized: "The previous calendar is no longer writable. Choose a calendar to save this event.",
-                                            bundle: .equinox, comment: "Calendar access changed while editing"),
-                            style: .warning
-                        )
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+                    eventDatePicker(String(localized: "Ends", bundle: .equinox, comment: ""), selection: $draft.endDate,
+                                    range: supportedDates.lowerBound...latestEndDate, showsTime: !draft.isAllDay)
+                    if dates == nil {
+                        let error = draft.isAllDay
+                            ? String(localized: "Choose an end day on or after the start day.", bundle: .equinox,
+                                     comment: "An all-day event includes both selected days")
+                            : String(localized: "Choose an end after the start.", bundle: .equinox,
+                                     comment: "A timed event must have a positive duration")
+                        Label(error, systemImage: "exclamationmark.circle")
+                            .font(.callout)
+                            .foregroundStyle(EquinoxDesign.ColorToken.errorText)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                } else {
-                    ModalErrorBanner(
-                        message: appState.events.calendarAccessStatus.isAuthorized
-                            ? String(localized: "Add a calendar you can edit in the Calendar app, then return here.",
-                                     bundle: .equinox, comment: "Full system access but no writable calendar")
-                            : String(localized: "No writable calendars available. Check Calendar access in Privacy settings.",
-                                     bundle: .equinox, comment: "New event empty calendar warning"),
-                        style: .warning
-                    )
+                }
+            } header: {
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                    Text(String(localized: "Date & Time", bundle: .equinox, comment: ""))
+                    Spacer(minLength: 0)
+                    if let dates, let duration = EquinoxFormatters.eventDuration(
+                        from: dates.start, to: dates.end, isAllDay: draft.isAllDay, calendar: appState.calendar
+                    ) {
+                        Text(verbatim: duration)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                            .accessibilityLabel(String(localized: "Duration", bundle: .equinox, comment: "Length of an event"))
+                            .accessibilityValue(duration)
+                    }
                 }
             }
 
@@ -236,14 +243,58 @@ struct NewEventSheet: View {
     }
 
     @ViewBuilder
+    private var calendarDestination: some View {
+        let status = appState.events.calendarAccessStatus
+        let calendars = modifiableCalendars
+        if !status.isAuthorized {
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+                LabeledContent(String(localized: "Calendar", bundle: .equinox, comment: "")) {
+                    if status == .restricted {
+                        Text(status.localizedLabel)
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    } else {
+                        CalendarAccessButton(appState: appState)
+                    }
+                }
+                Text(status == .notDetermined
+                     ? String(localized: "macOS will ask for Full Access so Equinox can save this event.",
+                              bundle: .equinox, comment: "Calendar permission in the new event form")
+                     : CalendarAccessNotice.message(for: status))
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if calendars.isEmpty {
+            CalendarListPlaceholder(appState: appState) {
+                ModalErrorBanner(
+                    message: String(localized: "Add a calendar you can edit in the Calendar app, then return here.",
+                                    bundle: .equinox, comment: "Full system access but no writable calendar"),
+                    style: .warning
+                )
+            }
+        } else {
+            calendarField(calendars)
+            if draft.calendarSelection == .needsSelection {
+                ModalErrorBanner(
+                    message: String(localized: "The previous calendar is no longer writable. Choose a calendar to save this event.",
+                                    bundle: .equinox, comment: "Calendar access changed while editing"),
+                    style: .warning
+                )
+            }
+        }
+    }
+
+    @ViewBuilder
     private func calendarField(_ calendars: [SelectableCalendar]) -> some View {
         let label = String(localized: "Calendar", bundle: .equinox, comment: "")
         let identifiers = calendars.map(\.id)
         let selectedID = draft.calendarSelection.selectedIdentifier(in: identifiers)
         let selectedCalendar = calendars.first { $0.id == selectedID }
+        let titlesWithSource = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
+        let selectedTitleWithSource = selectedID.flatMap { titlesWithSource[$0] }
         if calendars.count == 1, let selectedCalendar {
             LabeledContent(label) {
-                calendarLabel(selectedCalendar)
+                calendarLabel(selectedCalendar, titleWithSource: selectedTitleWithSource)
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
@@ -262,17 +313,17 @@ struct NewEventSheet: View {
                     Text(prompt).tag(nil as String?)
                 }
                 ForEach(calendars) { calendar in
-                    calendarLabel(calendar).tag(Optional(calendar.id))
+                    calendarLabel(calendar, titleWithSource: titlesWithSource[calendar.id]).tag(Optional(calendar.id))
                 }
             }
-            .help(selectedCalendar?.title ?? prompt)
+            .help(selectedTitleWithSource ?? selectedCalendar?.title ?? prompt)
         }
     }
 
-    private func calendarLabel(_ calendar: SelectableCalendar) -> some View {
+    private func calendarLabel(_ calendar: SelectableCalendar, titleWithSource: String?) -> some View {
         HStack(spacing: EquinoxDesign.spacingSM) {
             CalendarColorDot(color: calendar.swiftUIColor)
-            Text(calendar.title)
+            Text(verbatim: titleWithSource ?? calendar.title)
         }
     }
 
@@ -325,6 +376,11 @@ struct NewEventSheet: View {
         draft.calendarSelection.selectedIdentifier(in: modifiableCalendarIdentifiers)
     }
 
+    private var normalizedDates: (start: Date, end: Date)? {
+        EventDraftDefaults.normalizedDates(calendar: appState.calendar, start: draft.startDate,
+                                           end: draft.endDate, isAllDay: draft.isAllDay)
+    }
+
     private func reconcileSelectedCalendar() {
         draft.calendarSelection.reconcile(available: modifiableCalendarIdentifiers,
                                           defaultIdentifier: appState.events.defaultCalendarIdentifierForNewEvents)
@@ -338,15 +394,7 @@ struct NewEventSheet: View {
             saveError = String(localized: "Enter an event title.", bundle: .equinox, comment: "Create event title validation error")
             return
         }
-        guard let normalizedDates = EventDraftDefaults.normalizedDates(
-            calendar: appState.calendar,
-            start: draft.startDate,
-            end: draft.endDate,
-            isAllDay: draft.isAllDay
-        ) else {
-            saveError = String(localized: "End date must be after start date.", bundle: .equinox, comment: "Create event validation error")
-            return
-        }
+        guard let normalizedDates else { return }
         let trimmedNotes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedURL = draft.urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         let eventURL: URL?
@@ -474,6 +522,7 @@ struct EventDateCalendar: View {
     let onClose: () -> Void
     @State private var month: CalendarDate
     @FocusState private var isGridFocused: Bool
+    @State private var showsKeyboardFocus = false
 
     init(selection: Binding<Date>, range: ClosedRange<Date>, calendar: Calendar,
          weekStartWeekday: Int, metrics: SizeMetrics, onClose: @escaping () -> Void) {
@@ -505,40 +554,10 @@ struct EventDateCalendar: View {
     var body: some View {
         let today = CalendarDate.today(calendar: calendar)
         let todayTitle = String(localized: "Today", bundle: .equinox, comment: "")
+        let gridDates = dates
+        let keyboardDay = keyboardDay(in: gridDates)
         VStack(spacing: EquinoxDesign.spacingSM) {
-            HStack(spacing: 0) {
-                PanelIconButton(symbol: "chevron.left",
-                                help: String(localized: "Previous month", bundle: .equinox, comment: ""),
-                                buttonSize: metrics.cellSize) { month = month.addingMonths(-1) }
-                    .disabled(!monthRange.contains(month.addingMonths(-1)))
-                Picker(String(localized: "Month", bundle: .equinox, comment: "Month in the event date picker"), selection: Binding(
-                    get: { month.monthIndex },
-                    set: { month = boundedMonth(year: month.year, monthIndex: $0) }
-                )) {
-                    ForEach(selectableMonthIndices, id: \.self) { index in
-                        Text(calendar.standaloneMonthSymbols[index].capitalized(with: calendar.locale))
-                            .tag(index)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .buttonStyle(.borderless)
-                .fixedSize()
-                .frame(maxWidth: .infinity)
-                .padding(.trailing, EquinoxDesign.spacingXS)
-                TextField(String(localized: "Year", bundle: .equinox, comment: "Date picker year"), value: Binding(
-                    get: { month.year },
-                    set: { month = boundedMonth(year: $0, monthIndex: month.monthIndex) }
-                ), format: .number.grouping(.never))
-                .textFieldStyle(.roundedBorder)
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .frame(width: metrics.toolbarButtonSize * 2)
-                PanelIconButton(symbol: "chevron.right",
-                                help: String(localized: "Next month", bundle: .equinox, comment: ""),
-                                buttonSize: metrics.cellSize) { month = month.addingMonths(1) }
-                    .disabled(!monthRange.contains(month.addingMonths(1)))
-            }
+            monthHeader
             VStack(spacing: EquinoxDesign.spacingMicro) {
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
@@ -550,7 +569,7 @@ struct EventDateCalendar: View {
                 }
                 ForEach(0..<6, id: \.self) { row in
                     HStack(spacing: 0) {
-                        ForEach(Array(dates[(row * 7)..<(row * 7 + 7)]), id: \.julian) { day in
+                        ForEach(Array(gridDates[(row * 7)..<(row * 7 + 7)]), id: \.julian) { day in
                             let selected = day == selectedDay
                             let isToday = day == today
                             Button {
@@ -562,15 +581,13 @@ struct EventDateCalendar: View {
                                     .foregroundStyle(selected ? EquinoxDesign.onAccentForeground : dayColor(day, isToday: isToday))
                                     .frame(width: metrics.cellSize, height: metrics.cellSize)
                                     .background {
-                                        if isToday && !selected {
-                                            TodayIndicator(metrics: metrics)
-                                        }
+                                        CalendarDayHighlight(isToday: isToday, isSelected: selected, metrics: metrics)
                                     }
                                     .contentShape(Rectangle())
                             }
-                            .buttonStyle(PanelButtonStyle(isProminent: selected))
+                            .buttonStyle(PanelButtonStyle())
                             .overlay {
-                                if selected && isGridFocused {
+                                if day == keyboardDay && isGridFocused && showsKeyboardFocus {
                                     RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
                                         .stroke(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
                                 }
@@ -588,17 +605,26 @@ struct EventDateCalendar: View {
             .focused($isGridFocused)
             .focusEffectDisabled()
             .accessibilityElement(children: .contain)
+            .accessibilityLabel(String(localized: "Calendar grid", bundle: .equinox, comment: ""))
+            .onChange(of: isGridFocused) { _, focused in
+                showsKeyboardFocus = focused && EquinoxAccessibility.showsKeyboardFocusOnEntry
+            }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return]) { press in
+                guard let keyboardDay else { return .ignored }
+                showsKeyboardFocus = true
                 let offset: Int
                 switch press.key {
                 case .leftArrow: offset = -1
                 case .rightArrow: offset = 1
                 case .upArrow: offset = -7
                 case .downArrow: offset = 7
-                case .return: onClose(); return .handled
+                case .return:
+                    if keyboardDay != selectedDay { select(keyboardDay) }
+                    onClose()
+                    return .handled
                 default: return .ignored
                 }
-                var next = selectedDay.addingDays(offset)
+                var next = keyboardDay.addingDays(offset)
                 while next >= firstDay, next <= lastDay, !next.exists(in: calendar) {
                     next = next.addingDays(offset)
                 }
@@ -606,17 +632,76 @@ struct EventDateCalendar: View {
                 return .handled
             }
             Divider()
-            Button(todayTitle) {
-                select(CalendarDate.today(calendar: calendar))
-                onClose()
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                let locale = calendar.locale ?? .autoupdatingCurrent
+                let selectedDateTitle = String(localized: "Selected date", bundle: .equinox, comment: "Date currently set in the event form")
+                Label(EquinoxFormatters.compactWeekdayDate(selectedDay, locale: locale), systemImage: "checkmark.circle")
+                    .font(.subheadline)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .accessibilityLabel(selectedDateTitle)
+                    .accessibilityValue(EquinoxFormatters.fullDate(selectedDay, locale: locale))
+                    .help(selectedDateTitle)
+                Spacer(minLength: 0)
+                Button(todayTitle) {
+                    select(CalendarDate.today(calendar: calendar))
+                    onClose()
+                }
+                .buttonStyle(EquinoxButtonStyle())
+                .disabled(!isSelectable(today))
             }
-            .buttonStyle(EquinoxButtonStyle())
-            .disabled(!isSelectable(today))
         }
-        .frame(width: metrics.cellSize * 7)
+        .fixedSize(horizontal: true, vertical: false)
         .padding(EquinoxDesign.spacingMD)
         .onAppear { isGridFocused = true }
         .onExitCommand(perform: onClose)
+    }
+
+    private var monthHeader: some View {
+        let yearTitle = String(localized: "Year", bundle: .equinox, comment: "Date picker year")
+        return HStack(spacing: EquinoxDesign.spacingXS) {
+            Picker(String(localized: "Month", bundle: .equinox, comment: "Month in the event date picker"), selection: Binding(
+                get: { month.monthIndex },
+                set: { month = boundedMonth(year: month.year, monthIndex: $0) }
+            )) {
+                ForEach(selectableMonthIndices, id: \.self) { index in
+                    Text(calendar.standaloneMonthSymbols[index].capitalized(with: calendar.locale))
+                        .tag(index)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .fixedSize()
+            TextField(yearTitle, value: Binding(
+                get: { month.year },
+                set: { month = boundedMonth(year: $0, monthIndex: month.monthIndex) }
+            ), format: .number.grouping(.never))
+            .textFieldStyle(.roundedBorder)
+            .monospacedDigit()
+            .multilineTextAlignment(.center)
+            .frame(width: metrics.toolbarButtonSize + EquinoxDesign.spacingXL)
+            .accessibilityLabel(yearTitle)
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                PanelIconButton(symbol: "chevron.left",
+                                help: String(localized: "Previous month", bundle: .equinox, comment: ""),
+                                buttonSize: metrics.toolbarButtonSize) { month = month.addingMonths(-1) }
+                    .disabled(!monthRange.contains(month.addingMonths(-1)))
+                PanelIconButton(symbol: "chevron.right",
+                                help: String(localized: "Next month", bundle: .equinox, comment: ""),
+                                buttonSize: metrics.toolbarButtonSize) { month = month.addingMonths(1) }
+                    .disabled(!monthRange.contains(month.addingMonths(1)))
+            }
+            .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
+        }
+    }
+
+    private func keyboardDay(in gridDates: [CalendarDate]) -> CalendarDate? {
+        let selected = selectedDay
+        let selectionMonth = min(max(selected, firstDay), lastDay).addingMonths(0)
+        // A timed event can end at the midnight immediately after the last displayable day.
+        if month.addingMonths(0) == selectionMonth { return selected }
+        let days = gridDates.filter { $0.monthIndex == month.monthIndex }
+        return days.first { $0.day >= selected.day && isSelectable($0) } ?? days.last(where: isSelectable)
     }
 
     private func dayColor(_ day: CalendarDate, isToday: Bool) -> Color {

@@ -21,21 +21,21 @@ struct AppearanceSettingsTab: View {
 
     private var panelSection: some View {
         SettingsSection(String(localized: "Panel", bundle: .equinox, comment: "Calendar panel settings")) {
-            segments(String(localized: "Theme", bundle: .equinox, comment: "Panel theme"),
-                     selection: $prefs.themePreference, options: [
+            SettingsSegmentedPicker(title: String(localized: "Theme", bundle: .equinox, comment: "Panel theme"),
+                                    selection: $prefs.themePreference, options: [
                 String(localized: "System", bundle: .equinox, comment: "Appearance option"),
                 String(localized: "Light", bundle: .equinox, comment: "Appearance option"),
                 String(localized: "Dark", bundle: .equinox, comment: "Appearance option")
             ])
             SettingsDivider()
-            segments(String(localized: "Background", bundle: .equinox, comment: "Panel background"),
-                     selection: $prefs.backgroundStyle, options: [
+            SettingsSegmentedPicker(title: String(localized: "Background", bundle: .equinox, comment: "Panel background"),
+                                    selection: $prefs.backgroundStyle, options: [
                 String(localized: "Glass", bundle: .equinox, comment: "Appearance option"),
                 String(localized: "Solid", bundle: .equinox, comment: "Appearance option")
             ])
             SettingsDivider()
-            segments(String(localized: "Size", bundle: .equinox, comment: "Panel size"),
-                     selection: $prefs.sizePreference, options: [
+            SettingsSegmentedPicker(title: String(localized: "Size", bundle: .equinox, comment: "Panel size"),
+                                    selection: $prefs.sizePreference, options: [
                 String(localized: "Small", bundle: .equinox, comment: "Appearance option"),
                 String(localized: "Medium", bundle: .equinox, comment: "Appearance option"),
                 String(localized: "Large", bundle: .equinox, comment: "Appearance option")
@@ -44,14 +44,6 @@ struct AppearanceSettingsTab: View {
             AppearancePreview(prefs: prefs)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, SettingsDesign.rowVerticalPadding)
-                .help(String(localized: "Panel Preview", bundle: .equinox, comment: "Sample calendar panel"))
-        }
-    }
-
-    private func segments(_ title: String, selection: Binding<Int>, options: [String]) -> some View {
-        SettingsRow(title: title) {
-            SettingsSegmentedPicker(label: title, options: options, selection: selection)
-                .fixedSize()
         }
     }
 
@@ -69,7 +61,6 @@ struct AppearanceSettingsTab: View {
 
             if !prefs.isIconHidden {
                 MenuBarIconPicker(prefs: prefs)
-                    .padding(.bottom, SettingsDesign.rowVerticalPadding)
                 HStack(spacing: EquinoxDesign.spacingLG) {
                     Text(String(localized: "Date format", bundle: .equinox, comment: "Optional parts of the menu bar date"))
                     Spacer(minLength: 0)
@@ -90,7 +81,7 @@ struct AppearanceSettingsTab: View {
             )
             SettingsDivider()
             SettingsRow(title: String(localized: "Clock format", bundle: .equinox, comment: "")) {
-                Picker(String(localized: "Clock format", bundle: .equinox, comment: ""), selection: clockFormatBinding) {
+                Picker("", selection: clockFormatBinding) {
                     ForEach(clockFormatOptions.indices, id: \.self) { i in
                         Text(clockFormatOptions[i].1).tag(i)
                     }
@@ -110,7 +101,7 @@ struct AppearanceSettingsTab: View {
     private var calendarSection: some View {
         SettingsSection(String(localized: "Calendar Display", bundle: .equinox, comment: "Settings calendar display section")) {
             SettingsRow(title: String(localized: "First day of week", bundle: .equinox, comment: "Calendar setting")) {
-                Picker(String(localized: "First day of week", bundle: .equinox, comment: ""), selection: $prefs.weekStartWeekday) {
+                Picker("", selection: $prefs.weekStartWeekday) {
                     Text(String(localized: "Sunday", bundle: .equinox, comment: "")).tag(0)
                     Text(String(localized: "Monday", bundle: .equinox, comment: "")).tag(1)
                     Text(String(localized: "Tuesday", bundle: .equinox, comment: "")).tag(2)
@@ -123,21 +114,6 @@ struct AppearanceSettingsTab: View {
                 .frame(width: EquinoxDesign.ControlWidth.settingsPicker, alignment: .trailing)
             }
             SettingsDivider()
-            SettingsLabeledToggle(
-                title: String(localized: "Show event dots", bundle: .equinox, comment: "Appearance setting"),
-                isOn: $prefs.showEventDots
-            )
-            SettingsDivider()
-            SettingsLabeledToggle(
-                title: String(localized: "Show calendar weeks", bundle: .equinox, comment: "Appearance setting"),
-                isOn: $prefs.showWeeks
-            )
-            SettingsDivider()
-            SettingsLabeledToggle(
-                title: String(localized: "Show month boundaries", bundle: .equinox, comment: "Appearance setting"),
-                isOn: $prefs.showMonthBoundaries
-            )
-            SettingsDivider()
             SettingsRow(title: String(localized: "Calendar rows", bundle: .equinox, comment: "Number of rows in month grid")) {
                 Stepper(value: $prefs.calendarRowCount, in: 6...10) {
                     Text("\(prefs.calendarRowCount)")
@@ -146,12 +122,14 @@ struct AppearanceSettingsTab: View {
                 }
             }
             SettingsDivider()
-            HStack(spacing: EquinoxDesign.spacingMD) {
-                Text(String(localized: "Highlight days", bundle: .equinox, comment: "Weekend highlight picker label"))
-                Spacer(minLength: 0)
-                WeekendHighlightPicker(preferences: prefs)
+            checkboxGroup {
+                Toggle(String(localized: "Show event dots", bundle: .equinox, comment: "Appearance setting"), isOn: $prefs.showEventDots)
+                Toggle(String(localized: "Show calendar weeks", bundle: .equinox, comment: "Appearance setting"), isOn: $prefs.showWeeks)
+                Toggle(String(localized: "Show month boundaries", bundle: .equinox, comment: "Appearance setting"), isOn: $prefs.showMonthBoundaries)
             }
-            .padding(.vertical, SettingsDesign.rowVerticalPadding)
+            SettingsDivider()
+            WeekendHighlightPicker(preferences: prefs)
+                .padding(.vertical, SettingsDesign.rowVerticalPadding)
         }
     }
 
@@ -163,15 +141,10 @@ struct AppearanceSettingsTab: View {
             )
             Group {
                 SettingsDivider()
-                SettingsLabeledToggle(
-                    title: String(localized: "Show event location", bundle: .equinox, comment: "Appearance setting"),
-                    isOn: $prefs.showLocation
-                )
-                SettingsDivider()
-                SettingsLabeledToggle(
-                    title: String(localized: "Show days with no events", bundle: .equinox, comment: "Appearance setting"),
-                    isOn: $prefs.showDaysWithNoEvents
-                )
+                checkboxGroup {
+                    Toggle(String(localized: "Show event location", bundle: .equinox, comment: "Appearance setting"), isOn: $prefs.showLocation)
+                    Toggle(String(localized: "Show days with no events", bundle: .equinox, comment: "Appearance setting"), isOn: $prefs.showDaysWithNoEvents)
+                }
                 SettingsDivider()
                 SettingsRow(title: String(localized: "Agenda height", bundle: .equinox, comment: "")) {
                     VStack(spacing: EquinoxDesign.spacingMicro) {
@@ -193,13 +166,19 @@ struct AppearanceSettingsTab: View {
         }
     }
 
+    private func checkboxGroup(@ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM, content: content)
+            .toggleStyle(.checkbox)
+            .padding(.vertical, SettingsDesign.rowVerticalPadding)
+    }
+
     private var showsPanel: Bool {
         SettingsSearchFilter.matches(searchText: searchText, keywords: "Panel Preview", "Panel", "Preview", "Theme", "Appearance",
                                      "Background", "Size", "Glass", "Solid", "System", "Light", "Dark", "Small", "Medium", "Large")
     }
     private var showsMenuBar: Bool {
         SettingsSearchFilter.matches(searchText: searchText, keywords: "Menu Bar", "Menu Bar Icon", "Show date", "Hide date icon",
-                                     "Date format", "Show month in icon", "Show day of week in icon", "Minimal", "Classic", "Compact",
+                                     "Date style", "Date format", "Show month in icon", "Show day of week in icon", "Minimal", "Classic", "Compact",
                                      "Show meeting indicator", "Clock format", "12-hour", "24-hour")
     }
     private var showsCalendar: Bool {

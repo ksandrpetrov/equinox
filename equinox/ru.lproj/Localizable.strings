@@ -23,6 +23,7 @@
 "Date & Time" = "Дата и время";
 "Delete" = "Удалить";
 "Delete event?" = "Удалить событие?";
+"Delete event…" = "Удалить событие…";
 "Delete this occurrence?" = "Удалить только это событие?";
 "Delete…" = "Удалить…";
 "Dismiss" = "Закрыть";
@@ -49,6 +50,8 @@
 "Russian" = "Русский";
 "Glass" = "Стеклянный";
 "Join Meeting" = "Присоединиться к встрече";
+"Join" = "Войти";
+"Join meeting “%@”" = "Присоединиться к встрече «%@»";
 "Open Link" = "Открыть ссылку";
 "Copy Meeting Link" = "Скопировать ссылку на встречу";
 "Keyboard shortcut" = "Горячая клавиша";
@@ -74,15 +77,14 @@
 "None" = "Нет";
 "Notes" = "Заметки";
 "On date" = "В указанную дату";
-"Options" = "Параметры";
 "Pin Equinox" = "Закрепить Equinox";
 "Pin Equinox   P" = "Закрепить Equinox   P";
 /* Settings window title */
 "Preferences" = "Настройки";
 "Previous month" = "Предыдущий месяц";
-"Previous year" = "Предыдущий год";
-"Next year" = "Следующий год";
 "Choose month" = "Выбрать месяц";
+"Choose year" = "Выбрать год";
+"%@ (%@)" = "%1$@ (%2$@)";
 "Quit Equinox" = "Завершить работу Equinox";
 "Repeat" = "Повтор";
 "Repeats" = "Повторяется";
@@ -131,7 +133,7 @@
 "Customize the calendar grid and agenda" = "Настройте сетку календаря и список событий";
 "Visible Calendars" = "Видимые календари";
 "Read Only" = "Только чтение";
-"Choose which calendars appear in Equinox" = "Выберите, какие календари показывать в Equinox";
+"%1$lld of %2$lld selected overall" = "Всего выбрано %1$lld из %2$lld";
 "Global Shortcut" = "Глобальная горячая клавиша";
 "Show or hide Equinox" = "Показать или скрыть Equinox";
 "Works in any app" = "Работает в любом приложении";
@@ -142,6 +144,7 @@
 "Search %@" = "Поиск: %@";
 "Preview" = "Предпросмотр";
 "Panel Preview" = "Предпросмотр панели";
+"Panel preview, %@" = "Предпросмотр панели, %@";
 "Team standup" = "Командный стендап";
 "Open Equinox when you sign in" = "Открывать Equinox при входе в систему";
 "Allow Equinox in System Settings → General → Login Items." = "Разрешите Equinox в Системных настройках → Основные → Объекты входа.";
@@ -149,6 +152,7 @@
 "Location & URL" = "Место и URL";
 "Unpin Equinox" = "Открепить Equinox";
 "Selected" = "Выбрано";
+"Selected date" = "Выбранная дата";
 "MIT License" = "Лицензия MIT";
 /* Privacy */
 "Privacy" = "Конфиденциальность";
@@ -158,6 +162,7 @@
 "Calendar Events Unavailable" = "События календаря недоступны";
 "Calendar Access Is Restricted" = "Доступ к календарям ограничен";
 "Full Access" = "Полный доступ";
+"Full Calendar Access" = "Полный доступ к календарям";
 "Denied" = "Отказано";
 "Not Determined" = "Не определено";
 "Restricted" = "Ограничено";
@@ -165,8 +170,9 @@
 "Open System Settings" = "Открыть системные настройки";
 /* Panel states */
 "Calendar access required" = "Требуется доступ к календарю";
-"No calendars selected" = "Календари не выбраны";
-"Calendars…" = "Календари…";
+"All calendars are hidden" = "Все календари скрыты";
+"Choose Calendars…" = "Выбрать календари…";
+"Open Calendar" = "Открыть «Календарь»";
 "Retry" = "Повторить";
 "Loading events" = "Загрузка событий";
 "Create" = "Создать";
@@ -203,6 +209,7 @@
 "Hide date icon" = "Скрыть значок даты";
 "Show date" = "Показывать дату";
 "Date format" = "Формат даты";
+"Date style" = "Стиль даты";
 "Day of week" = "День недели";
 "Month" = "Месяц";
 "The calendar icon still opens Equinox." = "Открыть Equinox можно по значку календаря.";
@@ -232,7 +239,7 @@
 "Use the New Event action to create an event." = "Чтобы добавить событие, выберите «Новое событие».";
 "Resume the draft on its original date." = "Черновик откроется с указанной в нём датой.";
 "Show event details." = "Открыть сведения о событии.";
-"No writable calendars available. Check Calendar access in Privacy settings." = "Нет календарей, в которые можно добавить событие. Проверьте доступ к календарям в разделе «Конфиденциальность».";
+"macOS will ask for Full Access so Equinox can save this event." = "macOS запросит полный доступ к календарям, чтобы Equinox мог сохранить событие.";
 "Could not delete event" = "Не удалось удалить событие.";
 "View on GitHub" = "Открыть на GitHub";
 /* Event detail & modals */
@@ -244,6 +251,9 @@
 "Calendar did not confirm the deletion. Check whether the event is still in Calendar before trying again." = "Календарь не подтвердил удаление. Перед повторной попыткой проверьте, осталось ли в нём событие.";
 "Event is missing in Calendar. Try again" = "События в Календаре нет. Повторить";
 "End date must be after start date." = "Дата окончания должна быть позже даты начала.";
+"Choose an end after the start." = "Окончание должно быть позже начала.";
+"Choose an end day on or after the start day." = "Последний день не может быть раньше первого.";
+"Duration" = "Длительность";
 "Enter an event title." = "Введите название события.";
 "This date was skipped in this time zone. Choose another day." = "В этом часовом поясе такой даты не было. Выберите другой день.";
 "Enter a valid URL including its scheme." = "Введите полный URL, например https://example.com.";
@@ -271,8 +281,24 @@
 /* Calendar access guidance */
 "macOS will ask you to grant Full Access." = "macOS запросит полный доступ.";
 "Enable Full Access for Equinox in System Settings." = "Включите полный доступ для Equinox в системных настройках.";
-"Access is restricted by system policy and cannot be requested here." = "Правила системы не позволяют Equinox запросить доступ.";
+"If you need access, contact the person who manages restrictions on this Mac." = "Если вам нужен доступ, обратитесь к тому, кто управляет ограничениями на этом Mac.";
 /* Shortcut recorder */
+"In Any App" = "В любом приложении";
+"In the Panel" = "В панели Equinox";
+"In the Calendar Grid" = "В сетке календаря";
+"Use ⌘, ⌃, or ⌥ with another key, or press a function key (F1–F20)." = "Подойдёт сочетание с ⌘, ⌃ или ⌥ либо одна из клавиш F1–F20.";
+"Press Esc to cancel recording." = "Чтобы отменить ввод, нажмите Esc.";
+"New event or resume draft" = "Создать событие или открыть черновик";
+"Pin or unpin the panel" = "Закрепить или открепить панель";
+"Previous or next day" = "На день назад или вперёд";
+"Previous or next week" = "На неделю назад или вперёд";
+"Previous or next month" = "На месяц назад или вперёд";
+"Previous or next year" = "На год назад или вперёд";
+"Command and comma" = "Command и запятая";
+"Left or Right Arrow" = "Стрелка влево или вправо";
+"Up or Down Arrow" = "Стрелка вверх или вниз";
+"Option and Left or Right Arrow" = "Option и стрелка влево или вправо";
+"Option, Shift and Left or Right Arrow" = "Option, Shift и стрелка влево или вправо";
 "Click to record a shortcut" = "Нажмите, чтобы задать сочетание клавиш";
 "Clear shortcut" = "Удалить сочетание клавиш";
 "Record Shortcut" = "Задать сочетание";

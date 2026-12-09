@@ -170,25 +170,21 @@ struct SettingsDivider: View {
 }
 
 struct SettingsSegmentedPicker: View {
-    let label: String
-    let options: [String]
+    let title: String
     @Binding var selection: Int
-
-    init(label: String = "", options: [String], selection: Binding<Int>) {
-        self.label = label
-        self.options = options
-        self._selection = selection
-    }
+    let options: [String]
 
     var body: some View {
-        Picker(label, selection: $selection) {
-            ForEach(options.indices, id: \.self) { i in
-                Text(options[i]).tag(i)
+        SettingsRow(title: title) {
+            Picker("", selection: $selection) {
+                ForEach(options.indices, id: \.self) { index in
+                    Text(options[index]).tag(index)
+                }
             }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            .accessibilityValue(options.indices.contains(selection) ? options[selection] : "")
         }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .accessibilityLabel(label.isEmpty ? String(localized: "Options", bundle: .equinox, comment: "Segmented picker") : label)
-        .accessibilityValue(options.indices.contains(selection) ? options[selection] : "")
     }
 }

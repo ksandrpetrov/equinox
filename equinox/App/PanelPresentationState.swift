@@ -69,6 +69,10 @@ final class PanelPresentationState {
         isNewEventSheetPresented || isEventDetailPresented
     }
 
+    var eventInDetailDrawer: DayEvent? {
+        isEventDetailPresented && !isNewEventSheetPresented ? selectedEvent : nil
+    }
+
     enum EventAction {
         case create, resumeDraft
     }

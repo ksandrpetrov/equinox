@@ -10,6 +10,7 @@ enum ModalBannerStyle {
 struct EventDeletionConfirmation: View {
     let event: DayEvent
     let calendar: Calendar
+    var calendarTitleWithSource: String?
     let onConfirm: () -> Void
     let onCancel: () -> Void
 
@@ -28,10 +29,12 @@ struct EventDeletionConfirmation: View {
                 Text(verbatim: EquinoxFormatters.eventInterval(for: event, calendar: calendar, splitOvernight: true))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                if !event.calendarTitle.isEmpty {
-                    EventDetailCalendarLabel(title: event.calendarTitle, color: event.swiftUIColor)
+                let calendarTitle = calendarTitleWithSource ?? event.calendarTitle
+                if !calendarTitle.isEmpty {
+                    EventDetailCalendarLabel(title: calendarTitle, color: event.swiftUIColor)
                         .lineLimit(2)
-                        .help(event.calendarTitle)
+                        .truncationMode(.middle)
+                        .help(calendarTitle)
                 }
             }
         }
@@ -74,7 +77,6 @@ struct EventDrawerScaffold<Content: View>: View {
     var confirmTitle: String?
     var confirmDisabled = false
     var isConfirming = false
-    var destructiveTitle: String?
     var isDestructiveInProgress = false
     var isCancelShortcutEnabled = true
     var cancelLabel = String(localized: "Close event panel", bundle: .equinox, comment: "Close only the event drawer, keeping the calendar open")
@@ -85,11 +87,6 @@ struct EventDrawerScaffold<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     private var isBusy: Bool { isConfirming || isDestructiveInProgress }
-    private var collapseTitle: String {
-        onCollapse == nil ? cancelLabel :
-            String(localized: "Keep Draft", bundle: .equinox, comment: "Collapse the new event form")
-    }
-
     private var collapseHelp: String {
         onCollapse == nil ? cancelLabel :
             String(localized: "Collapse the form and keep the draft until you quit Equinox.",
@@ -100,12 +97,27 @@ struct EventDrawerScaffold<Content: View>: View {
         VStack(spacing: 0) {
             HStack(spacing: EquinoxDesign.spacingSM) {
                 Text(title)
-                    .font(.headline)
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                     .lineLimit(2)
                     .accessibilityAddTraits(.isHeader)
                     .frame(minHeight: metrics.toolbarButtonSize)
                 Spacer(minLength: 0)
+                if let onDestructive {
+                    if isDestructiveInProgress {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: metrics.toolbarButtonSize, height: metrics.toolbarButtonSize)
+                    } else {
+                        PanelIconButton(
+                            symbol: "trash",
+                            help: String(localized: "Delete event…", bundle: .equinox, comment: "Open the event deletion confirmation"),
+                            buttonSize: metrics.toolbarButtonSize,
+                            action: onDestructive
+                        )
+                        .disabled(isBusy)
+                    }
+                }
                 Button(action: onCancel) {
                     HStack(spacing: 0) {
                         if onCollapse != nil {
@@ -124,31 +136,25 @@ struct EventDrawerScaffold<Content: View>: View {
                 .keyboardShortcut(isCancelShortcutEnabled && onCollapse == nil ? .cancelAction : nil)
             }
             .padding(.leading, ModalDesign.contentPadding)
-            .padding([.vertical, .trailing], EquinoxDesign.panelPadding)
+            .padding(.trailing, EquinoxDesign.panelPadding)
+            .padding(.vertical, EquinoxDesign.spacingSM)
             Divider()
             content()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if onConfirm != nil || onDestructive != nil {
+            if onConfirm != nil || onCollapse != nil {
                 Divider()
                 HStack(spacing: EquinoxDesign.spacingSM) {
-                    if let destructiveTitle, let onDestructive {
-                        Button(role: .destructive, action: onDestructive) {
-                            Label(destructiveTitle, systemImage: "trash")
-                                .foregroundStyle(EquinoxDesign.ColorToken.errorText)
-                        }
-                        .buttonStyle(.bordered)
-                        .disabled(isBusy)
-                    }
                     Spacer()
-                    if isBusy {
+                    if isConfirming && onConfirm != nil {
                         ProgressView().controlSize(.small)
                     }
                     if let onCollapse {
-                        Button(collapseTitle, action: onCollapse)
+                        Button(String(localized: "Keep Draft", bundle: .equinox, comment: "Collapse the new event form"), action: onCollapse)
                             .buttonStyle(.bordered)
                             .disabled(isBusy)
                             .help(collapseHelp)
                             .accessibilityHint(collapseHelp)
+                            .keyboardShortcut(isCancelShortcutEnabled ? .cancelAction : nil)
                     }
                     if let confirmTitle, let onConfirm {
                         Button(confirmTitle, action: onConfirm)
@@ -179,8 +185,8 @@ struct EventDrawerScaffold<Content: View>: View {
             }
             .buttonStyle(.plain)
             .disabled(isBusy)
-            .keyboardShortcut(isCancelShortcutEnabled && onCollapse != nil ? .cancelAction : nil)
-            .panelAccessibilityLabel(collapseTitle, hint: onCollapse == nil ? nil : collapseHelp)
+            .focusable(false)
+            .accessibilityHidden(true)
             .help(collapseHelp)
             .offset(x: metrics.toolbarButtonSize / 2)
         }

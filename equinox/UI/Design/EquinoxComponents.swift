@@ -45,6 +45,7 @@ enum EquinoxCardStyle {
     case subtle
     case timeline
     case activeTimeline
+    case selectedTimeline
 }
 
 struct EquinoxCardModifier: ViewModifier {
@@ -62,7 +63,7 @@ struct EquinoxCardModifier: ViewModifier {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
                         borderColor,
-                        lineWidth: EquinoxDesign.hairlineWidth
+                        lineWidth: style == .selectedTimeline ? EquinoxDesign.selectionStrokeWidth : EquinoxDesign.hairlineWidth
                     )
             }
     }
@@ -77,14 +78,17 @@ struct EquinoxCardModifier: ViewModifier {
             EquinoxDesign.ColorToken.present.opacity(
                 isHovered ? EquinoxDesign.StateOpacity.badgeTint : EquinoxDesign.StateOpacity.currentEventBackground
             )
+        case .selectedTimeline:
+            EquinoxDesign.ColorToken.actionTint
         }
     }
 
     private var borderColor: Color {
-        if style == .timeline || style == .activeTimeline {
-            return .clear
+        switch style {
+        case .timeline, .activeTimeline: .clear
+        case .selectedTimeline: EquinoxDesign.ColorToken.actionText
+        case .subtle: isHovered ? EquinoxDesign.ColorToken.interactionHover : EquinoxDesign.ColorToken.hairlineBorder
         }
-        return isHovered ? EquinoxDesign.ColorToken.interactionHover : EquinoxDesign.ColorToken.hairlineBorder
     }
 }
 
@@ -100,28 +104,14 @@ extension View {
 
 // MARK: - Agenda time
 
-enum AgendaTimelineEmphasis {
-    case none
-    case next
-    case current
-}
-
 struct AgendaRelativeTimeLabel: View {
     let text: String
-    let emphasis: AgendaTimelineEmphasis
-
-    private var color: Color {
-        switch emphasis {
-        case .current: EquinoxDesign.ColorToken.presentText
-        case .next: EquinoxDesign.ColorToken.actionText
-        case .none: EquinoxDesign.ColorToken.textSecondary
-        }
-    }
+    let isCurrent: Bool
 
     var body: some View {
         Text(text)
-            .fontWeight(emphasis == .none ? .regular : .semibold)
-            .foregroundStyle(color)
+            .fontWeight(.semibold)
+            .foregroundStyle(isCurrent ? EquinoxDesign.ColorToken.presentText : EquinoxDesign.ColorToken.actionText)
             .monospacedDigit()
             .fixedSize()
     }
@@ -133,7 +123,6 @@ enum EquinoxBannerStyle {
     case error
     case warning
     case success
-    case info
 }
 
 enum EquinoxBannerPresentation {
@@ -207,7 +196,6 @@ struct EquinoxBanner: View {
         case .error: "exclamationmark.triangle.fill"
         case .warning: "exclamationmark.triangle"
         case .success: "checkmark.circle.fill"
-        case .info: "info.circle"
         }
     }
 
@@ -216,7 +204,6 @@ struct EquinoxBanner: View {
         case .error: EquinoxDesign.ColorToken.errorText
         case .warning: EquinoxDesign.ColorToken.warningText
         case .success: EquinoxDesign.ColorToken.successText
-        case .info: EquinoxDesign.ColorToken.textSecondary
         }
     }
 
@@ -225,7 +212,6 @@ struct EquinoxBanner: View {
         case .error: EquinoxDesign.ColorToken.semanticRed.opacity(EquinoxDesign.StateOpacity.badgeTint)
         case .warning: EquinoxDesign.ColorToken.semanticOrange.opacity(EquinoxDesign.StateOpacity.badgeTint)
         case .success: EquinoxDesign.ColorToken.successText.opacity(EquinoxDesign.StateOpacity.badgeTint)
-        case .info: Color.secondary.opacity(EquinoxDesign.StateOpacity.badgeTint)
         }
     }
 }
@@ -244,54 +230,108 @@ private struct CardPresentationModifier: ViewModifier {
 
 // MARK: - Calendar access
 
+struct CalendarNoticeActionRow<Description: View, Action: View>: View {
+    @ViewBuilder let description: () -> Description
+    @ViewBuilder let action: () -> Action
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                description().fixedSize()
+                Spacer(minLength: 0)
+                action().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+                description().fixedSize(horizontal: false, vertical: true)
+                action()
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct OpenCalendarLink: View {
+    var body: some View {
+        if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
+            Link(String(localized: "Open Calendar", bundle: .equinox, comment: "Open Apple's Calendar app"), destination: appURL)
+                .buttonStyle(EquinoxButtonStyle())
+        }
+    }
+}
+
 struct CalendarAccessNotice: View {
     let appState: AppState
+    var layout: Layout = .inline
+
+    enum Layout {
+        case inline
+        case unavailable
+    }
 
     private var status: CalendarAccessStatus { appState.events.calendarAccessStatus }
 
     var body: some View {
-        let presentation = presentation
-        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-            Image(systemName: presentation.symbol)
-                .font(.title3)
-                .foregroundStyle(presentation.color)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+        Group {
+            switch layout {
+            case .unavailable:
+                ContentUnavailableView {
+                    heading
+                } description: {
+                    VStack(spacing: EquinoxDesign.spacingXS) {
+                        message
+                        if status == .notDetermined { requestExplanation }
+                    }
+                } actions: {
+                    CalendarAccessButton(appState: appState)
+                }
+            case .inline:
                 VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                    Text(presentation.title)
+                    heading
                         .font(.headline)
-                        .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
-                        .accessibilityAddTraits(.isHeader)
-                    Text(message)
-                        .font(.callout)
-                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                }
-                .fixedSize(horizontal: false, vertical: true)
-
-                if status == .notDetermined {
-                    HStack(spacing: EquinoxDesign.spacingSM) {
-                        Button(String(localized: "Continue", bundle: .equinox, comment: "Open the macOS calendar permission request")) {
-                            appState.requestCalendarAccessIfNeeded()
+                    message
+                    if status == .notDetermined {
+                        CalendarNoticeActionRow {
+                            requestExplanation
+                        } action: {
+                            CalendarAccessButton(appState: appState)
                         }
-                        .buttonStyle(EquinoxButtonStyle(variant: .prominent))
-                        .fixedSize()
-                        .accessibilityHint(requestExplanation)
-                        Text(requestExplanation)
-                            .font(.subheadline)
-                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, EquinoxDesign.spacingXS)
+                    } else if status != .restricted {
+                        CalendarAccessButton(appState: appState)
+                            .padding(.top, EquinoxDesign.spacingSM)
                     }
-                } else {
-                    Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
-                        appState.openCalendarPrivacySettings()
-                    }
-                    .buttonStyle(EquinoxButtonStyle())
-                    .fixedSize()
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
+    }
+
+    private var heading: some View {
+        let presentation = presentation
+        return Label {
+            Text(presentation.title)
+                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+        } icon: {
+            Image(systemName: presentation.symbol)
+                .foregroundStyle(presentation.color)
+                .accessibilityHidden(true)
+        }
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var message: some View {
+        Text(Self.message(for: status))
+            .font(.body)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var requestExplanation: some View {
+        Text(CalendarAccessButton.requestExplanation)
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var presentation: (title: String, symbol: String, color: Color) {
@@ -300,7 +340,8 @@ struct CalendarAccessNotice: View {
             (String(localized: "Calendar Access", bundle: .equinox, comment: "Calendar permission title"),
              "calendar", EquinoxDesign.ColorToken.actionText)
         case .authorized:
-            (status.localizedLabel, "checkmark.circle.fill", EquinoxDesign.ColorToken.successText)
+            (String(localized: "Full Calendar Access", bundle: .equinox, comment: "Full access granted for calendar events"),
+             "checkmark.circle.fill", EquinoxDesign.ColorToken.successText)
         case .denied:
             (String(localized: "Calendar Events Unavailable", bundle: .equinox, comment: "Full calendar access is missing"),
              "calendar.badge.exclamationmark", EquinoxDesign.ColorToken.warningText)
@@ -310,7 +351,7 @@ struct CalendarAccessNotice: View {
         }
     }
 
-    private var message: String {
+    static func message(for status: CalendarAccessStatus) -> String {
         switch status {
         case .notDetermined, .authorized:
             String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.",
@@ -318,31 +359,81 @@ struct CalendarAccessNotice: View {
         case .denied:
             String(localized: "Enable Full Access for Equinox in System Settings.", bundle: .equinox, comment: "Calendar privacy guidance")
         case .restricted:
-            String(localized: "Access is restricted by system policy and cannot be requested here.", bundle: .equinox, comment: "Calendar privacy guidance")
+            String(localized: "If you need access, contact the person who manages restrictions on this Mac.",
+                   bundle: .equinox, comment: "Calendar access is restricted by system policy")
         }
     }
+}
 
-    private var requestExplanation: String {
+struct CalendarAccessButton: View {
+    let appState: AppState
+    @Environment(\.isEnabled) private var isEnabled
+
+    static var requestExplanation: String {
         String(localized: "macOS will ask you to grant Full Access.", bundle: .equinox, comment: "What happens after Continue")
+    }
+
+    var body: some View {
+        switch appState.events.calendarAccessStatus {
+        case .notDetermined:
+            Button(String(localized: "Continue", bundle: .equinox, comment: "Open the macOS calendar permission request")) {
+                appState.requestCalendarAccessIfNeeded()
+            }
+            .buttonStyle(EquinoxButtonStyle(variant: isEnabled ? .prominent : .bordered))
+            .fixedSize()
+            .accessibilityHint(Self.requestExplanation)
+        case .authorized, .denied:
+            Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
+                appState.openCalendarPrivacySettings()
+            }
+            .buttonStyle(EquinoxButtonStyle())
+            .fixedSize()
+        case .restricted:
+            EmptyView()
+        }
+    }
+}
+
+struct CalendarListPlaceholder<EmptyState: View>: View {
+    let appState: AppState
+    @ViewBuilder let emptyState: () -> EmptyState
+
+    var body: some View {
+        let events = appState.events
+        if events.calendarEntries.isEmpty, let error = events.lastFetchError {
+            EquinoxBanner(
+                message: error, style: .warning,
+                actionTitle: String(localized: "Retry", bundle: .equinox, comment: ""),
+                action: appState.retryFetchEvents
+            )
+        } else if events.calendarEntries.isEmpty && (events.isFetchingEvents || !events.hasCompletedInitialEventLoad) {
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                ProgressView().controlSize(.small)
+                Text(String(localized: "Loading calendars", bundle: .equinox, comment: "Calendar list loading state"))
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
+            .padding(.vertical, EquinoxDesign.spacingSM)
+        } else {
+            emptyState()
+        }
     }
 }
 
 // MARK: - Join button
 
 struct EquinoxJoinButton: View {
-    let url: URL
-    var variant: Variant = .full
-    var metrics: SizeMetrics? = nil
-    var isProminent = true
-    let action: () -> Void
-
     enum Variant {
         case full
-        case compact
+        case compact(isNextMeeting: Bool)
     }
 
-    @State private var isHovered = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let url: URL
+    let eventTitle: String
+    let metrics: SizeMetrics
+    var variant: Variant = .full
+    let isUrgent: Bool
+    let action: () -> Void
 
     var body: some View {
         Button(action: action) {
@@ -353,66 +444,81 @@ struct EquinoxJoinButton: View {
                 compactLabel
             }
         }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .animation(EquinoxDesign.animation(EquinoxDesign.hoverAnimation, reduceMotion: reduceMotion), value: isHovered)
-        .help(helpText)
-        .accessibilityLabel(String(localized: "Join Meeting", bundle: .equinox, comment: ""))
-        .accessibilityHint(JoinURLPresentation.meetingDisplayName(for: url))
+        .buttonStyle(PanelButtonStyle(isProminent: highlightsAction))
+        .help("\(accessibilityTitle) · \(provider)")
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityValue(provider)
+    }
+
+    private var provider: String { JoinURLPresentation.meetingDisplayName(for: url) }
+
+    private var highlightsAction: Bool {
+        switch variant {
+        case .full: isUrgent
+        case .compact(let isNextMeeting): isNextMeeting && isUrgent
+        }
+    }
+
+    private var accessibilityTitle: String {
+        let title = eventTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return String(localized: "Join Meeting", bundle: .equinox, comment: "") }
+        return String(format: String(localized: "Join meeting “%@”", bundle: .equinox,
+                                     comment: "Join action for a specific event, including its title"), title)
     }
 
     private var fullLabel: some View {
-        HStack(spacing: EquinoxDesign.spacingSM) {
+        let title = Text(String(localized: "Join Meeting", bundle: .equinox, comment: ""))
+            .font(.body.weight(.semibold))
+        let service = Text(verbatim: provider)
+            .font(.callout)
+            .foregroundStyle(isUrgent ? EquinoxDesign.onAccentForeground : EquinoxDesign.ColorToken.textSecondary)
+        return HStack(spacing: EquinoxDesign.spacingSM) {
             Image(systemName: JoinURLPresentation.meetingSystemImage(for: url))
-                .font(.title3.weight(.semibold))
-                .frame(width: EquinoxDesign.ControlWidth.metadataIcon, height: EquinoxDesign.ControlWidth.metadataIcon)
-
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                Text(String(localized: "Join Meeting", bundle: .equinox, comment: ""))
-                    .font(.headline)
-                Text(JoinURLPresentation.meetingDisplayName(for: url))
-                    .font(.subheadline)
+                .accessibilityHidden(true)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                    title.fixedSize()
+                    Spacer(minLength: 0)
+                    service.fixedSize()
+                }
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                    title
+                    service
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-
-            Spacer(minLength: 0)
-
             Image(systemName: "arrow.up.right")
-                .font(.caption.weight(.bold))
+                .font(.caption.weight(.semibold))
+                .accessibilityHidden(true)
         }
-        .foregroundStyle(isProminent ? EquinoxDesign.onAccentForeground : Color.primary)
-        .padding(.horizontal, EquinoxDesign.spacingSM)
-        .padding(.vertical, EquinoxDesign.spacingSM)
-        .background { joinBackground }
+        .foregroundStyle(isUrgent ? EquinoxDesign.onAccentForeground : EquinoxDesign.ColorToken.textPrimary)
+        .padding(.horizontal, EquinoxDesign.spacingMD)
+        .frame(maxWidth: .infinity, minHeight: metrics.toolbarButtonSize)
+        .padding(.vertical, EquinoxDesign.spacingXS)
+        .background {
+            if !isUrgent {
+                RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
+                    .fill(EquinoxDesign.ColorToken.interactionRest)
+            }
+        }
         .contentShape(Rectangle())
     }
 
     private var compactLabel: some View {
-        Image(systemName: JoinURLPresentation.meetingSystemImage(for: url))
-            .font(.caption.weight(.semibold))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(isProminent ? EquinoxDesign.onAccentForeground : Color.primary)
-            .frame(width: metrics?.toolbarButtonSize ?? EquinoxDesign.toolbarButtonSize,
-                   height: metrics?.toolbarButtonSize ?? EquinoxDesign.toolbarButtonSize)
-            .background { joinBackground }
-    }
-
-    private var joinBackground: some View {
-        RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous)
-            .fill(joinBackgroundColor)
-    }
-
-    private var joinBackgroundColor: Color {
-        if !isProminent {
-            return isHovered
-                ? EquinoxDesign.ColorToken.interactionHover
-                : EquinoxDesign.ColorToken.interactionRest
+        Group {
+            if highlightsAction {
+                Text(String(localized: "Join", bundle: .equinox, comment: "Short button to enter the next online meeting"))
+                    .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize).weight(.semibold))
+                    .foregroundStyle(EquinoxDesign.onAccentForeground)
+                    .fixedSize()
+                    .padding(.horizontal, EquinoxDesign.spacingSM)
+            } else {
+                Image(systemName: JoinURLPresentation.meetingSystemImage(for: url))
+                    .font(EquinoxDesign.panelIconFont(isSelected: false))
+                    .foregroundStyle(isUrgent ? EquinoxDesign.ColorToken.actionText : EquinoxDesign.ColorToken.textSecondary)
+            }
         }
-        return isHovered
-            ? EquinoxDesign.ColorToken.accentStrong
-            : EquinoxDesign.ColorToken.accent
-    }
-
-    private var helpText: String {
-        "\(String(localized: "Join Meeting", bundle: .equinox, comment: "")) — \(JoinURLPresentation.meetingDisplayName(for: url))"
+        .frame(minWidth: metrics.toolbarButtonSize, minHeight: metrics.toolbarButtonSize)
+        .contentShape(Rectangle())
     }
 }

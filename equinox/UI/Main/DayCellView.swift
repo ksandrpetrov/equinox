@@ -9,7 +9,7 @@ struct DayCellView: View {
     let isInCurrentMonth: Bool
     var showMonthBoundaries = false
     var eventAction: PanelPresentationState.EventAction = .create
-    let eventCount: Int
+    let eventCount: Int?
     let dotColors: [Color]?
     let metrics: SizeMetrics
     let calendar: Calendar
@@ -30,7 +30,7 @@ struct DayCellView: View {
         } else if isSelected {
             values.append(String(localized: "Selected", bundle: .equinox, comment: "Day cell accessibility"))
         }
-        values.append(EquinoxFormatters.eventCount(eventCount))
+        if let eventCount { values.append(EquinoxFormatters.eventCount(eventCount)) }
         return values.joined(separator: ", ")
     }
 
@@ -40,32 +40,35 @@ struct DayCellView: View {
 
     var body: some View {
         let accessibilityDateLabel = EquinoxFormatters.fullDate(date, locale: calendar.locale ?? .autoupdatingCurrent)
+        let help = if let eventCount, eventCount > 0 {
+            "\(accessibilityDateLabel) · \(EquinoxFormatters.eventCount(eventCount))"
+        } else {
+            accessibilityDateLabel
+        }
+        let numeralHeight = metrics.cellSize - (dotColors == nil ? 0 : EquinoxDesign.eventMarkerRowHeight)
         Button(action: {
             selectionTrigger.toggle()
             onSelect()
         }) {
-            ZStack {
-                RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                    .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
-                    .overlay {
-                        if isToday && !isSelected {
-                            TodayIndicator(metrics: metrics)
-                        }
+            VStack(spacing: 0) {
+                dayLabel
+                    .foregroundStyle(textColor)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: numeralHeight)
+                    .background {
+                        dayHighlight
+                            .frame(width: isToday && !showsMonthStart ? numeralHeight : nil)
                     }
-
-                if isSelected {
-                    selectedBackground
-                        .transition(.identity)
+                if dotColors != nil {
+                    // Keep the calendar colors on the panel surface, including on the selected day.
+                    Color.clear.frame(height: EquinoxDesign.eventMarkerRowHeight)
+                        .overlay { dotRow }
                 }
             }
             .frame(width: showsMonthStart ? nil : metrics.cellSize, height: metrics.cellSize)
-            .overlay {
-                dayLabel
-                    .foregroundStyle(textColor)
-                    .padding(.bottom, dotColors == nil ? 0 : metrics.dayMarkerInset)
-            }
-            .overlay(alignment: .bottom) {
-                dotRow
+            .background {
+                RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
+                    .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
             }
             .overlay {
                 if isKeyboardFocused {
@@ -93,7 +96,7 @@ struct DayCellView: View {
             }
             .disabled(!date.isValid)
         }
-        .help(eventCount > 0 ? "\(accessibilityDateLabel) · \(EquinoxFormatters.eventCount(eventCount))" : accessibilityDateLabel)
+        .help(help)
         .accessibilityLabel(accessibilityDateLabel)
         .accessibilityValue(accessibilityValue)
         .accessibilityHint(
@@ -128,13 +131,13 @@ struct DayCellView: View {
     }
 
     @ViewBuilder
-    private var selectedBackground: some View {
-        let shape = RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-            .fill(EquinoxDesign.ColorToken.action)
-        if let selectionNamespace {
-            shape.matchedGeometryEffect(id: "selected-day", in: selectionNamespace)
+    private var dayHighlight: some View {
+        let highlight = CalendarDayHighlight(isToday: isToday, isSelected: isSelected, metrics: metrics)
+        if isSelected, let selectionNamespace {
+            highlight.matchedGeometryEffect(id: "selected-day", in: selectionNamespace)
+                .transition(.identity)
         } else {
-            shape
+            highlight
         }
     }
 
@@ -160,46 +163,41 @@ struct DayCellView: View {
 
     @ViewBuilder
     private var dotRow: some View {
-        if let dotColors, eventCount > 0 {
+        if let dotColors, let eventCount, eventCount > 0 {
+            let colors = dotColors.prefix(3)
             ViewThatFits(in: .horizontal) {
                 if !differentiateWithoutColor {
-                    markers(dotColors, limit: 3)
-                    if eventCount > 3 && dotColors.count > 1 {
-                        markers(dotColors, limit: 1)
+                    markers(colors, count: eventCount)
+                    if colors.count > 1 && eventCount > colors.count {
+                        markers(colors.prefix(1), count: eventCount)
                     }
                 }
-                eventCountLabel
+                eventCountLabel(eventCount)
                 if eventCount > 99 {
                     Text(String(localized: "99+", bundle: .equinox, comment: "Day marker when the full event count cannot fit"))
                 }
             }
             .font(EquinoxDesign.calendarEventCountFont)
-            .foregroundStyle(isSelected || isToday ? textColor : EquinoxDesign.ColorToken.textSecondary)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             .lineLimit(1)
             .padding(.horizontal, EquinoxDesign.spacingMicro)
-            .frame(height: EquinoxDesign.eventMarkerRowHeight)
-            .padding(.bottom, EquinoxDesign.spacingMicro)
             .accessibilityHidden(true)
         }
     }
 
-    private func markers(_ colors: [Color], limit: Int) -> some View {
+    private func markers(_ colors: ArraySlice<Color>, count: Int) -> some View {
         HStack(spacing: EquinoxDesign.spacingMicro) {
-            ForEach(Array(colors.prefix(limit).enumerated()), id: \.offset) { _, color in
+            ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
                 Circle()
-                    .fill(isSelected ? EquinoxDesign.onAccentForeground : color)
-                    .overlay {
-                        if !isSelected {
-                            Circle().stroke(CalendarMarkerOutline(color: color), lineWidth: EquinoxDesign.selectionStrokeWidth)
-                        }
-                    }
+                    .fill(color)
+                    .stroke(CalendarMarkerOutline(color: color), lineWidth: EquinoxDesign.selectionStrokeWidth)
                     .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
             }
-            if eventCount > 3 { eventCountLabel }
+            if count > colors.count { eventCountLabel(count) }
         }
     }
 
-    private var eventCountLabel: some View {
-        Text(eventCount, format: .number.grouping(.never))
+    private func eventCountLabel(_ count: Int) -> some View {
+        Text(count, format: .number.grouping(.never))
     }
 }

@@ -1,6 +1,12 @@
 import SwiftUI
 
 enum EquinoxAccessibility {
+    /// A calendar takes focus on opening so arrows work immediately, even after a mouse click.
+    @MainActor static var showsKeyboardFocusOnEntry: Bool {
+        let eventType = NSApp.currentEvent?.type
+        return NSApp.isFullKeyboardAccessEnabled || eventType == .keyDown || eventType == .keyUp
+    }
+
     static func onOffValue(_ isOn: Bool) -> String {
         isOn
             ? String(localized: "On", bundle: .equinox, comment: "Accessibility toggle value")

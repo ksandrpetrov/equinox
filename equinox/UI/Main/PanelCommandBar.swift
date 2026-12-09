@@ -4,35 +4,9 @@ struct PanelCommandBar: View {
     @Bindable var appState: AppState
     let metrics: SizeMetrics
 
-    private var displayedMonthDate: Date {
-        appState.events.monthDate.date(in: appState.calendar)
-    }
-
-    private var monthTitle: String {
-        EquinoxFormatters.formatter(key: "month.standalone") { $0.dateFormat = "LLLL" }
-            .string(from: displayedMonthDate)
-            .capitalized(with: EquinoxFormatters.appLocale)
-    }
-
-    private var yearTitle: String {
-        EquinoxFormatters.formatter(key: "year.numeric") { $0.dateFormat = "yyyy" }
-            .string(from: displayedMonthDate)
-    }
-
-    private var shortMonthTitle: String {
-        EquinoxFormatters.formatter(key: "month.standalone.short") { $0.dateFormat = "LLL" }
-            .string(from: displayedMonthDate)
-            .capitalized(with: EquinoxFormatters.appLocale)
-    }
-
-    private var monthSymbols: [String] {
-        let symbols = EquinoxFormatters.formatter(key: "month.standalone.symbols") { _ in }
-            .standaloneMonthSymbols ?? []
-        return Array(symbols.prefix(12))
-    }
-
     private var showsMonthProgress: Bool {
-        guard appState.events.shouldShowLoadingIndicator else { return false }
+        guard appState.events.calendarAccessStatus.isAuthorized,
+              appState.events.shouldShowLoadingIndicator else { return false }
         guard appState.preferences.showsAgenda, appState.layout.panelAgendaMaxHeight > 0,
               !appState.events.hasCompletedInitialEventLoad else { return true }
         return AgendaContentState.resolve(for: appState, hasVisibleEvents: false) != .loading
@@ -41,16 +15,20 @@ struct PanelCommandBar: View {
     var body: some View {
         VStack(spacing: EquinoxDesign.spacingSM) {
             HStack(spacing: EquinoxDesign.spacingXS) {
-                monthMenu
-                    .padding(.trailing, EquinoxDesign.spacingLG)
-                    .overlay(alignment: .trailing) {
-                        if showsMonthProgress {
-                            ProgressView()
-                                .controlSize(.small)
-                                .accessibilityLabel(String(localized: "Loading events", bundle: .equinox, comment: ""))
-                        }
+                HStack(spacing: EquinoxDesign.spacingMicro) {
+                    monthMenu
+                        .accessibilityAddTraits(.isHeader)
+                    yearMenu.fixedSize()
+                }
+                .padding(.trailing, EquinoxDesign.spacingLG)
+                .overlay(alignment: .trailing) {
+                    if showsMonthProgress {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel(String(localized: "Loading events", bundle: .equinox, comment: ""))
                     }
-                    .layoutPriority(1)
+                }
+                .layoutPriority(1)
 
                 if appState.isPinned {
                     dragHandle
@@ -89,6 +67,9 @@ struct PanelCommandBar: View {
                         String(localized: "Show agenda", bundle: .equinox, comment: "Agenda visibility setting"),
                         isOn: showsAgendaBinding
                     )
+                    Button(String(localized: "Choose Calendars…", bundle: .equinox, comment: "Open Equinox calendar visibility settings")) {
+                        SettingsActivationHandler.openSettings(appState: appState, initialTab: .calendars)
+                    }
                     Divider()
                     Button(String(localized: "Preferences", bundle: .equinox, comment: "")) {
                         SettingsActivationHandler.openSettings(appState: appState)
@@ -194,72 +175,71 @@ struct PanelCommandBar: View {
     }
 
     private var monthMenu: some View {
-        Menu {
-            Button {
-                navigateByMonths(-12)
-            } label: {
-                Label(String(localized: "Previous year", bundle: .equinox, comment: "Month navigator action"), systemImage: "chevron.backward.2")
+        let calendar = appState.displayCalendar
+        let names = calendar.standaloneMonthSymbols.map { $0.capitalized(with: calendar.locale) }
+        let month = appState.events.monthDate.monthIndex
+        return dateMenu(
+            String(localized: "Choose month", bundle: .equinox, comment: "Month navigator help"),
+            selection: Binding(get: { appState.events.monthDate.monthIndex }, set: { month in
+                navigateByMonths(month - appState.events.selectedDate.monthIndex)
+            }),
+            choices: names.indices, title: { names[$0] }
+        ) {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: names[month])
+                Text(verbatim: calendar.shortStandaloneMonthSymbols[month].capitalized(with: calendar.locale))
             }
-            .disabled(appState.events.selectedDate.year <= CalendarDate.minYear)
+            .font(EquinoxDesign.calendarTitleFont(size: metrics.calendarTitleFontSize))
+        }
+    }
 
-            Button {
-                appState.goToToday()
-            } label: {
-                Label(String(localized: "Go to Today", bundle: .equinox, comment: ""), systemImage: "calendar")
-            }
+    private var yearMenu: some View {
+        let year = appState.events.monthDate.year
+        let count = 9
+        let first = min(max(year - count / 2, CalendarDate.minYear), CalendarDate.maxYear - count + 1)
+        let format = IntegerFormatStyle<Int>.number.grouping(.never).locale(appState.displayCalendar.locale ?? EquinoxFormatters.appLocale)
+        return dateMenu(
+            String(localized: "Choose year", bundle: .equinox, comment: "Calendar year navigator help"),
+            selection: Binding(get: { appState.events.monthDate.year }, set: { year in
+                navigateByMonths((year - appState.events.selectedDate.year) * 12)
+            }),
+            choices: first..<(first + count), title: { $0.formatted(format) }
+        ) {
+            Text(year, format: format)
+                .font(EquinoxDesign.calendarYearFont(size: metrics.calendarTitleFontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        }
+    }
 
-            Button {
-                navigateByMonths(12)
-            } label: {
-                Label(String(localized: "Next year", bundle: .equinox, comment: "Month navigator action"), systemImage: "chevron.forward.2")
-            }
-            .disabled(appState.events.selectedDate.year >= CalendarDate.maxYear)
-
-            Picker(
-                String(localized: "Choose month", bundle: .equinox, comment: "Month navigator help"),
-                selection: Binding(get: { appState.events.monthDate.monthIndex }, set: navigateToMonth)
-            ) {
-                ForEach(Array(monthSymbols.enumerated()), id: \.offset) { index, name in
-                    Text(name.capitalized(with: EquinoxFormatters.appLocale)).tag(index)
+    private func dateMenu(_ help: String, selection: Binding<Int>, choices: Range<Int>, title: @escaping (Int) -> String,
+                          @ViewBuilder label: () -> some View) -> some View {
+        let selectedTitle = title(selection.wrappedValue)
+        return Menu {
+            Picker(help, selection: selection) {
+                ForEach(choices, id: \.self) { value in
+                    Text(verbatim: title(value)).tag(value)
                 }
             }
             .labelsHidden()
             .pickerStyle(.inline)
         } label: {
-            ViewThatFits(in: .horizontal) {
-                monthLabel(monthTitle)
-                monthLabel(shortMonthTitle)
+            HStack(spacing: EquinoxDesign.spacingXS) {
+                label()
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .lineLimit(1)
             .padding(.horizontal, EquinoxDesign.spacingXS)
             .frame(minHeight: metrics.toolbarButtonSize)
             .contentShape(Rectangle())
-            .accessibilityRepresentation { Text(verbatim: "\(monthTitle) \(yearTitle)") }
+            .accessibilityRepresentation { Text(verbatim: selectedTitle) }
         }
         .menuIndicator(.hidden)
         .buttonStyle(PanelButtonStyle())
-        .help(String(localized: "Choose month", bundle: .equinox, comment: "Month navigator help"))
-        .accessibilityLabel("\(monthTitle) \(yearTitle)")
-        .accessibilityHint(String(localized: "Choose month", bundle: .equinox, comment: "Month navigator help"))
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    private func monthLabel(_ title: String) -> some View {
-        HStack(spacing: EquinoxDesign.spacingXS) {
-            Text(title)
-                .font(EquinoxDesign.calendarTitleFont(size: metrics.calendarTitleFontSize))
-            Text(yearTitle)
-                .font(EquinoxDesign.calendarYearFont(size: metrics.calendarTitleFontSize))
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            Image(systemName: "chevron.down")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-        }
-    }
-
-    private func navigateToMonth(_ monthIndex: Int) {
-        let delta = monthIndex - appState.events.selectedDate.monthIndex
-        navigateByMonths(delta)
+        .help(help)
+        .accessibilityLabel(Text(verbatim: selectedTitle))
+        .accessibilityHint(Text(verbatim: help))
     }
 
     private func navigateByMonths(_ delta: Int) {

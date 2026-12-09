@@ -51,7 +51,7 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
             XCTAssertTrue(capture.isRecording)
             var validations: [String] = []
             var commits = 0
-            capture.onValidation = { if let message = $0 { validations.append(message) } }
+            capture.onFeedback = { if case let .invalid(message) = $0 { validations.append(message) } }
             capture.onCommit = { _ in commits += 1 }
             let event = try XCTUnwrap(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
@@ -125,26 +125,35 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
                 window.makeFirstResponder(nil)
                 window.contentView = nil
             }
-            XCTAssertTrue(window.makeFirstResponder(button), name)
             var commits: [KeyboardShortcuts.Shortcut?] = []
-            var validations: [String] = []
+            var feedback: [ShortcutRecorderFeedback] = []
             button.onCommit = { commits.append($0) }
-            button.onValidation = { if let message = $0 { validations.append(message) } }
-            let event = try XCTUnwrap(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
-                windowNumber: window.windowNumber, context: nil,
-                characters: "", charactersIgnoringModifiers: "", isARepeat: false,
-                keyCode: UInt16(keyCode)
-            ))
+            button.onFeedback = { feedback.append($0) }
+            XCTAssertTrue(window.makeFirstResponder(button), name)
+            XCTAssertEqual(feedback, [.recording], name)
+            func keyEvent(_ code: Int, modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: 0,
+                    windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: UInt16(code)
+                ))
+            }
 
-            button.handleKeyEvent(event)
+            button.handleKeyEvent(try keyEvent(keyCode, modifiers: modifiers))
 
             XCTAssertEqual(commits, commitCount == 1 ? [expectedShortcut] : [], name)
             XCTAssertEqual(button.currentShortcut, expectedShortcut, name)
-            XCTAssertEqual(validations.count, rejected ? 1 : 0, name)
-            XCTAssertTrue(validations.allSatisfy { !$0.isEmpty }, name)
             XCTAssertEqual(button.isRecording, rejected, name)
             XCTAssertEqual(KeyboardShortcuts.isEnabled, !rejected, name)
+            if rejected {
+                guard case let .invalid(message) = feedback.last else { return XCTFail(name) }
+                XCTAssertFalse(message.isEmpty, name)
+                button.handleKeyEvent(try keyEvent(kVK_Escape))
+                XCTAssertEqual(button.currentShortcut, initial, name)
+                XCTAssertTrue(commits.isEmpty, name)
+                XCTAssertTrue(KeyboardShortcuts.isEnabled, name)
+            }
+            XCTAssertEqual(feedback.last, .idle, name)
         }
     }
 
@@ -187,7 +196,7 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
             var commits: [KeyboardShortcuts.Shortcut?] = []
             var validations: [String] = []
             button.onCommit = { commits.append($0) }
-            button.onValidation = { if let message = $0 { validations.append(message) } }
+            button.onFeedback = { if case let .invalid(message) = $0 { validations.append(message) } }
             let event = try XCTUnwrap(NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: window.windowNumber, context: nil,

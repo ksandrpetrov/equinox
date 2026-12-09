@@ -6,6 +6,41 @@ import XCTest
 
 @MainActor
 final class AppStateCalendarTests: XCTestCase {
+    func testDayCountsDistinguishLoadedEmptyDatesFromUnavailableDates() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let events = context.appState.events
+        let day = CalendarDate(date: context.now, calendar: context.appState.calendar)
+        let loaded = IndexSet(integer: day.julian)
+        let event = context.event(start: context.now)
+
+        for unavailable in [
+            StubCalendarEventStore.snapshot(status: .notDetermined),
+            StubCalendarEventStore.snapshot(status: .denied),
+            StubCalendarEventStore.snapshot(status: .restricted),
+            StubCalendarEventStore.snapshot(status: .authorized, hasSelectedCalendars: false, fetchedDayJulians: loaded),
+            StubCalendarEventStore.snapshot(status: .authorized, hasCompletedInitialLoad: false),
+            StubCalendarEventStore.snapshot(status: .authorized, lastFetchError: "Unavailable", fetchedDayJulians: loaded),
+        ] {
+            context.store.readSnapshot = { unavailable }
+            await events.syncFromCalendarStore()
+            XCTAssertNil(events.knownEvents(for: day))
+        }
+
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, fetchedDayJulians: loaded) }
+        await events.syncFromCalendarStore()
+        XCTAssertEqual(events.knownEvents(for: day), [])
+        XCTAssertNil(events.knownEvents(for: day.addingDays(1)))
+
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [event]],
+                                            lastFetchError: "Unavailable", fetchedDayJulians: loaded)
+        }
+        await events.syncFromCalendarStore()
+        XCTAssertEqual(events.knownEvents(for: day), [event])
+    }
+
     func testHiddenCalendarSaveAndRevealDoNotDuplicateTheEventOrSilentlyChangeFilters() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }

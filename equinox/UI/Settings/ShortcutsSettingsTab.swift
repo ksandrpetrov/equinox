@@ -5,124 +5,192 @@ import SwiftUI
 
 struct ShortcutsSettingsTab: View {
     var searchText: String = ""
-    @State private var shortcutError: String?
+    @State private var assignedShortcut = KeyboardShortcuts.getShortcut(for: .togglePanel)
+    @State private var recorderFeedback: ShortcutRecorderFeedback = .idle
 
     var body: some View {
-        let showsGlobal = showsGlobalShortcutSection
-        let showsPanel = showsPanelShortcutsSection
-        SettingsDetailScaffold(tab: .shortcuts, showsNoResults: !showsGlobal && !showsPanel) {
-            if showsGlobal {
-                SettingsSection(String(localized: "Global Shortcut", bundle: .equinox, comment: "Settings shortcuts section")) {
-                    SettingsRow(
-                        title: String(localized: "Show or hide Equinox", bundle: .equinox, comment: "Action for the global shortcut"),
-                        subtitle: String(localized: "Works in any app", bundle: .equinox, comment: "Global shortcut availability")
-                    ) {
-                        EquinoxShortcutRecorder(validationMessage: $shortcutError)
+        let results = ShortcutReference.search(searchText, assignedKeys: assignedShortcut?.description)
+
+        SettingsDetailScaffold(tab: .shortcuts, showsNoResults: !results.showsGlobal && results.panel.isEmpty && results.grid.isEmpty) {
+            if results.showsGlobal {
+                SettingsSection(String(localized: "In Any App", bundle: .equinox, comment: "Scope of the global shortcut")) {
+                    SettingsRow(title: String(localized: "Show or hide Equinox", bundle: .equinox, comment: "Action for the global shortcut")) {
+                        EquinoxShortcutRecorder(shortcut: $assignedShortcut, feedback: $recorderFeedback)
                             .frame(width: EquinoxDesign.ControlWidth.shortcutRecorder, height: EquinoxDesign.ControlWidth.shortcutRecorderHeight)
                     }
-
-                    if let shortcutError {
-                        SettingsDivider()
-                        SettingsFooter(text: shortcutError, style: .error)
-                            .padding(.vertical, SettingsDesign.rowVerticalPadding)
-                    }
+                    recordingGuidance
                 }
             }
-
-            if showsPanel {
-                SettingsSection(String(localized: "Panel Shortcuts", bundle: .equinox, comment: "Settings panel shortcuts section")) {
-                    shortcutRow(String(localized: "New Event", bundle: .equinox, comment: ""), "⌘N")
-                    SettingsDivider()
-                    shortcutRow(String(localized: "Pin Equinox", bundle: .equinox, comment: ""), "P")
-                    SettingsDivider()
-                    shortcutRow(String(localized: "Preferences", bundle: .equinox, comment: ""), "⌘,")
-                    SettingsDivider()
-                    shortcutRow(String(localized: "Go to Today", bundle: .equinox, comment: "Shortcut cheat sheet"), "T")
-                }
+            if !results.panel.isEmpty {
+                shortcutSection(String(localized: "In the Panel", bundle: .equinox, comment: "Commands while the panel is open"), rows: results.panel)
+            }
+            if !results.grid.isEmpty {
+                shortcutSection(String(localized: "In the Calendar Grid", bundle: .equinox, comment: "Commands when the date grid has focus"), rows: results.grid)
             }
         }
     }
 
-    private var showsGlobalShortcutSection: Bool {
-        SettingsSearchFilter.matches(
-            searchText: searchText,
-            keywords: "Global Shortcut", "Keyboard shortcut", "Show or hide the Equinox panel from anywhere",
-            "Show or hide Equinox", "Works in any app"
-        )
-    }
-
-    private var showsPanelShortcutsSection: Bool {
-        SettingsSearchFilter.matches(
-            searchText: searchText,
-            keywords: "Panel Shortcuts", "New Event", "Pin Equinox", "Preferences", "Go to Today"
-        )
-    }
-
-    private func shortcutRow(_ title: String, _ shortcut: String) -> some View {
-        HStack {
-            Text(title)
-            Spacer()
-            ShortcutKeycap(shortcut: shortcut)
+    private var recordingGuidance: some View {
+        ZStack(alignment: .topLeading) {
+            // Reserve two lines for feedback while allowing longer menu-conflict messages to wrap.
+            Text(verbatim: " ").lineLimit(2, reservesSpace: true).hidden().accessibilityHidden(true)
+            switch recorderFeedback {
+            case .idle:
+                Text(String(localized: "Use ⌘, ⌃, or ⌥ with another key, or press a function key (F1–F20).", bundle: .equinox,
+                            comment: "Accepted global shortcuts"))
+            case .recording:
+                Text(String(localized: "Press Esc to cancel recording.", bundle: .equinox, comment: "How to cancel shortcut capture"))
+            case .invalid(let message):
+                Label {
+                    Text(message)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(EquinoxDesign.ColorToken.warningText)
+                        .accessibilityHidden(true)
+                }
+            }
         }
-        .padding(.vertical, SettingsDesign.rowVerticalPadding)
+        .font(.callout)
+        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, SettingsDesign.rowVerticalPadding)
+    }
+
+    private func shortcutSection(_ title: String, rows: [ShortcutReference]) -> some View {
+        SettingsSection(title) {
+            ForEach(rows) { row in
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingMD) {
+                    Text(row.title)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Text(verbatim: row.keyDescription)
+                        .font(.body.weight(.medium))
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .fixedSize()
+                }
+                .padding(.vertical, EquinoxDesign.spacingXS)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text(verbatim: "\(row.title), \(row.spokenKeys)"))
+            }
+        }
     }
 }
 
-private struct EquinoxShortcutRecorder: NSViewRepresentable {
-    @Binding var validationMessage: String?
+struct ShortcutReference: Identifiable {
+    let title: String
+    let keys: [String]
+    private let spoken: String?
+    private let keyword: String?
+    var id: [String] { keys }
+    var spokenKeys: String { spoken ?? keyDescription }
+    var keyDescription: String { keys.joined(separator: " / ") }
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(validationMessage: $validationMessage)
+    private init(_ title: String, _ keys: String..., spoken: String? = nil, keyword: String? = nil) {
+        self.title = title
+        self.keys = keys
+        self.spoken = spoken
+        self.keyword = keyword
     }
 
-    func makeNSView(context: Context) -> ShortcutRecorderView {
-        ShortcutRecorderView(name: .togglePanel) { message in
-            context.coordinator.report(message)
+    private static var eventFormTitle: String {
+        String(localized: "New event or resume draft", bundle: .equinox, comment: "The event form resumes a collapsed draft")
+    }
+
+    private static var panelShortcuts: [ShortcutReference] {
+        [
+            ShortcutReference(eventFormTitle, "⌘N", spoken: "Command N", keyword: "New Event"),
+            ShortcutReference(String(localized: "Go to Today", bundle: .equinox, comment: "Select today's date"), "T", keyword: "Go to Today"),
+            ShortcutReference(String(localized: "Pin or unpin the panel", bundle: .equinox, comment: "Toggle panel pinning"), "P", keyword: "Pin Equinox"),
+            ShortcutReference(String(localized: "Preferences", bundle: .equinox, comment: "Open settings"), "⌘,",
+                              spoken: String(localized: "Command and comma", bundle: .equinox, comment: "Spoken settings shortcut"), keyword: "Preferences")
+        ]
+    }
+
+    private static var gridShortcuts: [ShortcutReference] {
+        [
+            ShortcutReference(String(localized: "Previous or next day", bundle: .equinox, comment: "Calendar grid navigation"), "←", "→",
+                              spoken: String(localized: "Left or Right Arrow", bundle: .equinox, comment: "Spoken day navigation shortcut")),
+            ShortcutReference(String(localized: "Previous or next week", bundle: .equinox, comment: "Calendar grid navigation"), "↑", "↓",
+                              spoken: String(localized: "Up or Down Arrow", bundle: .equinox, comment: "Spoken week navigation shortcut")),
+            ShortcutReference(String(localized: "Previous or next month", bundle: .equinox, comment: "Calendar grid navigation"), "⌥←", "⌥→",
+                              spoken: String(localized: "Option and Left or Right Arrow", bundle: .equinox, comment: "Spoken month navigation shortcut")),
+            ShortcutReference(String(localized: "Previous or next year", bundle: .equinox, comment: "Calendar grid navigation"), "⌥⇧←", "⌥⇧→",
+                              spoken: String(localized: "Option, Shift and Left or Right Arrow", bundle: .equinox, comment: "Spoken year navigation shortcut")),
+            ShortcutReference(eventFormTitle, "↩", spoken: "Return", keyword: "New Event")
+        ]
+    }
+
+    static func search(_ searchText: String, assignedKeys: String?) -> (showsGlobal: Bool, panel: [Self], grid: [Self]) {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let panelRows = panelShortcuts
+        let gridRows = gridShortcuts
+        guard !query.isEmpty else { return (true, panelRows, gridRows) }
+
+        let matchesAssignedKeys = assignedKeys?.caseInsensitiveCompare(query) == .orderedSame
+        let exactPanel = panelRows.filter { $0.hasKey(query) }
+        let exactGrid = gridRows.filter { $0.hasKey(query) }
+        if matchesAssignedKeys || !exactPanel.isEmpty || !exactGrid.isEmpty {
+            return (matchesAssignedKeys, exactPanel, exactGrid)
         }
+
+        let showsGlobal = SettingsSearchFilter.matches(
+            searchText: query, keywords: "In Any App", "Global Shortcut", "Keyboard shortcut",
+            "Show or hide the Equinox panel from anywhere", "Show or hide Equinox", "Works in any app"
+        )
+        let showsPanel = SettingsSearchFilter.matches(searchText: query, keywords: "In the Panel", "Panel Shortcuts")
+        let showsGrid = SettingsSearchFilter.matches(searchText: query, keywords: "In the Calendar Grid", "Calendar grid")
+        return (showsGlobal, showsPanel ? panelRows : panelRows.filter { $0.matches(query) },
+                showsGrid ? gridRows : gridRows.filter { $0.matches(query) })
+    }
+
+    private func hasKey(_ query: String) -> Bool {
+        keys.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
+    }
+
+    private func matches(_ query: String) -> Bool {
+        if [title, keyDescription, spokenKeys].contains(where: { $0.localizedCaseInsensitiveContains(query) }) { return true }
+        guard let keyword else { return false }
+        return SettingsSearchFilter.matches(searchText: query, keywords: keyword)
+    }
+}
+
+enum ShortcutRecorderFeedback: Equatable {
+    case idle
+    case recording
+    case invalid(String)
+}
+
+private struct EquinoxShortcutRecorder: NSViewRepresentable {
+    @Binding var shortcut: KeyboardShortcuts.Shortcut?
+    @Binding var feedback: ShortcutRecorderFeedback
+
+    func makeNSView(context: Context) -> ShortcutRecorderView {
+        ShortcutRecorderView(frame: .zero)
     }
 
     func updateNSView(_ nsView: ShortcutRecorderView, context: Context) {
-        context.coordinator.validationMessage = $validationMessage
-        nsView.refreshDisplay()
-    }
-
-    @MainActor
-    final class Coordinator {
-        var validationMessage: Binding<String?>
-
-        init(validationMessage: Binding<String?>) {
-            self.validationMessage = validationMessage
-        }
-
-        func report(_ message: String?) {
-            validationMessage.wrappedValue = message
+        nsView.update(shortcut: shortcut, onFeedback: { feedback = $0 }) { value in
+            KeyboardShortcuts.setShortcut(value, for: .togglePanel)
+            shortcut = value
         }
     }
 }
 
 @MainActor
 private final class ShortcutRecorderView: NSView {
-    private let name: KeyboardShortcuts.Name
     private let captureButton = ShortcutCaptureButton()
     private let clearButton = NSButton()
     private lazy var captureTrailing = captureButton.trailingAnchor.constraint(equalTo: trailingAnchor)
-    private let reportValidation: (String?) -> Void
 
-    init(name: KeyboardShortcuts.Name, reportValidation: @escaping (String?) -> Void) {
-        self.name = name
-        self.reportValidation = reportValidation
-        super.init(frame: .zero)
+    override init(frame: NSRect) {
+        super.init(frame: frame)
 
         captureButton.bezelStyle = .rounded
         captureButton.setButtonType(.momentaryPushIn)
         captureButton.font = .systemFont(ofSize: NSFont.systemFontSize)
         captureButton.toolTip = String(localized: "Click to record a shortcut", bundle: .equinox, comment: "Shortcut recorder help")
         captureButton.setAccessibilityLabel(String(localized: "Keyboard shortcut", bundle: .equinox, comment: ""))
-        captureButton.onCommit = { [weak self] shortcut in
-            self?.commit(shortcut)
-        }
-        captureButton.onValidation = reportValidation
-
         clearButton.isBordered = false
         clearButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: nil)
         clearButton.contentTintColor = .secondaryLabelColor
@@ -145,7 +213,6 @@ private final class ShortcutRecorderView: NSView {
             clearButton.widthAnchor.constraint(equalToConstant: EquinoxDesign.toolbarButtonSize),
             clearButton.heightAnchor.constraint(equalTo: heightAnchor),
         ])
-        refreshDisplay()
     }
 
     @available(*, unavailable)
@@ -153,8 +220,10 @@ private final class ShortcutRecorderView: NSView {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func refreshDisplay() {
-        let shortcut = KeyboardShortcuts.getShortcut(for: name)
+    func update(shortcut: KeyboardShortcuts.Shortcut?, onFeedback: @escaping (ShortcutRecorderFeedback) -> Void,
+                onCommit: @escaping (KeyboardShortcuts.Shortcut?) -> Void) {
+        captureButton.onFeedback = onFeedback
+        captureButton.onCommit = onCommit
         captureButton.currentShortcut = shortcut
         if !captureButton.isRecording {
             captureButton.title = shortcut?.description ?? String(localized: "Record Shortcut", bundle: .equinox, comment: "Shortcut recorder empty state")
@@ -163,14 +232,8 @@ private final class ShortcutRecorderView: NSView {
         captureTrailing.constant = clearButton.isHidden ? 0 : -(EquinoxDesign.toolbarButtonSize + EquinoxDesign.spacingXS)
     }
 
-    private func commit(_ shortcut: KeyboardShortcuts.Shortcut?) {
-        KeyboardShortcuts.setShortcut(shortcut, for: name)
-        reportValidation(nil)
-        refreshDisplay()
-    }
-
     @objc private func clearShortcut() {
-        commit(nil)
+        captureButton.onCommit(nil)
     }
 }
 
@@ -178,12 +241,17 @@ private final class ShortcutRecorderView: NSView {
 final class ShortcutCaptureButton: NSButton {
     var currentShortcut: KeyboardShortcuts.Shortcut?
     var onCommit: (KeyboardShortcuts.Shortcut?) -> Void = { _ in }
-    var onValidation: (String?) -> Void = { _ in }
+    var onFeedback: (ShortcutRecorderFeedback) -> Void = { _ in }
 
     private var eventMonitor: Any?
     private var resignKeyObserver: NSObjectProtocol?
     private var wasKeyboardShortcutsEnabled = true
-    private(set) var isRecording = false
+    private var feedback: ShortcutRecorderFeedback = .idle {
+        didSet {
+            if oldValue != feedback { onFeedback(feedback) }
+        }
+    }
+    var isRecording: Bool { feedback != .idle }
 
     private static let functionKeyCodes: Set<UInt16> = Set([
         kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
@@ -229,11 +297,10 @@ final class ShortcutCaptureButton: NSButton {
 
     private func startCaptureIfNeeded() {
         guard !isRecording else { return }
-        isRecording = true
         wasKeyboardShortcutsEnabled = KeyboardShortcuts.isEnabled
         KeyboardShortcuts.isEnabled = false
         title = String(localized: "Press shortcut…", bundle: .equinox, comment: "Shortcut recorder recording state")
-        onValidation(nil)
+        feedback = .recording
 
         if let window {
             resignKeyObserver = NotificationCenter.default.addObserver(
@@ -262,7 +329,6 @@ final class ShortcutCaptureButton: NSButton {
 
     private func stopCapture() {
         guard isRecording else { return }
-        isRecording = false
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
             self.eventMonitor = nil
@@ -273,6 +339,7 @@ final class ShortcutCaptureButton: NSButton {
         }
         KeyboardShortcuts.isEnabled = wasKeyboardShortcutsEnabled
         title = currentShortcut?.description ?? String(localized: "Record Shortcut", bundle: .equinox, comment: "Shortcut recorder empty state")
+        feedback = .idle
     }
 
     func handleKeyEvent(_ event: NSEvent) {
@@ -326,7 +393,9 @@ final class ShortcutCaptureButton: NSButton {
 
     private func reject(_ message: String) {
         NSSound.beep()
-        onValidation(message)
+        feedback = .invalid(message)
+        NSAccessibility.post(element: self, notification: .announcementRequested,
+                             userInfo: [.announcement: message, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
     }
 
     private func matchingMenuItem(

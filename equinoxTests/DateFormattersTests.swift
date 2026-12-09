@@ -2,6 +2,27 @@ import XCTest
 @testable import EquinoxKit
 
 final class DateFormattersTests: XCTestCase {
+    func testEventDurationUsesElapsedTimeForMeetingsAndLocalDaysForAllDayEvents() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Havana"))
+        let calendar = Calendar.equinoxGregorian(timeZone: zone)
+        // The clocks skipped midnight. This local day began at 01:00 and lasted 23 hours.
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2019, month: 3, day: 10)))
+        let end = try XCTUnwrap(calendar.date(from: DateComponents(year: 2019, month: 3, day: 11)))
+        XCTAssertEqual(end.timeIntervalSince(start), 23 * 3600)
+        for (localeID, fullDay, hours, shortMeeting) in [
+            ("ru_RU", "1 день", "23 ч", "1 ч 30 мин"), ("en_US", "1 day", "23 hr", "1 hr, 30 min")
+        ] {
+            let locale = Locale(identifier: localeID)
+            func duration(to end: Date, allDay: Bool) -> String? {
+                EquinoxFormatters.eventDuration(from: start, to: end, isAllDay: allDay, calendar: calendar, locale: locale)
+            }
+            XCTAssertEqual(duration(to: end, allDay: true), fullDay)
+            XCTAssertEqual(duration(to: end, allDay: false), hours)
+            XCTAssertEqual(duration(to: start.addingTimeInterval(5400), allDay: false), shortMeeting)
+            XCTAssertNil(duration(to: start, allDay: false))
+        }
+    }
+
     func testAgendaRangeIncludesBothCivilDatesAcrossNewYear() {
         let first = CalendarDate(year: 2026, monthIndex: 11, day: 31)
         let last = CalendarDate(year: 2027, monthIndex: 0, day: 2)

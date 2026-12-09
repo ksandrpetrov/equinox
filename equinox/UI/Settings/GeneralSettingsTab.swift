@@ -29,7 +29,7 @@ struct GeneralSettingsTab: View {
                     if showsLanguage {
                         let label = String(localized: "Language", bundle: .equinox, comment: "App language picker")
                         SettingsRow(title: label) {
-                            Picker(label, selection: $prefs.language) {
+                            Picker("", selection: $prefs.language) {
                                 ForEach(AppLanguage.allCases, id: \.self) { language in
                                     Text(language.title).tag(language)
                                 }

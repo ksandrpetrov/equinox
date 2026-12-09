@@ -62,7 +62,9 @@ struct SettingsView: View {
             if let newTab { selectedTab = newTab }
         }
         .onChange(of: selectedTab) { _, newTab in
-            if let newTab { appState?.panel.settingsInitialTab = newTab }
+            guard let newTab else { return }
+            searchText = ""
+            appState?.panel.settingsInitialTab = newTab
         }
     }
 

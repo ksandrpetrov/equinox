@@ -58,6 +58,10 @@ final class AppState {
         await events.refreshCalendarAccessStatus()
     }
 
+    func retryFetchEvents() {
+        events.retryFetchEvents()
+    }
+
     func updateSelectedCalendar(identifier: String, selected: Bool) async {
         await events.updateSelectedCalendar(identifier: identifier, selected: selected)
     }
@@ -118,6 +122,11 @@ final class AppState {
 
     func dismissPanelFeedback() {
         panel.panelFeedback = nil
+    }
+
+    func presentEventDetails(_ event: DayEvent) {
+        panel.selectedEvent = event
+        panel.isEventDetailPresented = true
     }
 
     func presentNewEvent(on day: CalendarDate) {

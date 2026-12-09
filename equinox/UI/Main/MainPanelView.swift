@@ -37,6 +37,7 @@ struct MainPanelView: View {
         panelContent
             .frame(width: metrics.panelWidth)
             .disabled(appState.panel.isModalSheetPresented)
+            .accessibilityHidden(appState.panel.isModalSheetPresented)
             .padding(.leading, appState.panel.isModalSheetPresented ? metrics.sheetWidth : 0)
             .overlay(alignment: .leading) {
                 if appState.panel.isModalSheetPresented {
@@ -68,7 +69,7 @@ struct MainPanelView: View {
     private var eventDrawer: some View {
         if appState.panel.isNewEventSheetPresented {
             NewEventSheet(appState: appState, metrics: metrics)
-        } else if let event = appState.panel.selectedEvent {
+        } else if let event = appState.panel.eventInDetailDrawer {
             EventDetailView(appState: appState, event: event, metrics: metrics)
         }
     }
@@ -103,6 +104,7 @@ struct MainPanelView: View {
             }
 
             PanelStateOverlay(appState: appState, metrics: metrics)
+                .opacity(appState.panel.isModalSheetPresented ? EquinoxDesign.StateOpacity.disabled : 1)
                 .padding(.bottom, EquinoxDesign.spacingXS)
 
             CalendarGridView(appState: appState, metrics: metrics)

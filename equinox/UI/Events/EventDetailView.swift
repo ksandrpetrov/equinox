@@ -9,12 +9,10 @@ struct EventDetailView: View {
     @State private var actionError: String?
 
     var body: some View {
+        let calendarTitles = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
         EventDrawerScaffold(
             title: String(localized: "Event Details", bundle: .equinox, comment: "Event detail sheet title"),
             metrics: metrics,
-            destructiveTitle: event.allowsDeletion
-                ? String(localized: "Delete", bundle: .equinox, comment: "")
-                : nil,
             isDestructiveInProgress: isDeleting,
             onCancel: { appState.dismissEventDrawer() },
             onDestructive: event.allowsDeletion ? { pendingDeletion = event } : nil
@@ -25,7 +23,7 @@ struct EventDetailView: View {
                         ModalErrorBanner(message: actionError)
                     }
 
-                    EventDetailHeroHeader(event: event, metrics: metrics)
+                    EventDetailHeroHeader(event: event, metrics: metrics, calendarTitleWithSource: calendarTitles[event.calendarIdentifier])
                         .id(event.id)
 
                     VStack(spacing: EquinoxDesign.spacingSM) {
@@ -46,6 +44,7 @@ struct EventDetailView: View {
         .sheet(item: $pendingDeletion) { occurrence in
             EventDeletionConfirmation(
                 event: occurrence, calendar: appState.calendar,
+                calendarTitleWithSource: calendarTitles[occurrence.calendarIdentifier],
                 onConfirm: {
                     pendingDeletion = nil
                     deleteEvent(occurrence)
@@ -58,7 +57,10 @@ struct EventDetailView: View {
 
     private func meetingButton(for url: URL) -> some View {
         let source = event.sourceJoinURL ?? url
-        return EquinoxJoinButton(url: url) { openURL(url, fallback: source) }
+        let isUrgent = MeetingIndicator.isJoinActionUrgent(event, now: appState.events.currentTime, calendar: appState.calendar)
+        return EquinoxJoinButton(url: url, eventTitle: event.title, metrics: metrics, isUrgent: isUrgent) {
+            openURL(url, fallback: source)
+        }
             .contextMenu {
                 Button {
                     let pasteboard = NSPasteboard.general

@@ -64,6 +64,23 @@ final class DesignSystemComplianceTests: XCTestCase {
         XCTAssertFalse(SettingsSearchFilter.matches(searchText: "Calendar"), "No keywords cannot match a nonempty query")
     }
 
+    func testShortcutSearchKeepsOnlyActionsForTheRequestedKeys() {
+        let pin = ShortcutReference.search(" p ", assignedKeys: nil)
+        XCTAssertEqual(pin.panel.map(\.keyDescription), ["P"])
+        XCTAssertTrue(pin.grid.isEmpty)
+        XCTAssertFalse(pin.showsGlobal)
+
+        let month = ShortcutReference.search("⌥→", assignedKeys: nil)
+        XCTAssertEqual(month.grid.map(\.keyDescription), ["⌥← / ⌥→"])
+        XCTAssertTrue(month.panel.isEmpty)
+        XCTAssertFalse(month.showsGlobal)
+
+        let shared = ShortcutReference.search("⌘N", assignedKeys: "⌘N")
+        XCTAssertEqual(shared.panel.map(\.keyDescription), ["⌘N"])
+        XCTAssertTrue(shared.showsGlobal)
+        XCTAssertTrue(shared.grid.isEmpty)
+    }
+
     func testFeatureViewsAvoidSecondaryOpacityLiterals() throws {
         try assertNoOccurrences(
             of: "Color.secondary.opacity(",
@@ -131,9 +148,11 @@ final class DesignSystemComplianceTests: XCTestCase {
         let agendaSource = try String(contentsOfFile: agendaPath, encoding: .utf8)
         let overlaySource = try String(contentsOfFile: overlayPath, encoding: .utf8)
         let components = try String(contentsOfFile: componentsPath, encoding: .utf8)
+        let eventRow = try XCTUnwrap(agendaSource.components(separatedBy: "\nstruct ").first { $0.hasPrefix("AgendaEventCard:") })
         let notice = try XCTUnwrap(components.components(separatedBy: "\nstruct ").first { $0.hasPrefix("CalendarAccessNotice:") })
 
-        XCTAssertFalse(agendaSource.contains(".accessibilityElement(children: .combine)"))
+        XCTAssertFalse(eventRow.contains(".accessibilityElement(children: .combine)"),
+                       "The event and its join button must remain individually accessible")
         XCTAssertTrue(overlaySource.contains("CalendarAccessNotice("))
         XCTAssertTrue(notice.contains(".accessibilityElement(children: .contain)"))
     }

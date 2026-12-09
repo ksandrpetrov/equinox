@@ -3,123 +3,90 @@ import SwiftUI
 struct CalendarsSettingsSection: View {
     @Bindable var appState: AppState
     let filteredEntries: [CalendarListEntry]
-    @State private var selectedCalendarIDs: Set<String> = []
+    let searchQuery: String
+    @State private var pendingSelections: [String: Bool] = [:]
 
-    private var entries: [CalendarListEntry] {
-        appState.events.calendarEntries
+    private var sectionTitle: String {
+        guard !searchQuery.isEmpty else {
+            return String(localized: "Visible Calendars", bundle: .equinox, comment: "Settings calendars section title")
+        }
+        let count = filteredEntries.compactMap(\.calendar).count
+        return String(format: String(localized: "%lld calendars found", bundle: .equinox, comment: "Number of calendars matching the search"),
+                      locale: EquinoxFormatters.appLocale, arguments: [Int64(count)])
+    }
+
+    private var selectionSummary: String {
+        let calendars = appState.events.calendarEntries.compactMap(\.calendar)
+        let selected = calendars.filter { isSelected($0) }.count
+        return String(format: String(localized: "%1$lld of %2$lld selected overall", bundle: .equinox,
+                                     comment: "Visibility across all calendars, including those outside the search"), selected, calendars.count)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if !appState.events.calendarAccessStatus.isAuthorized {
-                CalendarAccessNotice(appState: appState)
-                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
-            } else if entries.isEmpty {
-                calendarListEmptyState
-            } else {
-                ForEach(Array(filteredEntries.enumerated()), id: \.offset) { index, item in
-                    switch item {
-                    case .source(let source):
-                        HStack(spacing: EquinoxDesign.spacingSM) {
-                            Text(source)
-                                .font(.callout.weight(.semibold))
-                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .layoutPriority(1)
-                                .accessibilityAddTraits(.isHeader)
-                            SettingsDivider()
-                        }
-                        .padding(.top, index == 0 ? EquinoxDesign.spacingSM : EquinoxDesign.spacingMD)
-                        .padding(.bottom, EquinoxDesign.spacingXS)
-                    case .calendar(let calendar):
-                        calendarRow(calendar)
+        SettingsSection(sectionTitle, subtitle: selectionSummary) {
+            ForEach(Array(filteredEntries.enumerated()), id: \.offset) { index, item in
+                switch item {
+                case .source(let source):
+                    if index > 0 {
+                        SettingsDivider().padding(.top, EquinoxDesign.spacingXS)
                     }
+                    highlightedTitle(source)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, EquinoxDesign.spacingSM)
+                case .calendar(let calendar):
+                    calendarRow(calendar)
                 }
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear {
-            reloadCalendars()
-        }
-        .onChange(of: appState.events.calendarEntries) { _, _ in
-            reloadCalendars()
-        }
     }
 
-    @ViewBuilder
-    private var calendarListEmptyState: some View {
-        if let error = appState.events.lastFetchError {
-            EquinoxBanner(
-                message: error,
-                style: .warning,
-                actionTitle: String(localized: "Retry", bundle: .equinox, comment: ""),
-                action: { appState.events.retryFetchEvents() }
-            )
-        } else if appState.events.isFetchingEvents || !appState.events.hasCompletedInitialEventLoad {
-            HStack(spacing: EquinoxDesign.spacingSM) {
-                ProgressView()
-                    .controlSize(.small)
-                Text(String(localized: "Loading calendars", bundle: .equinox, comment: "Calendar settings loading state"))
-                    .font(.callout)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, EquinoxDesign.spacingXL)
-        } else {
-            ContentUnavailableView(
-                String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state"),
-                systemImage: "calendar.badge.minus",
-                description: Text(String(localized: "Add a calendar in the Calendar app to see it here.",
-                                         bundle: .equinox, comment: "Calendar settings empty state"))
-                    .font(.body)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            )
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, EquinoxDesign.spacingXL)
-        }
+    private func isSelected(_ calendar: SelectableCalendar) -> Bool {
+        pendingSelections[calendar.id] ?? calendar.isSelected
     }
 
-    private func reloadCalendars() {
-        selectedCalendarIDs = Set(
-            entries.compactMap { entry -> String? in
-                guard case .calendar(let cal) = entry, cal.isSelected else { return nil }
-                return cal.id
-            }
-        )
+    private func highlightedTitle(_ title: String) -> Text {
+        guard !searchQuery.isEmpty else { return Text(verbatim: title) }
+        var text = AttributedString(title)
+        var start = text.startIndex
+        while let match = text[start...].range(of: searchQuery, options: .caseInsensitive, locale: .current), !match.isEmpty {
+            text[match].inlinePresentationIntent = .stronglyEmphasized
+            start = match.upperBound
+        }
+        return Text(text)
     }
 
     private func calendarRow(_ calendar: SelectableCalendar) -> some View {
         Toggle(isOn: Binding(
-            get: { selectedCalendarIDs.contains(calendar.id) },
-            set: { newVal in
-                if newVal {
-                    selectedCalendarIDs.insert(calendar.id)
-                } else {
-                    selectedCalendarIDs.remove(calendar.id)
-                }
+            get: { isSelected(calendar) },
+            set: { selected in
+                pendingSelections[calendar.id] = selected
                 Task {
-                    await appState.updateSelectedCalendar(
-                        identifier: calendar.id,
-                        selected: newVal
-                    )
+                    await appState.updateSelectedCalendar(identifier: calendar.id, selected: selected)
+                    if pendingSelections[calendar.id] == selected {
+                        pendingSelections.removeValue(forKey: calendar.id)
+                    }
                 }
             }
         )) {
-            HStack(spacing: EquinoxDesign.spacingSM) {
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
                 CalendarColorDot(color: calendar.swiftUIColor, background: EquinoxDesign.ColorToken.surfaceRaised)
-                Text(calendar.title)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if !calendar.allowsContentModifications {
-                    Text(String(localized: "Read Only", bundle: .equinox, comment: "Events in this calendar cannot be edited"))
-                        .font(.subheadline)
-                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                        .fixedSize()
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                    highlightedTitle(calendar.title)
+                    if !calendar.allowsContentModifications {
+                        Text(String(localized: "Read Only", bundle: .equinox, comment: "Events in this calendar cannot be edited"))
+                            .font(.subheadline)
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    }
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
+            .frame(maxWidth: .infinity, minHeight: EquinoxDesign.toolbarButtonSize, alignment: .leading)
+            .padding(.vertical, EquinoxDesign.spacingXS)
             .contentShape(Rectangle())
         }
         .toggleStyle(.checkbox)
-        .padding(.vertical, SettingsDesign.rowVerticalPadding)
     }
 }

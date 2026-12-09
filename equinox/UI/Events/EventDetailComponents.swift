@@ -3,6 +3,7 @@ import SwiftUI
 struct EventDetailHeroHeader: View {
     let event: DayEvent
     let metrics: SizeMetrics
+    var calendarTitleWithSource: String?
     @State private var titleIsTruncated = false
     @State private var showsFullTitle = false
 
@@ -48,8 +49,9 @@ struct EventDetailHeroHeader: View {
 
     @ViewBuilder
     private var eventLabels: some View {
-        if !event.calendarTitle.isEmpty {
-            EventDetailCalendarLabel(title: event.calendarTitle, color: event.swiftUIColor)
+        let calendarTitle = calendarTitleWithSource ?? event.calendarTitle
+        if !calendarTitle.isEmpty {
+            EventDetailCalendarLabel(title: calendarTitle, color: event.swiftUIColor)
         }
         if let status = event.participationStatus {
             EventDetailStatusLabel(status: status)
@@ -179,8 +181,8 @@ private struct EventDetailSchedule: View {
                 dateLabel(from: start, through: end)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: EquinoxDesign.spacingSM, verticalSpacing: EquinoxDesign.spacingXS) {
-                    endpoint(start)
-                    endpoint(end)
+                    endpoint(String(localized: "Starts", bundle: .equinox, comment: "Start of a multi-day event"), date: start)
+                    endpoint(String(localized: "Ends", bundle: .equinox, comment: "End of a multi-day event"), date: end)
                 }
                 if event.isRecurring { recurrenceLabel }
             }
@@ -238,8 +240,11 @@ private struct EventDetailSchedule: View {
             .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
     }
 
-    private func endpoint(_ date: Date) -> some View {
+    private func endpoint(_ label: String, date: Date) -> some View {
         GridRow(alignment: .firstTextBaseline) {
+            Text(label)
+                .font(.subheadline)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             timeLabel(EquinoxFormatters.shortTime(date, timeZone: calendar.timeZone))
                 .fixedSize()
             Text(EquinoxFormatters.compactWeekdayDate(CalendarDate(date: date, calendar: calendar)))

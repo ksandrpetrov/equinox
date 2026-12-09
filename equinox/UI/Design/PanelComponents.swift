@@ -45,17 +45,24 @@ extension View {
     }
 }
 
-struct TodayIndicator: View {
+struct CalendarDayHighlight: View {
+    let isToday: Bool
+    let isSelected: Bool
     let metrics: SizeMetrics
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-            .fill(EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.currentEventBackground))
-            .strokeBorder(
-                EquinoxDesign.ColorToken.present,
-                lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
-            )
+        let shape = RoundedRectangle(cornerRadius: isToday ? metrics.cellSize / 2 : metrics.cellRadius, style: .continuous)
+        if isSelected {
+            shape.fill(isToday ? EquinoxDesign.ColorToken.present : EquinoxDesign.ColorToken.action)
+        } else if isToday {
+            shape
+                .fill(EquinoxDesign.ColorToken.present.opacity(EquinoxDesign.StateOpacity.currentEventBackground))
+                .strokeBorder(
+                    EquinoxDesign.ColorToken.present,
+                    lineWidth: contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
+                )
+        }
     }
 }
 
@@ -107,14 +114,13 @@ struct PanelButtonStyle: ButtonStyle {
 
 struct ShortcutKeycap: View {
     let shortcut: String
-    var compact = false
 
     var body: some View {
         Text(verbatim: shortcut)
             .font(.subheadline.weight(.medium).monospacedDigit())
             .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
-            .padding(.horizontal, compact ? EquinoxDesign.spacingXS : EquinoxDesign.spacingSM)
-            .padding(.vertical, compact ? EquinoxDesign.spacingMicro : EquinoxDesign.spacingXS)
+            .padding(.horizontal, EquinoxDesign.spacingXS)
+            .padding(.vertical, EquinoxDesign.spacingMicro)
             .background {
                 let shape = RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
                 shape.fill(EquinoxDesign.ColorToken.interactionSubtle)

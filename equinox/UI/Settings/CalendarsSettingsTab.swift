@@ -6,17 +6,37 @@ struct CalendarsSettingsTab: View {
 
     var body: some View {
         let events = appState.events
-        let filteredEntries = CalendarListEntryFiltering.filter(events.calendarEntries, query: searchText)
-        let showsNoResults = events.calendarAccessStatus.isAuthorized && events.hasCalendars && filteredEntries.isEmpty
-        SettingsDetailScaffold(tab: .calendars, showsNoResults: showsNoResults) {
-            SettingsSection(
-                String(localized: "Visible Calendars", bundle: .equinox, comment: "Settings calendars section title"),
-                subtitle: events.hasCalendars
-                    ? String(localized: "Choose which calendars appear in Equinox", bundle: .equinox, comment: "Calendars section subtitle")
-                    : nil
-            ) {
-                CalendarsSettingsSection(appState: appState, filteredEntries: filteredEntries)
+        if events.calendarAccessStatus.isAuthorized && events.hasCalendars {
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            let filteredEntries = CalendarListEntryFiltering.filter(events.calendarEntries, query: query)
+            SettingsDetailScaffold(tab: .calendars, showsNoResults: filteredEntries.isEmpty) {
+                CalendarsSettingsSection(appState: appState, filteredEntries: filteredEntries, searchQuery: query)
             }
+        } else {
+            ScrollView {
+                Group {
+                    if events.calendarAccessStatus.isAuthorized {
+                        CalendarListPlaceholder(appState: appState) {
+                            ContentUnavailableView {
+                                Label(String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state"),
+                                      systemImage: "calendar")
+                            } description: {
+                                Text(String(localized: "Add a calendar in the Calendar app to see it here.",
+                                            bundle: .equinox, comment: "Calendar settings empty state"))
+                            } actions: {
+                                OpenCalendarLink()
+                            }
+                        }
+                    } else {
+                        CalendarAccessNotice(appState: appState, layout: .unavailable)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(SettingsDesign.detailPadding)
+            }
+            .defaultScrollAnchor(.center, for: .alignment)
+            .settingsToolbarScrollWorkaround()
+            .navigationTitle(SettingsTab.calendars.title)
         }
     }
 }

@@ -70,11 +70,14 @@ struct AgendaView: View {
         let contentState = AgendaContentState.resolve(for: appState, hasVisibleEvents: sections.contains { !$0.events.isEmpty })
         let showsCalendarNames = appState.events.calendarEntries.lazy.compactMap(\.calendar)
             .filter(\.isSelected).prefix(2).count > 1
+        let calendarTitles = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
         let calendar = appState.displayCalendar
         let today = appState.events.todayDate
+        let detail = appState.panel.eventInDetailDrawer
         let focusedEventID = contentState == .content && appState.events.selectedDate == today
             ? AgendaFocus.focusEventID(from: today, in: sections, now: appState.events.currentTime)
             : nil
+        let nextMeetingID = contentState == .content ? self.nextMeetingID(from: today) : nil
         VStack(spacing: 0) {
             if contentState != .hidden {
                 AgendaHorizonControl(
@@ -110,17 +113,16 @@ struct AgendaView: View {
                                                 now: appState.events.currentTime,
                                                 calendar: calendar,
                                                 showsCalendarName: showsCalendarNames,
+                                                calendarTitleWithSource: calendarTitles[event.calendarIdentifier],
                                                 isFocusedEvent: event.id == focusedEventID,
-                                                onTap: {
-                                                    appState.panel.selectedEvent = event
-                                                    appState.panel.isEventDetailPresented = true
-                                                }
+                                                isNextMeeting: event.id == nextMeetingID,
+                                                showsDetails: detail?.id == event.id && detail?.calendarIdentifier == event.calendarIdentifier,
+                                                onTap: { appState.presentEventDetails(event) }
                                             )
                                             .id(AgendaScrollTarget.event(id: event.id, julian: section.date.julian))
                                             .contextMenu {
                                                 Button(String(localized: "Show Details", bundle: .equinox, comment: "Agenda context menu")) {
-                                                    appState.panel.selectedEvent = event
-                                                    appState.panel.isEventDetailPresented = true
+                                                    appState.presentEventDetails(event)
                                                 }
                                                 if event.allowsDeletion {
                                                     Button(String(localized: "Delete…", bundle: .equinox, comment: ""), role: .destructive) {
@@ -229,6 +231,7 @@ struct AgendaView: View {
         .sheet(item: $pendingDelete) { pending in
             EventDeletionConfirmation(
                 event: pending, calendar: appState.calendar,
+                calendarTitleWithSource: calendarTitles[pending.calendarIdentifier],
                 onConfirm: {
                     pendingDelete = nil
                     Task { await appState.deleteEventFromAgenda(pending) }
@@ -239,6 +242,15 @@ struct AgendaView: View {
             )
             .equinoxSheetPresentation(style: backgroundStyle)
         }
+    }
+
+    private func nextMeetingID(from today: CalendarDate) -> String? {
+        // A meeting within the join window can start just after midnight.
+        for date in [today, today.addingDays(1)] {
+            let calls = appState.events.events(for: date).filter { $0.joinURL != nil }
+            if let id = AgendaFocus.focusEventID(in: calls, now: appState.events.currentTime) { return id }
+        }
+        return nil
     }
 
     private var agendaScrollAnchor: UnitPoint {
@@ -384,7 +396,7 @@ struct AgendaView: View {
     private func emptyAgendaAction(last: CalendarDate, offersRetry: Bool) -> some View {
         if offersRetry {
             Button(String(localized: "Retry", bundle: .equinox, comment: "Retry loading events")) {
-                appState.events.retryFetchEvents()
+                appState.retryFetchEvents()
             }
             .disabled(appState.events.isFetchingEvents)
         } else if appState.events.lastFetchError == nil {

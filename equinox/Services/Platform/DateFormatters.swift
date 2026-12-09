@@ -67,6 +67,26 @@ enum EquinoxFormatters {
         "\(shortTime(start, timeZone: timeZone)) – \(shortTime(end, timeZone: timeZone))"
     }
 
+    static func eventDuration(from start: Date, to end: Date, isAllDay: Bool, calendar: Calendar,
+                              locale: Locale = appLocale) -> String? {
+        guard end > start else { return nil }
+        var localizedCalendar = calendar
+        localizedCalendar.locale = locale
+        let formatter = DateComponentsFormatter()
+        formatter.calendar = localizedCalendar
+        if isAllDay {
+            // Count local days up to the exclusive end, including days shorter than 24 hours.
+            guard let first = calendar.ordinality(of: .day, in: .era, for: start),
+                  let pastLast = calendar.ordinality(of: .day, in: .era, for: end) else { return nil }
+            formatter.allowedUnits = [.day]
+            formatter.unitsStyle = .full
+            return formatter.string(from: DateComponents(day: pastLast - first))
+        }
+        formatter.allowedUnits = [.hour, .minute, .second]
+        formatter.unitsStyle = .short
+        return formatter.string(from: end.timeIntervalSince(start))
+    }
+
     static func shortTime(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
         formatter(key: "time.short", timeZone: timeZone) { $0.timeStyle = .short; $0.dateStyle = .none }
             .string(from: date)
@@ -176,5 +196,21 @@ enum EquinoxFormatters {
             format: String(localized: "%lld events", bundle: .equinox, comment: "Event count"),
             locale: appLocale, arguments: [Int64(count)]
         )
+    }
+
+    static func calendarTitlesWithSource(in entries: [CalendarListEntry]) -> [String: String] {
+        let byTitle = Dictionary(grouping: entries.compactMap(\.calendar)) {
+            $0.title.folding(options: .caseInsensitive, locale: appLocale)
+        }
+        var titles: [String: String] = [:]
+        for calendars in byTitle.values where Set(calendars.map(\.sourceTitle)).count > 1 {
+            for calendar in calendars where !calendar.sourceTitle.isEmpty {
+                titles[calendar.id] = String(
+                    format: String(localized: "%@ (%@)", bundle: .equinox, comment: "Calendar and source when calendars share a name"),
+                    calendar.title, calendar.sourceTitle
+                )
+            }
+        }
+        return titles
     }
 }

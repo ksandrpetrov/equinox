@@ -79,7 +79,6 @@ enum EquinoxDesign {
         static let interactionHover = Color.primary.opacity(0.08)
         static let interactionPress = Color.primary.opacity(0.10)
         static let interactionSubtle = Color.primary.opacity(0.04)
-        static let pickerUnselected = Color.primary.opacity(0.03)
 
         private static func surfaceColor(light: UInt32, dark: UInt32) -> Color {
             Color(nsColor: NSColor(name: nil) { appearance in
@@ -102,8 +101,6 @@ enum EquinoxDesign {
 
     enum ControlWidth {
         static let settingsPicker: CGFloat = 160
-        static let weekdayCell: CGFloat = 32
-        static let weekdayCellHeight: CGFloat = 28
         static let shortcutRecorder: CGFloat = 160
         static let shortcutRecorderHeight: CGFloat = 28
         static let trailingLabel: CGFloat = 24

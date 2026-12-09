@@ -5,37 +5,41 @@ struct CalendarGridView: View {
     let metrics: SizeMetrics
 
     @FocusState private var isGridFocused: Bool
+    @State private var showsKeyboardFocus = false
     @Namespace private var daySelection
 
     var body: some View {
         let calendar = appState.displayCalendar
         let selectedDate = appState.events.selectedDate
         let eventAction = appState.panel.newEventAction
+        let showsEventDots = appState.preferences.showEventDots && appState.events.calendarAccessStatus.isAuthorized
+            && (appState.events.hasSelectedCalendars || !appState.events.hasCompletedInitialEventLoad)
         CalendarGridContent(
             prefs: appState.preferences, metrics: metrics, gridDates: appState.events.visibleGridDates,
-            month: appState.events.monthDate, selectedDate: selectedDate
+            month: appState.events.monthDate, selectedDate: selectedDate, showsEventDots: showsEventDots
         ) { date, inMonth in
-            let events = appState.events.events(for: date)
+            let events = appState.events.knownEvents(for: date)
             // An empty marker row reserves the same baseline as a day with events.
-            let dots: [Color]? = appState.preferences.showEventDots
-                ? DayEvent.makeSwiftUIDotColors(for: events) ?? []
+            let dots: [Color]? = showsEventDots
+                ? DayEvent.makeSwiftUIDotColors(for: events ?? []) ?? []
                 : nil
             return DayCellView(
                 date: date,
                 isToday: date.isSameCalendarDay(as: appState.events.todayDate),
                 isSelected: date.isSameCalendarDay(as: selectedDate),
-                isKeyboardFocused: isGridFocused && date.isSameCalendarDay(as: selectedDate),
+                isKeyboardFocused: isGridFocused && showsKeyboardFocus && date.isSameCalendarDay(as: selectedDate),
                 selectionNamespace: daySelection,
                 isInCurrentMonth: inMonth,
                 showMonthBoundaries: appState.preferences.showMonthBoundaries,
                 eventAction: eventAction,
-                eventCount: events.count,
+                eventCount: events?.count,
                 dotColors: dots,
                 metrics: metrics,
                 calendar: calendar,
                 onSelect: {
                     appState.selectDate(date)
                     isGridFocused = true
+                    showsKeyboardFocus = EquinoxAccessibility.showsKeyboardFocusOnEntry
                 },
                 onDoubleClick: { appState.presentNewEvent(on: date) }
             )
@@ -44,7 +48,11 @@ struct CalendarGridView: View {
         .focused($isGridFocused)
         .focusEffectDisabled()
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return]) { press in
-            handleKeyPress(press)
+            showsKeyboardFocus = true
+            return handleKeyPress(press)
+        }
+        .onChange(of: isGridFocused) { _, focused in
+            showsKeyboardFocus = focused && EquinoxAccessibility.showsKeyboardFocusOnEntry
         }
         .onAppear {
             appState.events.refreshVisibleGridRange()
@@ -114,6 +122,7 @@ struct CalendarGridContent<Day: View>: View {
     let gridDates: [CalendarDate]
     let month: CalendarDate
     let selectedDate: CalendarDate
+    let showsEventDots: Bool
     let dayCell: (CalendarDate, Bool) -> Day
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -268,22 +277,11 @@ struct CalendarGridContent<Day: View>: View {
 
         return Text("\(weekNumber)")
             .font(EquinoxDesign.weekNumberFont(size: metrics.fontSize))
-            .foregroundStyle(
-                isSelectedWeek
-                    ? EquinoxDesign.ColorToken.actionText
-                    : EquinoxDesign.ColorToken.textSecondary
-            )
+            .bold(isSelectedWeek)
+            .foregroundStyle(isSelectedWeek ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
             .contentTransition(.numericText())
             .frame(width: metrics.weekColumnWidth)
-            .padding(.vertical, EquinoxDesign.spacingMicro)
-            .background {
-                if isSelectedWeek {
-                    RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                        .fill(EquinoxDesign.ColorToken.accentSoft)
-                        .padding(.horizontal, EquinoxDesign.spacingMicro)
-                }
-            }
-            .padding(.bottom, prefs.showEventDots ? metrics.dayMarkerInset : 0)
+            .padding(.bottom, showsEventDots ? EquinoxDesign.eventMarkerRowHeight : 0)
             .frame(height: metrics.cellSize)
             .accessibilityLabel(
                 String(

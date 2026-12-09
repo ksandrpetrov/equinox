@@ -207,6 +207,15 @@ final class EventsCoordinator {
         eventsByDate[date] ?? []
     }
 
+    /// An empty array confirms a loaded day. A missing result can't establish that the day is free.
+    func knownEvents(for date: CalendarDate) -> [DayEvent]? {
+        guard calendarAccessStatus.isAuthorized, hasSelectedCalendars else { return nil }
+        let cached = events(for: date)
+        if !cached.isEmpty { return cached }
+        guard hasCompletedInitialEventLoad, lastFetchError == nil, fetchedDayJulians.contains(date.julian) else { return nil }
+        return []
+    }
+
     private func updateMeetingIndicator(at instant: Date) {
         currentTime = instant
         shouldShowMeetingIndicator = MeetingIndicator.shouldShow(
