@@ -116,7 +116,9 @@ enum MeetingProviderRegistry {
 
     static func match(for url: URL) -> MeetingProvider? {
         guard let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased() else { return nil }
-        let path = url.path.lowercased()
+        var path = url.path.lowercased()
+        // A bare host and its trailing-slash spelling identify the same home page.
+        if path == "/", (url.query ?? "").isEmpty, (url.fragment ?? "").isEmpty { path = "" }
         return all.first { provider in
             provider.endpoints.contains { $0.matches(scheme: scheme, host: host, path: path) }
         }

@@ -213,15 +213,16 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         XCTAssertEqual(context.committedRangeCount, 1, "Coalesced navigation must commit only the final focus")
 
         delay = ManualNavigationDelay()
+        let visibleDay = context.selectedDate.addingDays(2)
         context.selectedDate = today.addingMonths(25)
         context.agendaScrollToken += 1
         coordinator.scheduleScrollToFocus(events: context)
-        coordinator.updateVisibleDate(today.addingDays(2), events: context)
+        coordinator.updateVisibleDate(visibleDay, events: context)
         coordinator.beginUserScroll(events: context)
         await fulfillment(of: [delay.suspended], timeout: 2)
         delay.resumeAll()
         await fulfillment(of: [delay.completed], timeout: 2)
-        XCTAssertEqual(context.selectedDate, today.addingDays(2))
+        XCTAssertEqual(context.selectedDate, visibleDay)
         XCTAssertEqual(coordinator.requestedTarget, target, "A delayed navigation must not interrupt a new user gesture")
         XCTAssertEqual(context.committedRangeCount, 1, "A cancelled focus must not commit another fetch range")
     }
@@ -269,6 +270,107 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         XCTAssertEqual(context.selectedDate, today, "Scrolling back across the month boundary must follow the same rule")
     }
 
+    func testLateScrollGeometryPublishesTheExtendedRangeWithoutAnotherGesture() {
+        let today = CalendarDate(year: 2028, monthIndex: 2, day: 15)
+        for offset in [-5, 36] {
+            for targetArrivesFirst in [false, true] {
+                let context = SparseAgendaContext(today: today)
+                let coordinator = AgendaScrollCoordinator()
+                coordinator.scrollToFocus(events: context)
+                coordinator.beginUserScroll(events: context)
+                coordinator.commitScrollSettle(events: context)
+                let commits = context.committedRangeCount
+                let visible = today.addingDays(offset)
+                if targetArrivesFirst {
+                    coordinator.handleAgendaScroll(to: .day(julian: visible.julian), anchor: today, events: context)
+                }
+                coordinator.updateVisibleDate(visible, events: context)
+                coordinator.updateVisibleDate(visible, events: context)
+                let displayed = coordinator.displayRange(anchor: today)
+                XCTAssertEqual(context.selectedDate, visible)
+                XCTAssertEqual(context.lastCommittedRange?.first, displayed.first)
+                XCTAssertEqual(context.lastCommittedRange?.last, displayed.last)
+                XCTAssertEqual(context.committedRangeCount, commits + 1)
+            }
+        }
+    }
+
+    func testLateHeaderLoadsAnEventOutsideTheMonthGrid() async throws {
+        try await assertExtendedAgendaLoadsMeeting { scroll, events, edge in
+            scroll.scrollToFocus(events: events)
+            scroll.beginUserScroll(events: events)
+            scroll.commitScrollSettle(events: events)
+            scroll.updateVisibleDate(edge, events: events)
+        }
+    }
+
+    func testSelectingADayNearTheAgendaEdgeLoadsTheExtendedScheduleWithoutScrolling() async throws {
+        try await assertExtendedAgendaLoadsMeeting { scroll, events, edge in
+            events.selectDate(edge)
+            scroll.scrollToFocus(events: events)
+            scroll.handleAgendaScroll(to: scroll.scrolledTarget, anchor: events.todayDate, events: events)
+            scroll.commitScrollSettle(events: events)
+            XCTAssertEqual(events.selectedDate, edge)
+        }
+    }
+
+    func testMonthNavigationNearTheAgendaEdgeBoundsEachRequestedRange() throws {
+        let today = CalendarDate(year: 2026, monthIndex: 8, day: 12)
+        for (offset, direction) in [(-5, -1), (36, 1)] {
+            let context = SparseAgendaContext(today: today)
+            let scroll = AgendaScrollCoordinator()
+            var selection = today.addingDays(offset)
+            for _ in 0..<18 {
+                context.selectedDate = selection
+                scroll.scrollToFocus(events: context)
+                scroll.handleAgendaScroll(to: scroll.scrolledTarget, anchor: today, events: context)
+                scroll.commitScrollSettle(events: context)
+                let range = try XCTUnwrap(context.lastCommittedRange)
+                let span = range.last.compare(range.first)
+                XCTAssertLessThanOrEqual(span, AgendaDisplayRange.maximumNavigationSpanDays)
+                XCTAssertTrue(range.first <= selection && selection <= range.last)
+                selection = selection.addingMonthsPreservingDay(direction)
+            }
+        }
+    }
+
+    private func assertExtendedAgendaLoadsMeeting(
+        after navigate: (AgendaScrollCoordinator, EventsCoordinator, CalendarDate) -> Void
+    ) async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let today = state.events.todayDate
+        let distantDay = today.addingDays(72)
+        let meeting = context.event(start: distantDay.date(in: state.calendar))
+        var available: [CalendarDate: [DayEvent]] = [:]
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: available,
+                                            calendarEntries: CalendarTestContext.workCalendarEntries)
+        }
+        context.store.onFetch = { first, last, _ in
+            if first <= distantDay, distantDay <= last { available[distantDay] = [meeting] }
+            return true
+        }
+        await context.finishInitialization()
+        let loaded = expectation(description: "The extended agenda publishes the meeting")
+        let events = state.events
+        let previous = events.onEventsSnapshotChanged
+        defer { events.onEventsSnapshotChanged = previous }
+        events.onEventsSnapshotChanged = {
+            previous()
+            if events.knownEvents(for: distantDay) == [meeting] { loaded.fulfill() }
+        }
+        events.refreshVisibleGridRange()
+        let scroll = AgendaScrollCoordinator()
+        XCTAssertNil(events.knownEvents(for: distantDay))
+        navigate(scroll, events, today.addingDays(36))
+        XCTAssertGreaterThanOrEqual(scroll.displayRange(anchor: today).last, distantDay)
+        XCTAssertFalse(events.visibleGridDates.contains(distantDay))
+        await fulfillment(of: [loaded], timeout: 3)
+        XCTAssertEqual(events.knownEvents(for: distantDay), [meeting])
+    }
+
     func testProgrammaticFocusDoesNotLetIntermediateHeadersOverrideChosenDay() {
         let today = CalendarDate(year: 2026, monthIndex: 8, day: 12)
         let context = SparseAgendaContext(today: today)
@@ -287,6 +389,36 @@ final class AgendaScrollBoundaryTests: XCTestCase {
         XCTAssertEqual(context.selectedDate, today.addingDays(2), "A user gesture must take over without a timing delay")
         coordinator.scrolledTarget = .day(julian: today.addingDays(3).julian)
         XCTAssertEqual(coordinator.requestedTarget, requestedTarget, "User scrolling must not change the programmatic alignment anchor")
+    }
+
+    func testManualScrollAfterDistantNavigationIgnoresHeadersAndBoundariesFromTheOldRange() {
+        let today = CalendarDate(year: 2026, monthIndex: 8, day: 12)
+        for months in [-24, 24] {
+            let context = SparseAgendaContext(today: today)
+            let coordinator = AgendaScrollCoordinator()
+            coordinator.scrollToFocus(events: context)
+            coordinator.updateVisibleDate(today, events: context)
+            let oldRange = coordinator.displayRange(anchor: today)
+            let oldBoundary = AgendaScrollTarget.boundary(julian: (months < 0 ? oldRange.last : oldRange.first).julian)
+
+            let destination = today.addingMonths(months)
+            context.selectedDate = destination
+            context.agendaScrollToken += 1
+            coordinator.scrollToFocus(events: context)
+            let range = coordinator.displayRange(anchor: today)
+            coordinator.beginUserScroll(events: context)
+            XCTAssertEqual(context.selectedDate, destination)
+            coordinator.updateVisibleDate(today, events: context)
+            coordinator.scrolledTarget = oldBoundary
+            coordinator.handleAgendaScroll(to: oldBoundary, anchor: today, events: context)
+            coordinator.commitScrollSettle(events: context)
+            XCTAssertEqual(context.selectedDate, destination)
+            XCTAssertEqual(coordinator.displayRange(anchor: today).first, range.first)
+            XCTAssertEqual(coordinator.displayRange(anchor: today).last, range.last)
+
+            coordinator.updateVisibleDate(destination.addingDays(1), events: context)
+            XCTAssertEqual(context.selectedDate, destination.addingDays(1))
+        }
     }
 
     func testUserScrollCancelsDeferredRepeatedFocus() async {

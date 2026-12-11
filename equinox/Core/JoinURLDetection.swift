@@ -8,7 +8,8 @@ enum JoinURLDetection {
 
     static func detectJoinURL(location: String?, url: URL?, notes: String?) -> URL? {
         // Calendar invitations can put the same link in both fields.
-        if let location, location != url?.absoluteString, let found = detectJoinURL(in: location) { return found }
+        if let location, location != url?.absoluteString,
+           let found = detectJoinURL(in: location, knownURL: url) { return found }
         if let url {
             // Punctuation at the end of a structured URL can be part of a token.
             // A prose detector would discard it as sentence punctuation.
@@ -19,7 +20,7 @@ enum JoinURLDetection {
         return nil
     }
 
-    static func detectJoinURL(in text: String) -> URL? {
+    static func detectJoinURL(in text: String, knownURL: URL? = nil) -> URL? {
         guard let detector = linkDetector else { return nil }
         var found: URL?
         detector.enumerateMatches(
@@ -29,11 +30,25 @@ enum JoinURLDetection {
         ) { result, _, stop in
             guard let result, let url = result.url else { return }
             if MeetingProviderRegistry.match(for: url) != nil {
-                found = url
+                if let knownURL, matchRange(of: knownURL, for: result, in: text) != nil {
+                    found = knownURL
+                } else {
+                    found = url
+                }
                 stop.pointee = true
             }
         }
         return found
+    }
+
+    private static func matchRange(of knownURL: URL, for link: NSTextCheckingResult, in text: String) -> Range<String.Index>? {
+        guard let detected = link.url, let range = Range(link.range, in: text) else { return nil }
+        if knownURL == detected { return range }
+        // The prose detector may trim punctuation from a password. Restore it only
+        // when the complete invitation URL is written at this exact match.
+        let full = knownURL.absoluteString
+        guard full.hasPrefix(detected.absoluteString) else { return nil }
+        return text.range(of: full, options: [.anchored, .literal], range: range.lowerBound..<text.endIndex)
     }
 }
 
@@ -55,8 +70,7 @@ extension JoinURLDetection {
             in: text, range: NSRange(text.startIndex..., in: text)
         ) ?? []
         for match in matches.reversed() {
-            guard let url = match.url, candidates.contains(url),
-                  let range = Range(match.range, in: text) else { continue }
+            guard let range = candidates.lazy.compactMap({ matchRange(of: $0, for: match, in: text) }).first else { continue }
             let lineRange = text.lineRange(for: range)
             // Remove a URL-only line with its newline, but preserve paragraphs and
             // indentation elsewhere (including notes whose meeting URL is in location).

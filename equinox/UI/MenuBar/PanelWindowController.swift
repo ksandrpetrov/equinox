@@ -104,13 +104,19 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         if !isPinned { followsStatusItem = true }
         guard let panel, panel.isVisible else { return }
         configurePanelMode(panel, isPinned: isPinned)
-        applyGeometry(statusItem: statusItem, reposition: !isPinned)
+        updatePanelAgendaMaxHeight(statusItem: statusItem)
+        applyGeometry(statusItem: statusItem, resize: true, reposition: !isPinned)
     }
 
     func windowWillMove(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               window === panel, appState.isPinned, !isApplyingGeometry else { return }
         followsStatusItem = false
+    }
+
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard appState.isPinned, !followsStatusItem else { return }
+        scheduleLayoutUpdate()
     }
 
     func isEquinoxCalendarWindow(_ window: NSWindow, statusItem: NSStatusItem) -> Bool {
@@ -152,6 +158,9 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
         panel.delegate = self
         panel.onCancelOperation = { [weak self] in
             self?.handleCancelOperation() ?? false
+        }
+        panel.onOpenSettings = { [weak appState] in
+            if let appState { SettingsActivationHandler.openSettings(appState: appState) }
         }
         return panel
     }
@@ -229,7 +238,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
                   let statusItem = self.currentStatusItem,
                   let panel = self.panel,
                   panel.isVisible else { return }
-            self.updateLayout(screenVisibleHeight: self.screenForStatusItem(statusItem)?.visibleFrame.height) {
+            self.updateLayout(screenVisibleHeight: self.layoutScreen(for: statusItem)?.visibleFrame.height) {
                 self.applyGeometry(
                     statusItem: statusItem,
                     resize: true,
@@ -275,14 +284,17 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
     }
 
     private func clampPanelFrame(_ frame: inout NSRect, statusItem: NSStatusItem) {
-        guard let screen = screenForStatusItem(statusItem) else { return }
+        guard let screen = layoutScreen(for: statusItem) else { return }
         let visible = screen.visibleFrame
         let margin = EquinoxDesign.panelScreenMargin
         frame.origin.x = min(max(frame.origin.x, visible.minX + margin), visible.maxX - frame.width - margin)
         frame.origin.y = min(max(frame.origin.y, visible.minY + margin), visible.maxY - frame.height - margin)
     }
 
-    private func screenForStatusItem(_ statusItem: NSStatusItem) -> NSScreen? {
+    private func layoutScreen(for statusItem: NSStatusItem) -> NSScreen? {
+        if appState.isPinned, !followsStatusItem, let panel, panel.isVisible, let screen = panel.screen {
+            return screen
+        }
         guard let button = statusItem.button, let window = button.window else { return NSScreen.main }
         var testPoint = window.convertToScreen(button.frame).origin
         testPoint.y -= 100
@@ -293,7 +305,7 @@ final class PanelWindowController: NSObject, NSWindowDelegate {
     }
 
     private func updatePanelAgendaMaxHeight(statusItem: NSStatusItem) {
-        appState.layout.panelAgendaMaxHeight = agendaMaxHeight(screenVisibleHeight: screenForStatusItem(statusItem)?.visibleFrame.height)
+        appState.layout.panelAgendaMaxHeight = agendaMaxHeight(screenVisibleHeight: layoutScreen(for: statusItem)?.visibleFrame.height)
     }
 
     private func agendaMaxHeight(screenVisibleHeight: CGFloat?) -> CGFloat {

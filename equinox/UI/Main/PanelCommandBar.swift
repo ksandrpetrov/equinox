@@ -3,6 +3,7 @@ import SwiftUI
 struct PanelCommandBar: View {
     @Bindable var appState: AppState
     let metrics: SizeMetrics
+    @Binding var showsDateNavigator: Bool
 
     private var showsMonthProgress: Bool {
         guard appState.events.calendarAccessStatus.isAuthorized,
@@ -18,7 +19,8 @@ struct PanelCommandBar: View {
                 HStack(spacing: EquinoxDesign.spacingMicro) {
                     monthMenu
                         .accessibilityAddTraits(.isHeader)
-                    yearMenu.fixedSize()
+                    yearMenu
+                        .fixedSize()
                 }
                 .padding(.trailing, EquinoxDesign.spacingLG)
                 .overlay(alignment: .trailing) {
@@ -62,15 +64,16 @@ struct PanelCommandBar: View {
                         appState.goToToday()
                     }
                     .keyboardShortcut("t", modifiers: [])
+                    goToDateCommand
                     Divider()
-                    Toggle(
-                        String(localized: "Show agenda", bundle: .equinox, comment: "Agenda visibility setting"),
-                        isOn: showsAgendaBinding
-                    )
+                    agendaOptions
                     Button(String(localized: "Choose Calendars…", bundle: .equinox, comment: "Open Equinox calendar visibility settings")) {
                         SettingsActivationHandler.openSettings(appState: appState, initialTab: .calendars)
                     }
                     Divider()
+                    Button(String(localized: "Keyboard Shortcuts…", bundle: .equinox, comment: "Open the keyboard shortcut reference and recorder")) {
+                        SettingsActivationHandler.openSettings(appState: appState, initialTab: .shortcuts)
+                    }
                     Button(String(localized: "Preferences", bundle: .equinox, comment: "")) {
                         SettingsActivationHandler.openSettings(appState: appState)
                     }
@@ -85,6 +88,7 @@ struct PanelCommandBar: View {
 
             HStack(spacing: EquinoxDesign.spacingSM) {
                 monthNavigation
+                dateNavigatorButton
                 Spacer(minLength: 0)
                 newEventButton
             }
@@ -115,10 +119,14 @@ struct PanelCommandBar: View {
     }
 
     private var monthNavigation: some View {
-        HStack(spacing: 0) {
+        let day = appState.events.selectedDate
+        let previous = String(localized: "Previous month", bundle: .equinox, comment: "")
+        let next = String(localized: "Next month", bundle: .equinox, comment: "")
+        return HStack(spacing: 0) {
             PanelIconButton(
                 symbol: "chevron.left",
-                help: String(localized: "Previous month", bundle: .equinox, comment: ""),
+                help: navigationHelp(previous, destination: appState.events.canGoToPreviousMonth ? day.addingMonthsPreservingDay(-1) : nil),
+                accessibilityLabel: previous,
                 buttonSize: metrics.toolbarButtonSize
             ) {
                 appState.goToPreviousMonth()
@@ -136,11 +144,12 @@ struct PanelCommandBar: View {
             }
             .buttonStyle(PanelButtonStyle())
             .keyboardShortcut("t", modifiers: [])
-            .help(String(localized: "Go to Today   T", bundle: .equinox, comment: ""))
+            .help(navigationHelp(String(localized: "Go to Today   T", bundle: .equinox, comment: ""), destination: appState.events.todayDate))
 
             PanelIconButton(
                 symbol: "chevron.right",
-                help: String(localized: "Next month", bundle: .equinox, comment: ""),
+                help: navigationHelp(next, destination: appState.events.canGoToNextMonth ? day.addingMonthsPreservingDay(1) : nil),
+                accessibilityLabel: next,
                 buttonSize: metrics.toolbarButtonSize
             ) {
                 appState.goToNextMonth()
@@ -149,6 +158,26 @@ struct PanelCommandBar: View {
         }
         .fixedSize()
         .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
+    }
+
+    private func navigationHelp(_ title: String, destination: CalendarDate?) -> String {
+        guard let destination else { return title }
+        let date = EquinoxFormatters.fullDate(destination, locale: appState.displayCalendar.locale ?? EquinoxFormatters.appLocale)
+        return "\(title)\n\(date)"
+    }
+
+    private var dateNavigatorButton: some View {
+        let title = String(localized: "Go to Date", bundle: .equinox, comment: "Calendar date navigator title")
+        return PanelIconButton(symbol: "calendar", help: "\(title)   ⇧⌘T", accessibilityLabel: title,
+                               isSelected: showsDateNavigator, buttonSize: metrics.toolbarButtonSize) {
+            showsDateNavigator.toggle()
+        }
+        .popover(isPresented: $showsDateNavigator, arrowEdge: .bottom) {
+            PanelDateNavigator(appState: appState, metrics: metrics) { day in
+                showsDateNavigator = false
+                appState.selectDate(day)
+            }
+        }
     }
 
     private var newEventButton: some View {
@@ -203,7 +232,11 @@ struct PanelCommandBar: View {
             selection: Binding(get: { appState.events.monthDate.year }, set: { year in
                 navigateByMonths((year - appState.events.selectedDate.year) * 12)
             }),
-            choices: first..<(first + count), title: { $0.formatted(format) }
+            choices: first..<(first + count), title: { $0.formatted(format) },
+            additionalItems: {
+                Divider()
+                goToDateCommand
+            }
         ) {
             Text(year, format: format)
                 .font(EquinoxDesign.calendarYearFont(size: metrics.calendarTitleFontSize))
@@ -211,7 +244,15 @@ struct PanelCommandBar: View {
         }
     }
 
+    private var goToDateCommand: some View {
+        Button(String(localized: "Go to Date…", bundle: .equinox, comment: "Open the calendar date navigator")) {
+            showsDateNavigator = true
+        }
+        .keyboardShortcut("t", modifiers: [.shift, .command])
+    }
+
     private func dateMenu(_ help: String, selection: Binding<Int>, choices: Range<Int>, title: @escaping (Int) -> String,
+                          @ViewBuilder additionalItems: () -> some View = { EmptyView() },
                           @ViewBuilder label: () -> some View) -> some View {
         let selectedTitle = title(selection.wrappedValue)
         return Menu {
@@ -222,6 +263,7 @@ struct PanelCommandBar: View {
             }
             .labelsHidden()
             .pickerStyle(.inline)
+            additionalItems()
         } label: {
             HStack(spacing: EquinoxDesign.spacingXS) {
                 label()
@@ -247,11 +289,252 @@ struct PanelCommandBar: View {
         appState.selectDate(target)
     }
 
-    private var showsAgendaBinding: Binding<Bool> {
-        Binding(
-            get: { appState.preferences.showsAgenda },
-            set: { appState.preferences.showsAgenda = $0 }
-        )
+    @ViewBuilder
+    private var agendaOptions: some View {
+        @Bindable var prefs = appState.preferences
+        Toggle(String(localized: "Show agenda", bundle: .equinox, comment: "Agenda visibility setting"), isOn: $prefs.showsAgenda)
+        if prefs.showsAgenda, appState.layout.panelAgendaMaxHeight > 0,
+           AgendaContentState.resolve(for: appState, hasVisibleEvents: false) != .hidden {
+            Menu(String(localized: "Agenda height", bundle: .equinox, comment: "Agenda height presets")) {
+                agendaHeightOption(String(localized: "Standard height", bundle: .equinox, comment: "Standard agenda height"),
+                                   ratio: AgendaLayout.defaultHeightRatio)
+                agendaHeightOption(String(localized: "Expanded height", bundle: .equinox, comment: "Expanded agenda height"),
+                                   ratio: AgendaLayout.maximumHeightRatio)
+            }
+        }
+    }
+
+    private func agendaHeightOption(_ title: String, ratio: Double) -> some View {
+        // A custom slider value can fall between the two menu presets.
+        Toggle(title, isOn: Binding(
+            get: { abs(appState.preferences.agendaHeightRatio - ratio) < 0.001 },
+            set: { _ in appState.preferences.agendaHeightRatio = ratio }
+        ))
+    }
+}
+
+private struct PanelDateNavigator: View {
+    let appState: AppState
+    let calendar: Calendar
+    let metrics: SizeMetrics
+    let onSelect: (CalendarDate) -> Void
+    @State private var date: Date
+    @Environment(\.dismiss) private var dismiss
+    private enum Focus { case field, grid }
+    @FocusState private var focus: Focus?
+    @State private var showsKeyboardFocus = false
+
+    init(appState: AppState, metrics: SizeMetrics, onSelect: @escaping (CalendarDate) -> Void) {
+        // The grid navigates civil dates, including days skipped by a local time zone.
+        var civilCalendar = appState.displayCalendar
+        civilCalendar.timeZone = .gmt
+        civilCalendar.firstWeekday = appState.preferences.weekStartWeekday + 1
+        self.appState = appState
+        self.calendar = civilCalendar
+        self.metrics = metrics
+        self.onSelect = onSelect
+        _date = State(initialValue: appState.events.selectedDate.date(in: civilCalendar))
+    }
+
+    private var day: CalendarDate { CalendarDate(date: date, calendar: calendar) }
+    private var today: CalendarDate { appState.events.todayDate }
+    private var locale: Locale { calendar.locale ?? EquinoxFormatters.appLocale }
+
+    var body: some View {
+        VStack(spacing: EquinoxDesign.spacingSM) {
+            calendarContent
+                .frame(width: metrics.cellSize * 7)
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                Button { stageDay(today) } label: {
+                    let title = Text(String(localized: "Today", bundle: .equinox, comment: ""))
+                    if day == today { title } else { title.foregroundStyle(EquinoxDesign.ColorToken.actionText) }
+                }
+                .buttonStyle(EquinoxButtonStyle(variant: .plain))
+                .disabled(day == today)
+                .help(EquinoxFormatters.fullDate(today, locale: locale))
+                Spacer(minLength: 0)
+                Button(String(localized: "Cancel", bundle: .equinox, comment: "")) { dismiss() }
+                    .buttonStyle(EquinoxButtonStyle())
+                    .keyboardShortcut(.cancelAction)
+                Button(String(localized: "Show", bundle: .equinox, comment: "Show the chosen date in the calendar")) { onSelect(day) }
+                    .buttonStyle(EquinoxButtonStyle(variant: .prominent))
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        // The localized actions can need more space than seven small day cells.
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(EquinoxDesign.panelPadding)
+        .presentationBackground(EquinoxDesign.ColorToken.surfaceRaised)
+        .environment(\.calendar, calendar)
+        .environment(\.timeZone, calendar.timeZone)
+        .environment(\.locale, locale)
+        .onAppear { focus = .field }
+    }
+
+    private var calendarContent: some View {
+        let dateLabel = String(localized: "Selected date", bundle: .equinox, comment: "Date to show in the calendar")
+        let range = EventDraftDefaults.supportedDateRange(calendar: calendar)
+        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+            HStack(spacing: EquinoxDesign.spacingXS) {
+                Text(date, format: Date.FormatStyle(locale: locale, calendar: calendar, timeZone: .gmt,
+                                                    capitalizationContext: .beginningOfSentence).month(.wide).year())
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                monthButton(-1, symbol: "chevron.left", title: String(localized: "Previous month", bundle: .equinox, comment: ""))
+                monthButton(1, symbol: "chevron.right", title: String(localized: "Next month", bundle: .equinox, comment: ""))
+            }
+            dayGrid
+            Divider()
+            HStack(spacing: EquinoxDesign.spacingSM) {
+                selectedDayLabel
+                Spacer(minLength: 0)
+                DatePicker(dateLabel, selection: $date, in: range, displayedComponents: .date)
+                    .datePickerStyle(.field)
+                    .labelsHidden()
+                    .fixedSize()
+                    .focused($focus, equals: .field)
+                    .onKeyPress(keys: [.return], action: confirmDate)
+            }
+            if appState.preferences.showsAgenda && appState.events.calendarAccessStatus.isAuthorized && appState.events.hasSelectedCalendars {
+                schedulePreview
+            }
+        }
+    }
+
+    private var selectedDayLabel: some View {
+        let fullDate = EquinoxFormatters.fullDate(day, locale: locale)
+        let relative = EquinoxFormatters.relativeDayLabel(day, now: appState.events.currentTime, calendar: appState.displayCalendar)
+        let weekday = EquinoxFormatters.agendaWeekday(day, locale: locale,
+                                                      capitalization: relative == nil ? .beginningOfSentence : .middleOfSentence)
+        let title = relative.map { "\($0), \(weekday)" } ?? fullDate
+        return ViewThatFits(in: .horizontal) {
+            Text(verbatim: title).fixedSize()
+            Text(verbatim: relative ?? weekday)
+        }
+        .font(.callout)
+        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        .lineLimit(1)
+        .help(fullDate)
+        .accessibilityRepresentation {
+            Text(verbatim: [relative, fullDate].compactMap { $0 }.joined(separator: ". "))
+        }
+    }
+
+    private func stageDay(_ choice: CalendarDate) {
+        date = choice.date(in: calendar)
+        focus = .grid
+        showsKeyboardFocus = EquinoxAccessibility.showsKeyboardFocusOnEntry
+    }
+
+    private func confirmDate(_ press: KeyPress) -> KeyPress.Result {
+        guard press.shortcutModifiers.isEmpty else { return .ignored }
+        onSelect(day)
+        return .handled
+    }
+
+    private func monthButton(_ offset: Int, symbol: String, title: String) -> some View {
+        let destination = day.addingMonthsPreservingDay(offset)
+        return PanelIconButton(symbol: symbol, help: title, buttonSize: metrics.toolbarButtonSize) {
+            date = destination.date(in: calendar)
+        }
+        .disabled(!destination.isValid)
+    }
+
+    private var schedulePreview: some View {
+        let events = appState.events.knownEvents(for: day)
+        let entries = events ?? []
+        let displayCalendar = appState.displayCalendar
+        let schedule = day == today ? TodaySchedule(events: entries, now: appState.events.currentTime, calendar: displayCalendar) : nil
+        let index = schedule?.indices.first ?? entries.indices.first
+        let preview = index.map { EquinoxFormatters.dayEventPreview(entries[$0], calendar: displayCalendar) }
+        let timing = index.flatMap { schedule?.subtitles[$0] }
+        let count = entries.count > 1 ? EquinoxFormatters.eventCount(entries.count) : nil
+        let title = if let preview {
+            preview.title
+        } else if events != nil {
+            String(localized: "No events", bundle: .equinox, comment: "A loaded day with no events")
+        } else if appState.events.lastFetchError != nil {
+            String(localized: "Events unavailable", bundle: .equinox, comment: "The last calendar refresh failed")
+        } else {
+            String(localized: "Schedule not loaded", bundle: .equinox, comment: "Previewing a date outside the loaded schedule")
+        }
+        let description = [count, preview?.time, title, timing].compactMap { $0 }.joined(separator: ", ")
+        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+            Text(verbatim: title)
+                .font(.callout.weight(preview == nil ? .regular : .semibold))
+                .foregroundStyle(preview == nil ? EquinoxDesign.ColorToken.textSecondary : .primary)
+                .lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                Text(verbatim: preview?.time ?? "")
+                    .monospacedDigit()
+                    .lineLimit(1, reservesSpace: true)
+                if let timing { Text(verbatim: "· \(timing)") }
+                Spacer(minLength: 0)
+                if let count { Text(verbatim: count) }
+            }
+            .font(.subheadline)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .lineLimit(1)
+        }
+        .help(description)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(String(localized: "Agenda", bundle: .equinox, comment: "Schedule for the previewed day"))
+        .accessibilityValue(description)
+    }
+
+    private var dayGrid: some View {
+        let start = calendar.firstWeekday - 1
+        let selectedDay = day
+        let showsDots = appState.showsCalendarEventDots
+        let dates = monthGridDates(monthDate: selectedDay, weekStartWeekday: start, numRows: 6)
+        return CalendarPickerGrid(dates: dates, calendar: calendar, weekStartWeekday: start, metrics: metrics) { choice in
+            let selected = choice == selectedDay
+            let events = appState.events.knownEvents(for: choice)
+            let dots: [Color]? = showsDots ? DayEvent.makeSwiftUIDotColors(for: events ?? []) ?? [] : nil
+            Button { stageDay(choice) } label: {
+                CalendarDayLabel(
+                    date: choice, isToday: choice == today, isSelected: selected,
+                    isInCurrentMonth: choice.monthIndex == selectedDay.monthIndex,
+                    eventCount: events?.count, dotColors: dots, metrics: metrics, calendar: calendar,
+                    markerBackground: EquinoxDesign.ColorToken.surfaceRaised
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PanelButtonStyle())
+            .calendarPickerDayFocus(selected && focus == .grid && showsKeyboardFocus, metrics: metrics)
+            .disabled(!choice.isValid)
+            .focusable(false)
+            .accessibilityLabel(EquinoxFormatters.fullDate(choice, locale: locale))
+            .accessibilityValue([choice == today ? String(localized: "Today", bundle: .equinox, comment: "") : nil,
+                                 events.map { EquinoxFormatters.eventCount($0.count) }].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        .focusable()
+        .focused($focus, equals: .grid)
+        .focusEffectDisabled()
+        .onChange(of: focus) { _, target in
+            showsKeyboardFocus = target == .grid && EquinoxAccessibility.showsKeyboardFocusOnEntry
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(String(localized: "Calendar grid", bundle: .equinox, comment: ""))
+        .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            guard press.shortcutModifiers.isEmpty else { return .ignored }
+            showsKeyboardFocus = true
+            let offset: Int
+            switch press.key {
+            case .leftArrow: offset = -1
+            case .rightArrow: offset = 1
+            case .upArrow: offset = -7
+            case .downArrow: offset = 7
+            default: return .ignored
+            }
+            let next = day.addingDays(offset)
+            if next.isValid { date = next.date(in: calendar) }
+            return .handled
+        }
+        .onKeyPress(keys: [.return], action: confirmDate)
     }
 }
 

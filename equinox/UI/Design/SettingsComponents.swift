@@ -24,29 +24,19 @@ extension View {
 
 struct SettingsSection<Content: View>: View {
     let title: String?
-    var subtitle: String? = nil
     @ViewBuilder let content: () -> Content
 
-    init(_ title: String? = nil, subtitle: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
-        self.subtitle = subtitle
         self.content = content
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsDesign.sectionHeaderBottomPadding) {
             if let title {
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                    Text(title)
-                        .font(EquinoxDesign.sectionHeaderFont())
-                        .accessibilityAddTraits(.isHeader)
-                    if let subtitle {
-                        Text(subtitle)
-                            .font(.callout)
-                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
+                Text(title)
+                    .font(EquinoxDesign.sectionHeaderFont())
+                    .accessibilityAddTraits(.isHeader)
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -135,7 +125,6 @@ struct SettingsDetailScaffold<Content: View>: View {
 }
 
 struct SettingsRow<Control: View>: View {
-    @Environment(\.isEnabled) private var isEnabled
     let title: String
     var subtitle: String? = nil
     var controlLabel: String? = nil
@@ -143,21 +132,55 @@ struct SettingsRow<Control: View>: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: EquinoxDesign.spacingMD) {
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                Text(title)
-                    .foregroundStyle(isEnabled ? Color.primary : EquinoxDesign.ColorToken.textSecondary)
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.subheadline)
-                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            SettingsRowLabel(title: title, subtitle: subtitle)
             control()
                 .settingsControlLabel(controlLabel ?? title, subtitle: subtitle)
         }
         .padding(.vertical, SettingsDesign.rowVerticalPadding)
+    }
+}
+
+struct SettingsLabeledToggle: View {
+    let title: String
+    var subtitle: String? = nil
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack(spacing: EquinoxDesign.spacingMD) {
+            Button { isOn.toggle() } label: {
+                SettingsRowLabel(title: title, subtitle: subtitle)
+                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .accessibilityHidden(true)
+            Toggle(title, isOn: $isOn)
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .settingsControlLabel(title, subtitle: subtitle)
+                .accessibilityValue(EquinoxAccessibility.onOffValue(isOn))
+        }
+    }
+}
+
+private struct SettingsRowLabel: View {
+    @Environment(\.isEnabled) private var isEnabled
+    let title: String
+    let subtitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+            Text(title)
+                .foregroundStyle(isEnabled ? Color.primary : EquinoxDesign.ColorToken.textSecondary)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

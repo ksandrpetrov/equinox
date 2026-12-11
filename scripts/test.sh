@@ -19,9 +19,10 @@ while [[ $# -gt 0 ]]; do
         --configuration) configuration="${2:?Missing configuration}"; shift 2 ;;
         --suite) suite="${2:?Missing suite}"; shift 2 ;;
         --thread-sanitizer) thread_sanitizer=YES; shift ;;
-        --filter) filter=("-only-testing:${2:?Missing XCTest identifier}"); shift 2 ;;
+        --filter) filter+=("-only-testing:${2:?Missing XCTest identifier}"); shift 2 ;;
         --help)
             echo 'Usage: scripts/test.sh [--mode all|regression|stability|mutation] [--iterations N] [--configuration Debug|Release|All] [--suite unit|graphics|all] [--filter target/Class[/method]] [--thread-sanitizer]'
+            echo 'Repeat --filter to select multiple tests from the same suite.'
             echo 'Optional paths: EQUINOX_TEST_DERIVED_DATA, EQUINOX_PACKAGE_CACHE'
             exit 0 ;;
         *) echo "Unknown option: $1" >&2; exit 2 ;;

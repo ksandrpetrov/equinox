@@ -40,7 +40,9 @@ enum CalendarAccessMapping {
         switch kind {
         case .fullAccess:
             return .authorized
-        case .denied, .writeOnly:
+        case .writeOnly:
+            return .writeOnly
+        case .denied:
             return .denied
         case .notDetermined:
             return .notDetermined

@@ -6,6 +6,100 @@ import XCTest
 
 @MainActor
 final class AppStateCalendarTests: XCTestCase {
+    func testSavingAnUnrelatedEventPreservesAnUnconfirmedDeletion() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let event = context.event(start: context.now)
+        let target = try XCTUnwrap(event.deletionTarget)
+        context.showWorkEvents([event], on: state.events.todayDate)
+        await context.finishInitialization()
+        context.store.deleteError = .deletionUnconfirmed
+        await state.deleteEventFromAgenda(event)
+        let warning = PanelFeedback.deletionFailed(target, .calendar(.deletionUnconfirmed))
+        XCTAssertEqual(state.panel.panelFeedback, warning)
+        let draft = NewEventDraft(title: "Separate appointment", location: "", isAllDay: false,
+                                  startDate: event.endDate, endDate: event.endDate.addingTimeInterval(3600), calendarIdentifier: "work")
+        try await state.createEvent(from: draft)
+        XCTAssertEqual(state.panel.panelFeedback, warning)
+        state.presentEventDetails(event)
+        XCTAssertEqual(state.panel.detailDeletionError, CalendarStoreError.deletionUnconfirmed.localizedDescription)
+        XCTAssertEqual(context.store.deletedOccurrences, [target])
+        XCTAssertEqual(context.store.createdDrafts, [draft])
+    }
+
+    func testHiddenCalendarConfirmationAndTwoUnconfirmedOccurrencesRemainIndependent() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let day = state.events.todayDate
+        let first = context.event(start: context.now)
+        let second = context.event(start: first.endDate)
+        let targets = try [first, second].map { try XCTUnwrap($0.deletionTarget) }
+        var hidden = SelectableCalendar(id: "other", title: "Other", sourceTitle: "Local", isSelected: false,
+                                        colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true)
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [first, second]],
+                                            calendarEntries: CalendarTestContext.workCalendarEntries + [.calendar(hidden)])
+        }
+        context.store.onSelectionChange = { _, selected in hidden.isSelected = selected }
+        await context.finishInitialization()
+        context.store.deleteError = .deletionUnconfirmed
+        await state.deleteEventFromAgenda(first)
+        await state.deleteEventFromAgenda(second)
+        let secondWarning = PanelFeedback.deletionFailed(targets[1], .calendar(.deletionUnconfirmed))
+        XCTAssertEqual(state.panel.panelFeedback, secondWarning)
+        state.presentEventDetails(first)
+        XCTAssertEqual(state.panel.detailDeletionError, CalendarStoreError.deletionUnconfirmed.localizedDescription)
+
+        let draft = NewEventDraft(title: "Separate appointment", location: "", isAllDay: false, startDate: second.startDate,
+                                  endDate: second.endDate, calendarIdentifier: hidden.id)
+        try await state.createEvent(from: draft)
+        XCTAssertEqual(state.panel.panelFeedback, .savedToHiddenCalendar(id: hidden.id, title: hidden.title, start: .timed(second.startDate)))
+        await state.showSavedEventInAgenda()
+        XCTAssertTrue(hidden.isSelected)
+        XCTAssertEqual(state.panel.panelFeedback, secondWarning)
+
+        context.store.deleteError = nil
+        await state.deleteEvent(targets[0])
+        XCTAssertEqual(state.panel.panelFeedback, secondWarning)
+        state.dismissPanelFeedback()
+        XCTAssertNil(state.panel.panelFeedback)
+        XCTAssertEqual(context.store.deletedOccurrences, targets + [targets[0]])
+        XCTAssertEqual(context.store.createdDrafts, [draft])
+    }
+
+    func testCalendarFailureFollowsTheAppLanguageWithoutRepeatingDeletion() async throws {
+        let language = EquinoxLocalization.shared.language
+        defer { EquinoxLocalization.shared.select(language) }
+        let context = try CalendarTestContext(localization: .shared)
+        defer { context.cleanUp() }
+        let state = context.appState
+        let event = context.event(start: context.now)
+        let target = try XCTUnwrap(event.deletionTarget)
+        context.showWorkEvents([event], on: state.events.todayDate)
+        await context.finishInitialization()
+        state.preferences.language = .english
+        state.presentEventDetails(event)
+        context.store.deleteError = .deletionUnconfirmed
+        let english = await state.deleteEvent(target)
+        XCTAssertEqual(state.panel.detailDeletionError, english)
+        state.preferences.language = .russian
+        let russian = CalendarStoreError.deletionUnconfirmed.localizedDescription
+        XCTAssertNotEqual(english, russian)
+        XCTAssertEqual(state.panel.detailDeletionError, russian)
+        XCTAssertEqual(context.store.deletedOccurrences, [target])
+        let providerMessage = "Provider unavailable"
+        context.store.deleteError = nil
+        context.store.onDelete = { _ in
+            throw NSError(domain: "QA", code: 1, userInfo: [NSLocalizedDescriptionKey: providerMessage])
+        }
+        await state.deleteEvent(target)
+        state.preferences.language = .english
+        XCTAssertEqual(state.panel.detailDeletionError, providerMessage)
+        XCTAssertEqual(context.store.deletedOccurrences, [target, target])
+    }
+
     func testDayCountsDistinguishLoadedEmptyDatesFromUnavailableDates() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -62,7 +156,7 @@ final class AppStateCalendarTests: XCTestCase {
         let draft = NewEventDraft(title: event.title, location: "", isAllDay: false, startDate: event.startDate,
                                   endDate: event.endDate, calendarIdentifier: work.id)
         try await state.createEvent(from: draft)
-        XCTAssertEqual(state.panel.panelFeedback, .savedToHiddenCalendar(id: "work", title: "Work", day: day))
+        XCTAssertEqual(state.panel.panelFeedback, .savedToHiddenCalendar(id: "work", title: "Work", start: .timed(event.startDate)))
         XCTAssertFalse(work.isSelected)
         XCTAssertFalse(state.preferences.showsAgenda)
         XCTAssertTrue(state.events.events(for: day).isEmpty)
@@ -73,6 +167,74 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertNil(state.panel.panelFeedback)
         XCTAssertEqual(state.events.events(for: day), [event])
         XCTAssertEqual(context.store.createdDrafts, [draft])
+    }
+
+    func testHiddenCalendarConfirmationFollowsCalendarRenamesAndTheCurrentTimeZone() async throws {
+        let east = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "Europe/Moscow")))
+        defer { east.cleanUp() }
+        let west = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "America/Los_Angeles")))
+        defer { west.cleanUp() }
+        let day = CalendarDate(year: 2028, monthIndex: 5, day: 14)
+        func entry(_ id: String, _ title: String, _ source: String) -> CalendarListEntry {
+            .calendar(SelectableCalendar(id: id, title: title, sourceTitle: source, isSelected: false,
+                      colorRed: 0, colorGreen: 0, colorBlue: 0, colorAlpha: 1, allowsContentModifications: true))
+        }
+        var title = "Work"
+        east.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: [
+                entry("work", title, "Local"), entry("other", "Team", "iCloud")
+            ], hasSelectedCalendars: false)
+        }
+        west.store.readSnapshot = east.store.readSnapshot
+        await east.finishInitialization()
+        await west.finishInitialization()
+        for allDay in [false, true] {
+            let midnight = day.date(in: east.appState.calendar)
+            let start = allDay ? midnight : midnight.addingTimeInterval(3600)
+            let end = allDay ? day.addingDays(1).date(in: east.appState.calendar) : start.addingTimeInterval(3600)
+            let draft = NewEventDraft(title: "Trip", location: "", isAllDay: allDay,
+                                      startDate: start, endDate: end, calendarIdentifier: "work")
+            title = "Work"
+            try await east.appState.createEvent(from: draft)
+            title = "Team"
+            await east.appState.events.syncFromCalendarStore()
+            let confirmation = east.appState.panel.panelFeedback
+            guard case let .savedToHiddenCalendar(id, displayTitle, _) = confirmation else {
+                return XCTFail("The saved event is still hidden")
+            }
+            XCTAssertEqual(id, "work")
+            XCTAssertEqual(displayTitle, "Team (Local)")
+            // Present the same pending confirmation in the destination time zone.
+            west.appState.panel.presentFeedback(confirmation)
+            await west.appState.showSavedEventInAgenda()
+            XCTAssertEqual(west.appState.events.selectedDate, allDay ? day : day.addingDays(-1))
+            XCTAssertEqual(east.store.createdDrafts.last, draft)
+            XCTAssertTrue(west.store.createdDrafts.isEmpty)
+        }
+    }
+
+    func testRetryingAnAgendaDeletionInTheInspectorClearsTheEarlierWarning() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let day = state.events.todayDate
+        let meeting = context.event(start: context.now)
+        let target = try XCTUnwrap(meeting.deletionTarget)
+        context.showWorkEvents([meeting], on: day)
+        await context.finishInitialization()
+        context.store.deleteError = .deletionUnconfirmed
+        await state.deleteEventFromAgenda(meeting)
+        XCTAssertNotNil(state.panel.panelFeedback)
+        XCTAssertEqual(context.store.deletedOccurrences, [target])
+
+        state.presentEventDetails(meeting)
+        context.store.deleteError = nil
+        context.showWorkEvents([], on: day)
+        let error = await state.deleteEvent(target)
+        XCTAssertNil(error)
+        XCTAssertNil(state.panel.eventInDetailDrawer)
+        XCTAssertNil(state.panel.panelFeedback, "The confirmed retry resolves the previous deletion warning")
+        XCTAssertEqual(context.store.deletedOccurrences, [target, target])
     }
 
     func testPendingDeletionSharesFailureAndCanRetryWithoutClosingAnotherOccurrence() async throws {
@@ -117,6 +279,44 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertEqual(context.store.deletedOccurrences.count, 2)
         XCTAssertEqual(state.panel.selectedEvent, other)
         XCTAssertTrue(state.panel.isEventDetailPresented)
+    }
+
+    func testUnconfirmedDeletionStillWarnsWhenAnotherDetailIsOpen() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let day = state.events.todayDate
+        let original = context.event(start: context.now, title: "Original")
+        let other = context.event(start: context.now.addingTimeInterval(3600), title: "Next meeting")
+        context.showWorkEvents([original, other], on: day)
+        await context.finishInitialization()
+        state.panel.presentFeedback(.error(.calendar(.calendarNotFound)))
+        state.presentEventDetails(original)
+        let target = try XCTUnwrap(original.deletionTarget)
+        let started = expectation(description: "Deletion pending")
+        var reply: CheckedContinuation<Void, Never>?
+        context.store.onDelete = { _ in
+            await withCheckedContinuation { reply = $0; started.fulfill() }
+            throw CalendarStoreError.deletionUnconfirmed
+        }
+        let deletion = Task { await state.deleteEvent(target) }
+        await fulfillment(of: [started], timeout: 2)
+
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: [day: [other]],
+                calendarEntries: CalendarTestContext.workCalendarEntries, fetchedDayJulians: IndexSet(integer: day.julian))
+        }
+        await state.refreshCalendarAccessStatus()
+        XCTAssertNil(state.panel.eventInDetailDrawer)
+        state.presentEventDetails(other)
+        reply?.resume()
+        let message = await deletion.value
+
+        XCTAssertEqual(message, CalendarStoreError.deletionUnconfirmed.localizedDescription)
+        XCTAssertEqual(state.panel.eventInDetailDrawer, other)
+        XCTAssertEqual(state.panel.panelFeedback, .deletionFailed(target, .calendar(.deletionUnconfirmed)))
+        XCTAssertNil(state.panel.detailDeletionError, "A different occurrence must not show the warning inside its inspector")
+        XCTAssertEqual(context.store.deletedOccurrences, [target])
     }
 
     func testFailedDelayedCreatePreservesNewSelectionAndDraftForRetry() async throws {
@@ -255,13 +455,59 @@ final class AppStateCalendarTests: XCTestCase {
         }
         delegate.application(NSApplication.shared, open: [])
         XCTAssertEqual(presentations, 3)
-        let beforeNowLink = CalendarDate.today(calendar: state.calendar)
         delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: "equinox://date/now"))])
-        XCTAssertTrue([beforeNowLink, CalendarDate.today(calendar: state.calendar)].contains(state.events.selectedDate))
+        XCTAssertEqual(state.events.selectedDate, CalendarDate(date: context.now, calendar: state.calendar))
         XCTAssertEqual(presentations, 4)
         delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: "EQUINOX://date/3333-12-31"))])
         XCTAssertEqual(state.events.selectedDate, .maximumSupported)
         XCTAssertEqual(presentations, 5)
+    }
+
+    func testNowLinkImmediatelyRefreshesTodayAndFocusesItsHeaderAfterMidnight() async throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: .gmt)
+        let today = CalendarDate(year: 2028, monthIndex: 1, day: 29)
+        var clock = today.addingDays(-1).date(in: calendar)
+        let context = try CalendarTestContext(clock: { clock })
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let delegate = AppDelegate()
+        delegate.appState = state
+        var presentations = 0
+        state.onRequestPresentPanel = { presentations += 1 }
+        XCTAssertEqual(state.events.todayDate, today.addingDays(-1))
+        state.panel.isPanelVisible = true
+        clock = today.date(in: calendar)
+        let freshDay = expectation(description: "Fetch the new day's schedule")
+        context.store.onFetch = { first, last, refetch in
+            if refetch, first <= today, today <= last { freshDay.fulfill() }
+            return true
+        }
+        delegate.application(NSApplication.shared, open: [try XCTUnwrap(URL(string: "equinox://date/now"))])
+        XCTAssertEqual(state.events.todayDate, today)
+        XCTAssertEqual(state.events.selectedDate, today)
+        XCTAssertEqual(state.events.currentTime, clock)
+        XCTAssertTrue(state.events.agendaFocusesDayStart)
+        XCTAssertEqual(presentations, 1)
+        await fulfillment(of: [freshDay], timeout: 2)
+    }
+
+    func testOpeningMultipleDateLinksPresentsTheLastValidDestinationOnce() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let delegate = AppDelegate()
+        delegate.appState = state
+        var presentations = 0
+        state.onRequestPresentPanel = { presentations += 1 }
+        let links = try ["equinox://other/2026-03-01", "equinox://date/now",
+                         "EQUINOX://DATE/2028-02-29", "equinox://date/2028-02-30"].map {
+            try XCTUnwrap(URL(string: $0))
+        }
+        delegate.application(NSApplication.shared, open: links)
+        XCTAssertEqual(state.events.selectedDate, CalendarDate(year: 2028, monthIndex: 1, day: 29))
+        XCTAssertEqual(presentations, 1)
     }
 
     func testRepeatedDeleteWhileReloadingDoesNotDeleteOccurrenceTwice() async throws {
@@ -334,7 +580,7 @@ final class AppStateCalendarTests: XCTestCase {
         }
 
         try await context.appState.createEvent(from: draft)
-        XCTAssertEqual(context.appState.events.lastFetchError, "Reload failed")
+        XCTAssertEqual(context.appState.events.lastFetchError, .reported("Reload failed"))
         XCTAssertEqual(context.store.operations, ["create", "refetch"])
         XCTAssertFalse(context.appState.events.isFetchingEvents)
 
@@ -401,7 +647,7 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertNil(error)
         XCTAssertNil(context.appState.panel.selectedEvent)
         XCTAssertFalse(context.appState.panel.isEventDetailPresented)
-        XCTAssertEqual(context.appState.events.lastFetchError, "Reload failed")
+        XCTAssertEqual(context.appState.events.lastFetchError, .reported("Reload failed"))
         XCTAssertEqual(context.store.operations, ["delete", "refetch"])
     }
 
@@ -665,12 +911,14 @@ final class AppStateCalendarTests: XCTestCase {
     func testFailedDeletionCanBeRetriedAndOtherOccurrencesRemainIndependent() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
-        await context.finishInitialization()
         let start = context.appState.events.todayDate.date(in: context.appState.calendar)
         let event = context.event(start: start)
+        context.showWorkEvents([event], on: context.appState.events.todayDate)
+        await context.finishInitialization()
         context.store.deleteError = .readOnlyCalendar
         await context.appState.deleteEventFromAgenda(event)
-        XCTAssertEqual(context.appState.panel.panelFeedback, .error(CalendarStoreError.readOnlyCalendar.localizedDescription))
+        XCTAssertEqual(context.appState.panel.panelFeedback,
+                       .deletionFailed(try XCTUnwrap(event.deletionTarget), .calendar(.readOnlyCalendar)))
 
         context.store.deleteError = nil
         await context.appState.deleteEventFromAgenda(event)
@@ -797,6 +1045,44 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertEqual(context.store.operations, ["select", "refetch"])
     }
 
+    func testOpenStandaloneItemWithoutEventIdentifierFollowsItsReschedule() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let first = state.events.todayDate
+        let next = first.addingDays(1)
+        func row(on day: CalendarDate, itemID: String, title: String) throws -> DayEvent {
+            let midnight = day.date(in: state.calendar)
+            let start = midnight.addingTimeInterval(3600)
+            let end = start.addingTimeInterval(1800)
+            let fields = EventKitEventFields(eventIdentifier: nil, calendarItemIdentifier: itemID,
+                title: title, location: nil, notes: nil, url: nil, startDate: start, endDate: end,
+                isAllDay: false, calendarIdentifier: "work", calendarTitle: "Work", isRecurring: false,
+                allowsContentModifications: false, participationRawValue: nil)
+            let slot = try XCTUnwrap(layoutEventDaySlots(event: .init(startDate: start, endDate: end, isAllDay: false),
+                rangeStart: start, rangeEnd: end, calendar: state.calendar).first)
+            return DayEventMapping.dayEvent(from: fields, calendarColorComponents: (0, 0, 0, 1), slot: slot, joinURL: nil)
+        }
+        let original = try row(on: first, itemID: "shared-item", title: "Review")
+        let other = try row(on: first, itemID: "different-item", title: "Review")
+        let moved = try row(on: next, itemID: "shared-item", title: "Rescheduled")
+        context.showWorkEvents([original, other], on: first)
+        await state.events.syncFromCalendarStore()
+        state.presentEventDetails(original)
+        var days = [first: [other], next: [moved]]
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: days, calendarEntries: CalendarTestContext.workCalendarEntries,
+                                            fetchedDayJulians: IndexSet(integersIn: first.julian...next.julian))
+        }
+        await state.events.syncFromCalendarStore()
+        XCTAssertEqual(state.panel.eventInDetailDrawer, moved)
+        XCTAssertNil(state.panel.eventInDetailDrawer?.deletionTarget)
+        days = [first: [other]]
+        await state.events.syncFromCalendarStore()
+        XCTAssertNil(state.panel.eventInDetailDrawer)
+    }
+
     func testExternalChangeRefreshesSelectedEventDetails() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -826,7 +1112,7 @@ final class AppStateCalendarTests: XCTestCase {
         XCTAssertEqual(context.appState.panel.selectedEvent, updated)
         XCTAssertTrue(context.appState.panel.isEventDetailPresented)
         XCTAssertEqual(context.store.operations, ["refetch"])
-        XCTAssertEqual(context.store.accessRequestCount, 1, "The first fetch prepares access through the stub")
+        XCTAssertEqual(context.store.accessRequestCount, 0, "A refresh must not prompt for calendar access")
     }
 }
 
@@ -849,8 +1135,7 @@ final class PreferencesResetTests: XCTestCase {
         await state.waitForInitialization()
         var pinChanges = 0
         state.panel.onPinStateChanged = { pinChanges += 1 }
-        let error = await state.resetPreferencesToDefaults()
-        XCTAssertNil(error)
+        try await state.resetPreferencesToDefaults()
         XCTAssertEqual(shortcutResets, 1)
         XCTAssertEqual(launchResets, 1)
         XCTAssertEqual(pinChanges, 1)
@@ -869,8 +1154,12 @@ final class PreferencesResetTests: XCTestCase {
         let state = AppState(calendar: .equinoxGregorian(), calendarStore: context.store, preferences: prefs,
                              resetShortcuts: {}, disableLaunchAtLogin: { throw CalendarStoreError.calendarAccessRequired })
         await state.waitForInitialization()
-        let error = await state.resetPreferencesToDefaults()
-        XCTAssertNotNil(error)
+        do {
+            try await state.resetPreferencesToDefaults()
+            XCTFail("Reset must report the login-item failure")
+        } catch {
+            XCTAssertEqual(error as? CalendarStoreError, .calendarAccessRequired)
+        }
         XCTAssertFalse(prefs.isPinnedPanelVisible)
         XCTAssertTrue(context.store.operations.contains("reset"))
     }

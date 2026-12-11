@@ -10,16 +10,16 @@ struct DayCellView: View {
     var showMonthBoundaries = false
     var eventAction: PanelPresentationState.EventAction = .create
     let eventCount: Int?
+    var eventSummary: String?
+    var eventTiming: String?
     let dotColors: [Color]?
     let metrics: SizeMetrics
     let calendar: Calendar
     let onSelect: () -> Void
-    let onDoubleClick: () -> Void
+    let onOpenEvent: (CalendarDate) -> Void
 
-    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isHovered = false
-    @State private var selectionTrigger = false
 
     private var accessibilityValue: String {
         var values: [String] = []
@@ -38,34 +38,36 @@ struct DayCellView: View {
         showMonthBoundaries && !isInCurrentMonth && date.day == 1 && date.isValid
     }
 
+    private var eventPreview: String? {
+        guard let eventSummary else { return nil }
+        let preview = eventSummary.prefix(72)
+        let title = String(preview) + (preview.endIndex == eventSummary.endIndex ? "" : "…")
+        return [title, eventTiming].compactMap { $0 }.joined(separator: "\n")
+    }
+
+    private var accessibilityHint: String {
+        if let eventPreview {
+            let menuHint = String(localized: "Open the context menu to view this day’s events.", bundle: .equinox, comment: "Day cell with events")
+            return "\(eventPreview)\n\(menuHint)"
+        }
+        return eventAction == .create
+            ? String(localized: "Use the New Event action to create an event.", bundle: .equinox, comment: "Day cell hint")
+            : String(localized: "Resume the draft on its original date.", bundle: .equinox, comment: "Day cell hint for a collapsed draft")
+    }
+
     var body: some View {
         let accessibilityDateLabel = EquinoxFormatters.fullDate(date, locale: calendar.locale ?? .autoupdatingCurrent)
-        let help = if let eventCount, eventCount > 0 {
+        let daySummary = if let eventCount, eventCount > 0 {
             "\(accessibilityDateLabel) · \(EquinoxFormatters.eventCount(eventCount))"
         } else {
             accessibilityDateLabel
         }
-        let numeralHeight = metrics.cellSize - (dotColors == nil ? 0 : EquinoxDesign.eventMarkerRowHeight)
-        Button(action: {
-            selectionTrigger.toggle()
-            onSelect()
-        }) {
-            VStack(spacing: 0) {
-                dayLabel
-                    .foregroundStyle(textColor)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: numeralHeight)
-                    .background {
-                        dayHighlight
-                            .frame(width: isToday && !showsMonthStart ? numeralHeight : nil)
-                    }
-                if dotColors != nil {
-                    // Keep the calendar colors on the panel surface, including on the selected day.
-                    Color.clear.frame(height: EquinoxDesign.eventMarkerRowHeight)
-                        .overlay { dotRow }
-                }
-            }
-            .frame(width: showsMonthStart ? nil : metrics.cellSize, height: metrics.cellSize)
+        Button(action: onSelect) {
+            CalendarDayLabel(
+                date: date, isToday: isToday, isSelected: isSelected, isInCurrentMonth: isInCurrentMonth,
+                showsMonthStart: showsMonthStart, selectionNamespace: selectionNamespace, eventCount: eventCount,
+                dotColors: dotColors, metrics: metrics, calendar: calendar
+            )
             .background {
                 RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
                     .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
@@ -83,31 +85,64 @@ struct DayCellView: View {
         .buttonStyle(.plain)
         .focusable(false)
         .disabled(!date.isValid)
-        .sensoryFeedback(.selection, trigger: selectionTrigger)
         .onHover { isHovered = $0 }
-        .simultaneousGesture(TapGesture(count: 2).onEnded {
-            if date.isValid { onDoubleClick() }
-        })
-        .contextMenu {
-            Button {
-                if date.isValid { onDoubleClick() }
-            } label: {
-                Label(eventAction.title, systemImage: eventAction.symbol)
-            }
-            .disabled(!date.isValid)
-        }
-        .help(help)
+        .help([daySummary, eventPreview].compactMap { $0 }.joined(separator: "\n"))
         .accessibilityLabel(accessibilityDateLabel)
         .accessibilityValue(accessibilityValue)
-        .accessibilityHint(
-            eventAction == .create
-                ? String(localized: "Use the New Event action to create an event.", bundle: .equinox, comment: "Day cell hint")
-                : String(localized: "Resume the draft on its original date.", bundle: .equinox, comment: "Day cell hint for a collapsed draft")
-        )
+        .accessibilityHint(accessibilityHint)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
         .accessibilityAction(named: Text(eventAction.title)) {
-            if date.isValid { onDoubleClick() }
+            if date.isValid { onOpenEvent(date) }
         }
+    }
+
+    @ViewBuilder
+    private var keyboardFocusRing: some View {
+        let outset = EquinoxDesign.focusStrokeWidth + EquinoxDesign.selectionStrokeWidth
+        let shape = RoundedRectangle(cornerRadius: metrics.cellRadius + outset, style: .continuous)
+            .strokeBorder(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
+            .padding(-outset)
+        if let selectionNamespace {
+            shape.matchedGeometryEffect(id: "focused-day", in: selectionNamespace)
+        } else {
+            shape
+        }
+    }
+}
+
+/// Both calendar grids use the same day numeral, selection shape and event markers.
+struct CalendarDayLabel: View {
+    let date: CalendarDate
+    let isToday: Bool
+    let isSelected: Bool
+    let isInCurrentMonth: Bool
+    var showsMonthStart = false
+    var selectionNamespace: Namespace.ID?
+    let eventCount: Int?
+    let dotColors: [Color]?
+    let metrics: SizeMetrics
+    let calendar: Calendar
+    var markerBackground: Color = EquinoxDesign.ColorToken.surfacePrimary
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
+    var body: some View {
+        let numeralHeight = metrics.cellSize - (dotColors == nil ? 0 : EquinoxDesign.eventMarkerRowHeight)
+        VStack(spacing: 0) {
+            dayLabel
+                .foregroundStyle(textColor)
+                .frame(maxWidth: .infinity)
+                .frame(height: numeralHeight)
+                .background {
+                    dayHighlight
+                        .frame(width: isToday && !showsMonthStart ? numeralHeight : nil)
+                }
+            if dotColors != nil {
+                // Keep the calendar colors on the panel surface, including on the selected day.
+                Color.clear.frame(height: EquinoxDesign.eventMarkerRowHeight)
+                    .overlay { dotRow }
+            }
+        }
+        .frame(width: showsMonthStart ? nil : metrics.cellSize, height: metrics.cellSize)
     }
 
     @ViewBuilder
@@ -138,19 +173,6 @@ struct DayCellView: View {
                 .transition(.identity)
         } else {
             highlight
-        }
-    }
-
-    @ViewBuilder
-    private var keyboardFocusRing: some View {
-        let outset = EquinoxDesign.focusStrokeWidth + EquinoxDesign.selectionStrokeWidth
-        let shape = RoundedRectangle(cornerRadius: metrics.cellRadius + outset, style: .continuous)
-            .strokeBorder(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
-            .padding(-outset)
-        if let selectionNamespace {
-            shape.matchedGeometryEffect(id: "focused-day", in: selectionNamespace)
-        } else {
-            shape
         }
     }
 
@@ -190,7 +212,7 @@ struct DayCellView: View {
             ForEach(Array(colors.enumerated()), id: \.offset) { _, color in
                 Circle()
                     .fill(color)
-                    .stroke(CalendarMarkerOutline(color: color), lineWidth: EquinoxDesign.selectionStrokeWidth)
+                    .stroke(CalendarMarkerOutline(color: color, background: markerBackground), lineWidth: EquinoxDesign.selectionStrokeWidth)
                     .frame(width: metrics.cellDotWidth, height: metrics.cellDotWidth)
             }
             if count > colors.count { eventCountLabel(count) }

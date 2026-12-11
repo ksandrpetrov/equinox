@@ -21,6 +21,14 @@ func inclusiveAllDayEnd(start: Date, end: Date, calendar: Calendar) -> Date {
     calendar.startOfDay(for: max(start, end.addingTimeInterval(-1)))
 }
 
+/// EventKit uses either an exclusive midnight or the final second of the last day.
+func allDayEventDayCount(start: Date, end: Date, calendar: Calendar) -> Int {
+    let first = CalendarDate(date: start, calendar: calendar)
+    let lastInstant = max(start, end.addingTimeInterval(-1))
+    let last = CalendarDate(date: lastInstant, calendar: calendar)
+    return max(1, first.existingDayCount(through: last, in: calendar))
+}
+
 /// Buckets a single event into per-day slots within a fetch range.
 func layoutEventDaySlots(
     event: EventLayoutInput,

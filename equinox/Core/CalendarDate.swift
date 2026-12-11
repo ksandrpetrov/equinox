@@ -114,6 +114,25 @@ struct CalendarDate: Equatable, Hashable, Sendable {
         return CalendarDate(date: resolved, calendar: calendar) == self
     }
 
+    /// Counts distinct local dates from this existing day through the inclusive end.
+    func existingDayCount(through last: Self, in calendar: Calendar) -> Int {
+        guard last > self else { return last == self ? 1 : 0 }
+        var count = last.compare(self) + 1
+        let end = last.date(in: calendar)
+        var cursor = date(in: calendar)
+        // A date-line change can skip a whole date. A repeated date already has
+        // one civil label, regardless of how many hours were spent there.
+        while let change = calendar.timeZone.nextDaylightSavingTimeTransition(after: cursor), change <= end {
+            let before = Self(date: change.addingTimeInterval(-1), calendar: calendar)
+            let after = Self(date: change, calendar: calendar)
+            let firstMissing = max(self, before.addingDays(1))
+            let pastMissing = min(last.addingDays(1), after)
+            count -= max(0, pastMissing.compare(firstMissing))
+            cursor = change
+        }
+        return count
+    }
+
     func date(in calendar: Calendar) -> Date {
         calendar.startOfDay(for: calendar.date(from: midnightComponents)!)
     }

@@ -3,6 +3,43 @@ import XCTest
 
 @MainActor
 final class EventsCoordinatorSyncTests: XCTestCase {
+    func testPrivacyRefreshAfterExternalGrantLoadsTheCalendarWithoutPrompting() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let store = context.store
+        store.readSnapshot = { StubCalendarEventStore.snapshot(status: .denied) }
+        await state.waitForInitialization()
+        XCTAssertTrue(store.refetchedRanges.isEmpty)
+
+        let day = state.events.selectedDate
+        let meeting = context.event(start: context.now)
+        var fetched = false
+        store.readSnapshot = {
+            if fetched {
+                return StubCalendarEventStore.snapshot(status: .authorized, events: [day: [meeting]],
+                                                        calendarEntries: CalendarTestContext.workCalendarEntries)
+            }
+            return StubCalendarEventStore.snapshot(status: .authorized, hasSelectedCalendars: false, hasCompletedInitialLoad: false)
+        }
+        store.onFetch = { first, last, _ in
+            XCTAssertTrue(first <= day && day <= last)
+            fetched = true
+            return true
+        }
+        let loaded = expectation(description: "The newly accessible schedule reached the panel")
+        state.events.onEventsSnapshotChanged = {
+            if state.events.events(for: day).first?.id == meeting.id { loaded.fulfill() }
+        }
+        // Privacy can publish the new access status before AppKit activates the app.
+        await state.refreshCalendarAccessStatus()
+        await fulfillment(of: [loaded], timeout: 2)
+        state.events.onEventsSnapshotChanged = {}
+        await state.refreshCalendarAccessStatus()
+        XCTAssertEqual(store.refetchedRanges.count, 1)
+        XCTAssertEqual(store.accessRequestCount, 0)
+    }
+
     func testLateAgendaBoundaryAfterDeepLinkFetchesOnlyTheDestination() async throws {
         for destination in [CalendarDate.minimumSupported, .maximumSupported] {
             let context = try CalendarTestContext()
@@ -194,7 +231,7 @@ final class EventsCoordinatorSyncTests: XCTestCase {
             XCTAssertEqual(snapshots, expectedSnapshots)
             XCTAssertEqual(context.store.operations, ["refetch"])
             XCTAssertEqual(context.store.timeInvalidationCount, significantChange ? 1 : 0)
-            XCTAssertEqual(context.store.accessRequestCount, 1)
+            XCTAssertEqual(context.store.accessRequestCount, 0, "A clock change cannot request calendar access")
             XCTAssertEqual(events.eventsByDate[today], [meeting])
             XCTAssertEqual(events.selectedDate, today)
             XCTAssertEqual(events.monthDate, month)
@@ -243,7 +280,8 @@ final class EventsCoordinatorSyncTests: XCTestCase {
             startDate: start, endDate: start.addingTimeInterval(3600),
             calendarIdentifier: "work"
         )
-        try await coordinator.createEvent(from: draft)
+        let savedStart = try await coordinator.createEvent(from: draft)
+        XCTAssertEqual(savedStart, .timed(start))
         XCTAssertEqual(coordinator.selectedDate, date)
         let range = try XCTUnwrap(store.refetchedRanges.last)
         XCTAssertLessThanOrEqual(range.first, date)

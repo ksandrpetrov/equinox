@@ -288,6 +288,77 @@ final class EventKitMutationTests: XCTestCase {
 }
 
 final class CalendarStoreBoundaryTests: XCTestCase {
+    @MainActor
+    func testRestoringAccessAfterRevocationDuringFetchReloadsWithoutManualRetry() async throws {
+        let suite = "equinox.regrant.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let civil = Calendar.equinoxGregorian(timeZone: .gmt)
+        let day = CalendarDate.today(calendar: civil)
+        let start = day.date(in: civil).addingTimeInterval(3600)
+        let fixture = InMemoryEventStore()
+        let source = fixture.addCalendar(titled: "Work")
+        let id = source.calendarIdentifier
+        try fixture.addWeeklyRepeat("Review", at: start, in: source)
+        let access = Mutex<[CalendarAccessMapping.AccessKind]>([.fullAccess])
+        let store = CalendarStore(calendar: civil, store: fixture, calendarSelection: CalendarSelectionService(defaults: UserDefaults(suiteName: suite)!),
+                                  currentAccessKind: { access.withLock { $0.count > 1 ? $0.removeFirst() : $0[0] } })
+        let loaded = await store.fetchEvents(first: day, last: day, refetch: true)
+        XCTAssertTrue(loaded)
+        let state = AppState(calendar: civil, calendarStore: store, preferences: PreferencesStore(defaults: defaults), now: { start })
+        await state.waitForInitialization()
+        XCTAssertEqual(state.events.events(for: day).map(\.title), ["Review"])
+
+        access.withLock { $0 = [.fullAccess, .denied] }
+        let fetched = await store.fetchEvents(first: day, last: day, refetch: true)
+        XCTAssertFalse(fetched)
+        await state.refreshCalendarAccessStatus()
+        XCTAssertEqual(state.events.calendarAccessStatus, .denied)
+        XCTAssertFalse(state.events.hasCompletedInitialEventLoad)
+        XCTAssertTrue(state.events.events(for: day).isEmpty)
+        let restored = expectation(description: "Grant reloads the calendar list without a user retry")
+        state.events.onEventsSnapshotChanged = {
+            if state.events.hasCompletedInitialEventLoad { restored.fulfill() }
+        }
+        defer { state.events.onEventsSnapshotChanged = {} }
+        access.withLock { $0 = [.fullAccess] }
+        await state.refreshCalendarAccessStatus()
+        await fulfillment(of: [restored], timeout: 3)
+        XCTAssertNil(state.events.lastFetchError)
+        XCTAssertEqual(state.events.calendarEntries.compactMap(\.calendar).map(\.id), [id])
+        XCTAssertEqual(state.events.events(for: day).map(\.title), ["Review"])
+    }
+
+    @MainActor
+    func testPendingCalendarReadErrorFollowsTheAppLanguageWithoutAnotherFetch() async throws {
+        let originalLanguage = EquinoxLocalization.shared.language
+        defer { EquinoxLocalization.shared.select(originalLanguage) }
+        let suite = "equinox.fetch-language.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let prefs = PreferencesStore(defaults: defaults, localization: .shared)
+        prefs.language = .english
+        let fixture = InMemoryEventStore()
+        fixture.unavailableCalendarID = fixture.addCalendar(titled: "Work").calendarIdentifier
+        let civil = Calendar.equinoxGregorian(timeZone: .gmt)
+        let store = CalendarStore(calendar: civil, store: fixture, calendarSelection: CalendarSelectionService(defaults: UserDefaults(suiteName: suite)!),
+                                  currentAccessKind: { .fullAccess })
+        let today = CalendarDate.today(calendar: civil)
+        let fetched = await store.fetchEvents(first: today, last: today, refetch: true)
+        XCTAssertFalse(fetched)
+        let state = AppState(calendar: civil, calendarStore: store, preferences: prefs)
+        await state.waitForInitialization()
+        state.preferences.showsAgenda = false
+        let english = try XCTUnwrap(state.events.lastFetchError?.text)
+        XCTAssertEqual(english, CalendarStoreError.calendarNotFound.localizedDescription)
+        prefs.language = .russian
+        let russian = CalendarStoreError.calendarNotFound.localizedDescription
+        XCTAssertNotEqual(russian, english)
+        XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .fetchError(russian))
+        prefs.language = .english
+        XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .fetchError(english))
+    }
+
     func testCalendarStoreCommitsCreatesFiltersReadsAndDeletesOnlyTheConfirmedRepeat() async throws {
         let civil = Calendar.equinoxGregorian(timeZone: .gmt)
         let day = CalendarDate(year: 2026, monthIndex: 5, day: 10)
@@ -367,12 +438,13 @@ final class CalendarStoreBoundaryTests: XCTestCase {
         XCTAssertTrue(fetched)
         await state.refreshCalendarAccessStatus()
         let target = try XCTUnwrap(state.events.events(for: day).first { $0.title == "Confirmed" })
+        let deletionTarget = try XCTUnwrap(target.deletionTarget)
         let warning = String(localized: "Calendar did not confirm the deletion. Check whether the event is still in Calendar before trying again.",
                              bundle: .equinox, comment: "A calendar deletion lost its reply")
         if fromDetails {
             state.panel.selectedEvent = target
             state.panel.isEventDetailPresented = true
-            let feedback = await state.deleteEvent(try XCTUnwrap(target.deletionTarget))
+            let feedback = await state.deleteEvent(deletionTarget)
             XCTAssertEqual(feedback, warning)
             XCTAssertEqual(state.panel.isEventDetailPresented, !committed)
         } else {
@@ -382,7 +454,8 @@ final class CalendarStoreBoundaryTests: XCTestCase {
         let expected = committed ? ["Neighbor"] : ["Confirmed", "Neighbor"]
         XCTAssertEqual(state.events.events(for: day).map(\.title), expected)
         XCTAssertEqual(attempts.withLock { $0 }, 1)
-        XCTAssertEqual(state.panel.panelFeedback, fromDetails && !committed ? nil : .error(warning))
+        XCTAssertEqual(state.panel.panelFeedback, .deletionFailed(deletionTarget, .calendar(.deletionUnconfirmed)))
+        XCTAssertEqual(state.panel.detailDeletionError, fromDetails && !committed ? warning : nil)
 
         let refreshed = await store.fetchEvents(first: day, last: day, refetch: true)
         XCTAssertTrue(refreshed)
@@ -405,6 +478,7 @@ private final class FixtureMovedRepeat: FixtureRepeat {
 /// or recurrence span is observable in the next CalendarStore snapshot.
 final class InMemoryEventStore: EKEventStore {
     private var fixtureCalendars: [EKCalendar] = []
+    var unavailableCalendarID: String?
     var rows: [EKEvent] = []
     var saveReplyError: NSError?
     var appliesRemoval = true
@@ -438,7 +512,8 @@ final class InMemoryEventStore: EKEventStore {
     override var defaultCalendarForNewEvents: EKCalendar? { fixtureCalendars.first }
     override func calendars(for entityType: EKEntityType) -> [EKCalendar] { fixtureCalendars }
     override func calendar(withIdentifier identifier: String) -> EKCalendar? {
-        fixtureCalendars.first { $0.calendarIdentifier == identifier }
+        guard identifier != unavailableCalendarID else { return nil }
+        return fixtureCalendars.first { $0.calendarIdentifier == identifier }
     }
     override func event(withIdentifier identifier: String) -> EKEvent? { nil }
 

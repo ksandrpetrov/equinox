@@ -18,7 +18,7 @@ final class AgendaContentStateTests: XCTestCase {
             accessStatus: .authorized, hasCompletedInitialLoad: false,
             hasFetchError: false, hasVisibleEvents: false, showEmptyDays: true
         ), .loading)
-        for status in [CalendarAccessStatus.denied, .notDetermined] {
+        for status in [CalendarAccessStatus.denied, .notDetermined, .writeOnly, .restricted] {
             XCTAssertEqual(AgendaContentState.resolve(
                 accessStatus: status, hasCompletedInitialLoad: true,
                 hasFetchError: false, hasVisibleEvents: false, showEmptyDays: true

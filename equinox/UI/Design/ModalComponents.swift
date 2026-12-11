@@ -21,11 +21,11 @@ struct EventDeletionConfirmation: View {
             onConfirm: onConfirm, onCancel: onCancel
         ) {
             VStack(spacing: EquinoxDesign.spacingXS) {
-                Text(verbatim: event.title)
+                let title = EquinoxFormatters.eventTitle(event.title)
+                Text(verbatim: title)
                     .font(.body.weight(.medium))
                     .lineLimit(4)
-                    .help(event.title)
-                    .accessibilityLabel(event.title)
+                    .help(title)
                 Text(verbatim: EquinoxFormatters.eventInterval(for: event, calendar: calendar, splitOvernight: true))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
@@ -71,8 +71,7 @@ struct ModalErrorBanner: View {
     }
 }
 
-struct EventDrawerScaffold<Content: View>: View {
-    let title: String
+struct EventDrawerScaffold<Header: View, Content: View>: View {
     let metrics: SizeMetrics
     var confirmTitle: String?
     var confirmDisabled = false
@@ -83,7 +82,7 @@ struct EventDrawerScaffold<Content: View>: View {
     let onCancel: () -> Void
     var onCollapse: (() -> Void)?
     var onConfirm: (() -> Void)?
-    var onDestructive: (() -> Void)?
+    @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
 
     private var isBusy: Bool { isConfirming || isDestructiveInProgress }
@@ -96,28 +95,11 @@ struct EventDrawerScaffold<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: EquinoxDesign.spacingSM) {
-                Text(title)
+                header()
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                     .lineLimit(2)
-                    .accessibilityAddTraits(.isHeader)
-                    .frame(minHeight: metrics.toolbarButtonSize)
-                Spacer(minLength: 0)
-                if let onDestructive {
-                    if isDestructiveInProgress {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(width: metrics.toolbarButtonSize, height: metrics.toolbarButtonSize)
-                    } else {
-                        PanelIconButton(
-                            symbol: "trash",
-                            help: String(localized: "Delete event…", bundle: .equinox, comment: "Open the event deletion confirmation"),
-                            buttonSize: metrics.toolbarButtonSize,
-                            action: onDestructive
-                        )
-                        .disabled(isBusy)
-                    }
-                }
+                    .frame(maxWidth: .infinity, minHeight: metrics.toolbarButtonSize, alignment: .leading)
                 Button(action: onCancel) {
                     HStack(spacing: 0) {
                         if onCollapse != nil {

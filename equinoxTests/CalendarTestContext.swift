@@ -45,25 +45,29 @@ final class CalendarTestContext {
 
     func event(
         start: Date,
+        end: Date? = nil,
         title: String = "Test meeting",
         isAllDay: Bool = false,
         isRecurring: Bool = true,
         location: String? = nil,
         notes: String? = nil,
+        url: URL? = nil,
         participationStatus: EventParticipationStatus? = nil,
         joinURL: URL? = URL(string: "https://zoom.us/j/123"),
-        calendarIdentifier: String = "work"
+        calendarIdentifier: String = "work",
+        calendarTitle: String = "Work",
+        allowsContentModifications: Bool = true
     ) -> DayEvent {
-        let end = isAllDay ? appState.calendar.date(byAdding: .day, value: 1, to: start)! : start.addingTimeInterval(3600)
+        let end = end ?? (isAllDay ? appState.calendar.date(byAdding: .day, value: 1, to: start)! : start.addingTimeInterval(3600))
         return DayEvent(
             id: "event-\(start.timeIntervalSinceReferenceDate)", eventIdentifier: "event",
-            calendarItemIdentifier: "series", title: title, location: location, notes: notes, url: nil,
+            calendarItemIdentifier: "series", title: title, location: location, notes: notes, url: url,
             startDate: start, endDate: end,
             slotStartDate: start, slotEndDate: end,
             isEventAllDay: isAllDay, isSlotAllDay: isAllDay, joinURL: isAllDay ? nil : joinURL,
-            calendarIdentifier: calendarIdentifier, calendarTitle: "Work",
+            calendarIdentifier: calendarIdentifier, calendarTitle: calendarTitle,
             calendarColorRed: 0.2, calendarColorGreen: 0.5, calendarColorBlue: 0.8, calendarColorAlpha: 1,
-            isRecurring: isRecurring, allowsContentModifications: true, participationStatus: participationStatus,
+            isRecurring: isRecurring, allowsContentModifications: allowsContentModifications, participationStatus: participationStatus,
             originalOccurrenceDate: isRecurring ? start : nil
         )
     }

@@ -43,7 +43,6 @@ final class PreferencesStoreTests: XCTestCase {
             ("calendarRowCount", kCalendarNumRows),
             ("showMonthBoundaries", kShowMonthBoundaries),
             ("agendaHeightRatio", kAgendaHeightRatio),
-            ("hasSeenShortcutTip", kHasSeenShortcutTip),
         ]
 
         for (property, key) in persistedKeys {

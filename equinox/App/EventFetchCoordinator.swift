@@ -6,13 +6,13 @@ final class EventFetchCoordinator {
         var first: CalendarDate
         var last: CalendarDate
         var refetch: Bool
-        var preparesCalendarAccess: Bool
+        var requestsCalendarAccess: Bool
         var completions: [CheckedContinuation<Bool, Never>] = []
 
         mutating func merge(
             range: (first: CalendarDate, last: CalendarDate),
             refetch: Bool,
-            preparesCalendarAccess: Bool,
+            requestsCalendarAccess: Bool,
             completion: CheckedContinuation<Bool, Never>?
         ) {
             let merged = EventFetchRange.coalesced(
@@ -27,7 +27,7 @@ final class EventFetchCoordinator {
             first = merged.first
             last = merged.last
             self.refetch = self.refetch || refetch
-            self.preparesCalendarAccess = self.preparesCalendarAccess || preparesCalendarAccess
+            self.requestsCalendarAccess = self.requestsCalendarAccess || requestsCalendarAccess
             if let completion {
                 completions.append(completion)
             }
@@ -39,7 +39,6 @@ final class EventFetchCoordinator {
 
     private var pendingFetch: PendingFetch?
     private var isDrainingQueue = false
-    private var hasPreparedCalendarAccess = false
     private var pendingNavigation: Task<Void, Never>?
     private var pendingStoreChange: Task<Void, Never>?
     private let coalescingDelay: @MainActor () async throws -> Void
@@ -91,12 +90,12 @@ final class EventFetchCoordinator {
     func scheduleFetch(
         range: (first: CalendarDate, last: CalendarDate),
         refetch: Bool = false,
-        preparesCalendarAccess: Bool = false
+        requestsCalendarAccess: Bool = false
     ) {
         enqueue(
             range: range,
             refetch: refetch,
-            preparesCalendarAccess: preparesCalendarAccess,
+            requestsCalendarAccess: requestsCalendarAccess,
             completion: nil
         )
     }
@@ -104,13 +103,13 @@ final class EventFetchCoordinator {
     func fetch(
         range: (first: CalendarDate, last: CalendarDate),
         refetch: Bool = false,
-        preparesCalendarAccess: Bool = false
+        requestsCalendarAccess: Bool = false
     ) async -> Bool {
         await withCheckedContinuation { continuation in
             enqueue(
                 range: range,
                 refetch: refetch,
-                preparesCalendarAccess: preparesCalendarAccess,
+                requestsCalendarAccess: requestsCalendarAccess,
                 completion: continuation
             )
         }
@@ -119,7 +118,7 @@ final class EventFetchCoordinator {
     private func enqueue(
         range: (first: CalendarDate, last: CalendarDate),
         refetch: Bool,
-        preparesCalendarAccess: Bool,
+        requestsCalendarAccess: Bool,
         completion: CheckedContinuation<Bool, Never>?
     ) {
         guard range.first.isValid, range.last.isValid, range.first <= range.last else {
@@ -137,7 +136,7 @@ final class EventFetchCoordinator {
             pendingFetch?.merge(
                 range: range,
                 refetch: refetch,
-                preparesCalendarAccess: preparesCalendarAccess,
+                requestsCalendarAccess: requestsCalendarAccess,
                 completion: completion
             )
         } else {
@@ -145,7 +144,7 @@ final class EventFetchCoordinator {
                 first: range.first,
                 last: range.last,
                 refetch: refetch,
-                preparesCalendarAccess: preparesCalendarAccess,
+                requestsCalendarAccess: requestsCalendarAccess,
                 completions: completion.map { [$0] } ?? []
             )
         }
@@ -165,17 +164,9 @@ final class EventFetchCoordinator {
         }
 
         while let request = takePendingFetch() {
-            let shouldPrepareAccess = request.preparesCalendarAccess || !hasPreparedCalendarAccess
-            let hasAccess: Bool
-            if shouldPrepareAccess {
-                hasAccess = await calendarStore.requestCalendarAccessIfNeeded()
-                hasPreparedCalendarAccess = true
-            } else {
-                hasAccess = true
-            }
-
+            // Only an explicit access request can prompt. Ordinary fetches check existing access inside CalendarStore.
             let successfulFetch: Bool
-            if !hasAccess {
+            if request.requestsCalendarAccess, !(await calendarStore.requestCalendarAccessIfNeeded()) {
                 successfulFetch = false
             } else {
                 successfulFetch = await calendarStore.fetchEvents(

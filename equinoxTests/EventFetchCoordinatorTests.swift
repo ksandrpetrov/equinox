@@ -155,13 +155,13 @@ final class EventFetchCoordinatorTests: XCTestCase {
         store.accessGranted = false
         let coordinator = EventFetchCoordinator(calendarStore: store)
         let day = CalendarDate.minimumSupported
-        let denied = await coordinator.fetch(range: (day, day), refetch: true)
+        let denied = await coordinator.fetch(range: (day, day), refetch: true, requestsCalendarAccess: true)
         XCTAssertFalse(denied)
         XCTAssertTrue(store.refetchedRanges.isEmpty)
         XCTAssertTrue(store.fetchedRanges.isEmpty)
 
         store.accessGranted = true
-        let granted = await coordinator.fetch(range: (day, day), refetch: true, preparesCalendarAccess: true)
+        let granted = await coordinator.fetch(range: (day, day), refetch: true, requestsCalendarAccess: true)
         XCTAssertTrue(granted)
         XCTAssertEqual(store.accessRequestCount, 2)
         XCTAssertEqual(store.refetchedRanges.count, 1)
@@ -264,10 +264,10 @@ final class EventFetchCoordinatorTests: XCTestCase {
         let coordinator = EventFetchCoordinator(calendarStore: store)
         store.onFetch = { [unowned store] first, last, refetch in
             if refetch {
-                XCTAssertEqual(store.accessRequestCount, 2)
+                XCTAssertEqual(store.accessRequestCount, 1)
                 cachedDates = [firstRange.first, first, last]
             } else {
-                XCTAssertEqual(store.accessRequestCount, 1)
+                XCTAssertEqual(store.accessRequestCount, 0)
                 await withCheckedContinuation { continuation in
                     releaseFirstFetch = continuation
                     firstSuspended.fulfill()
@@ -299,7 +299,7 @@ final class EventFetchCoordinatorTests: XCTestCase {
         let thirdStarted = expectation(description: "Third range enqueued")
         let thirdTask = Task {
             thirdStarted.fulfill()
-            results[2] = await coordinator.fetch(range: thirdRange, refetch: true, preparesCalendarAccess: true)
+            results[2] = await coordinator.fetch(range: thirdRange, refetch: true, requestsCalendarAccess: true)
             allCompleted.fulfill()
         }
         defer {
@@ -310,7 +310,7 @@ final class EventFetchCoordinatorTests: XCTestCase {
         }
         await fulfillment(of: [thirdStarted], timeout: 2)
 
-        XCTAssertEqual(store.accessRequestCount, 1)
+        XCTAssertEqual(store.accessRequestCount, 0)
         XCTAssertEqual(store.fetchedRanges.count, 1)
         XCTAssertEqual(store.fetchedRanges.first?.first, firstRange.first)
         XCTAssertEqual(store.fetchedRanges.first?.last, firstRange.last)
@@ -321,7 +321,7 @@ final class EventFetchCoordinatorTests: XCTestCase {
         await fulfillment(of: [allSynced, allCompleted], timeout: 2)
         XCTAssertEqual(results, [true, true, true])
 
-        XCTAssertEqual(store.accessRequestCount, 2)
+        XCTAssertEqual(store.accessRequestCount, 1)
         XCTAssertEqual(store.fetchedRanges.count, 1)
         XCTAssertEqual(store.refetchedRanges.count, 1)
         XCTAssertEqual(store.refetchedRanges.first?.first, thirdRange.first)
@@ -350,7 +350,7 @@ final class EventFetchCoordinatorTests: XCTestCase {
         let success = await coordinator.fetch(
             range: (date, date),
             refetch: true,
-            preparesCalendarAccess: true
+            requestsCalendarAccess: true
         )
 
         XCTAssertFalse(success)

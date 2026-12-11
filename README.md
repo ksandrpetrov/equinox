@@ -10,8 +10,8 @@ Requires **macOS 26 or later** on a **Mac with Apple silicon**. Available in Eng
 
 ## Set up your calendars
 
-1. Open Equinox and grant **Full Access** to calendars when macOS asks.
-2. Right-click the menu bar icon, open **Preferences → Calendars**, and choose which calendars to show. You can include read-only calendars.
+1. Open the Equinox panel and click **Continue** below the month to connect your calendars. Choose **Full Access** when macOS asks.
+2. Right-click the menu bar icon and open **Preferences → Calendars**. Choose **Visible** or **Hidden** to narrow the list. Use the checkboxes to change which calendars appear in your schedule, including read-only calendars.
 3. Click the menu bar icon to open the calendar. To show or hide it from any app, set a global shortcut in **Preferences → Shortcuts**.
 
 If events are missing, check **Preferences → Privacy**. You can change Equinox’s access in **System Settings → Privacy & Security → Calendars**.
@@ -20,11 +20,11 @@ Equinox uses EventKit and caches events in memory on your Mac. Events you create
 
 ## Use the calendar
 
-- **Browse your schedule.** Click a day to jump to it in the agenda. Scrolling the agenda updates the selected day in the month grid.
-- **Create an event.** Double-click a day and choose a writable calendar. Timed and all-day events can include a repeat schedule, an alert, a location, a URL, and notes.
+- **Browse your schedule.** Click a day to jump to it in the agenda. Scrolling the agenda updates the selected day in the month grid. Click **All-day** to collapse or expand a day’s group of all-day events.
+- **Create an event.** Double-click a day and choose a writable calendar. Set a repeat schedule or an alert under **Date & Time**. Add a venue, meeting link, or agenda under **Location, Link & Notes**.
 - **Resume a draft.** Click the arrow on the right edge of the form to collapse it while you check another date. Press `⌘N` to pick up where you left off. The **×** button discards the draft.
-- **Review an event.** Click an agenda entry to see its details and your RSVP status. Use Calendar on your Mac to edit events or respond to invitations.
-- **Delete an event.** Choose **Delete** in the event details or the agenda’s context menu, then confirm. Deletion requires a writable calendar. For recurring events, Equinox asks you to confirm the selected occurrence.
+- **Review an event.** Click an agenda entry to see its time, location, and your RSVP status. Click another entry to update the open details. The **…** menu in the details lets you copy a meeting link. Use Calendar on your Mac to edit events or respond to invitations.
+- **Delete an event.** Open the **…** menu in the event details or right-click its agenda entry, choose **Delete**, then confirm. Deletion requires a writable calendar. For recurring events, Equinox asks you to confirm the selected occurrence.
 - **Keep the calendar open.** Pin the panel and drag it into place. If you quit with the pinned panel open, Equinox reopens it at launch.
 
 In **Preferences → Appearance**, choose a panel size, theme, and glass or solid background. Adjust the first day of the week, week numbers, event dots, agenda height, and menu bar clock. You can also hide empty days, event locations, or the entire agenda.
@@ -44,6 +44,7 @@ Use these shortcuts with the panel open. The arrow keys and Return work when the
 | Shortcut | Action |
 | --- | --- |
 | `T` | Go to today |
+| `⇧⌘T` | Go to a specific date (also in the year menu) |
 | `⌘N` | Create an event or resume a draft |
 | `P` | Pin or unpin the panel |
 | `⌘,` | Open Preferences |

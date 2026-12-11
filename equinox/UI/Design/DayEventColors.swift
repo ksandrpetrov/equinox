@@ -20,13 +20,14 @@ struct CalendarMarkerOutline: ShapeStyle {
 struct CalendarColorDot: View {
     let color: Color
     var background: Color = EquinoxDesign.ColorToken.surfacePrimary
+    var diameter = EquinoxDesign.ControlWidth.calendarColorDot
 
     var body: some View {
         Circle()
             .fill(color)
             .strokeBorder(CalendarMarkerOutline(color: color, background: background),
                           lineWidth: EquinoxDesign.selectionStrokeWidth)
-            .frame(width: EquinoxDesign.ControlWidth.calendarColorDot, height: EquinoxDesign.ControlWidth.calendarColorDot)
+            .frame(width: diameter, height: diameter)
             .accessibilityHidden(true)
     }
 }

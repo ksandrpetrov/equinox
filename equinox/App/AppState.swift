@@ -19,6 +19,11 @@ final class AppState {
 
     var calendar: Calendar { events.calendar }
 
+    var showsCalendarEventDots: Bool {
+        preferences.showEventDots && events.calendarAccessStatus.isAuthorized
+            && (events.hasSelectedCalendars || !events.hasCompletedInitialEventLoad)
+    }
+
     /// Only presentation needs translated month and weekday names. Event calculations keep the original calendar.
     var displayCalendar: Calendar {
         var calendar = events.calendar
@@ -66,7 +71,7 @@ final class AppState {
         await events.updateSelectedCalendar(identifier: identifier, selected: selected)
     }
 
-    func resetPreferencesToDefaults() async -> String? {
+    func resetPreferencesToDefaults() async throws {
         let wasPinned = isPinned
         preferences.resetToDefaults()
         resetShortcuts()
@@ -74,15 +79,7 @@ final class AppState {
             panel.onPinStateChanged?()
         }
         await events.resetCalendarSelection()
-        do {
-            try disableLaunchAtLogin()
-            return nil
-        } catch {
-            return String(
-                format: String(localized: "Could not update Launch at Login: %@", bundle: .equinox, comment: "Launch at login error"),
-                error.localizedDescription
-            )
-        }
+        try disableLaunchAtLogin()
     }
 
     func selectDate(_ date: CalendarDate) {
@@ -98,43 +95,57 @@ final class AppState {
     }
 
     func createEvent(from draft: NewEventDraft) async throws {
-        try await events.createEvent(from: draft)
-        if let destination = listedCalendar(withID: draft.calendarIdentifier), !destination.isSelected {
-            panel.panelFeedback = .savedToHiddenCalendar(
-                id: destination.id, title: destination.title, day: CalendarDate(date: draft.startDate, calendar: calendar)
-            )
-        } else {
-            panel.panelFeedback = nil
-        }
+        let start = try await events.createEvent(from: draft)
+        panel.presentFeedback(hiddenCalendarFeedback(id: draft.calendarIdentifier, start: start))
     }
 
     func showSavedEventInAgenda() async {
-        guard case let .savedToHiddenCalendar(id, _, day) = panel.panelFeedback else { return }
-        panel.panelFeedback = nil
+        guard case let .savedToHiddenCalendar(id, _, start) = panel.panelFeedback else { return }
+        dismissPanelFeedback()
         preferences.showsAgenda = true
-        selectDate(day)
+        selectDate(start.day(in: calendar))
         await updateSelectedCalendar(identifier: id, selected: true)
+    }
+
+    private func hiddenCalendarFeedback(id: String, start: NewEventDraft.Start) -> PanelFeedback? {
+        guard let destination = listedCalendar(withID: id), !destination.isSelected else { return nil }
+        let title = EquinoxFormatters.calendarTitlesWithSource(in: events.calendarEntries)[id] ?? destination.title
+        return .savedToHiddenCalendar(id: id, title: title, start: start)
     }
 
     private func listedCalendar(withID id: String) -> SelectableCalendar? {
         events.calendarEntries.lazy.compactMap(\.calendar).first { $0.id == id }
     }
 
-    func dismissPanelFeedback() {
-        panel.panelFeedback = nil
+    private func visibleCalendar(withID id: String) -> SelectableCalendar? {
+        guard events.calendarAccessStatus.isAuthorized, events.hasSelectedCalendars,
+              let source = listedCalendar(withID: id), source.isSelected else { return nil }
+        return source
     }
 
-    func presentEventDetails(_ event: DayEvent) {
-        panel.selectedEvent = event
+    func dismissPanelFeedback() {
+        panel.dismissFeedback()
+    }
+
+    func presentEventDetails(_ event: DayEvent, selectingDay: Bool = false) {
+        guard let source = visibleCalendar(withID: event.calendarIdentifier),
+              let current = currentOccurrence(matching: event) else { return }
+        if selectingDay {
+            selectDate(CalendarDate(date: current.slotStartDate, calendar: calendar))
+        }
+        panel.selectedEvent = current.withCalendarWriteAccess(source.allowsContentModifications)
         panel.isEventDetailPresented = true
     }
 
     func presentNewEvent(on day: CalendarDate) {
-        let initialDay = panel.collapsedNewEvent.map { CalendarDate(date: $0.startDate, calendar: calendar) } ?? day
-        guard initialDay.exists(in: calendar) else {
-            panel.panelFeedback = .error(String(localized: "This date was skipped in this time zone. Choose another day.",
-                                               bundle: .equinox, comment: "Cannot create an event on a skipped civil date"))
+        let initialDay = panel.collapsedNewEvent.map { CalendarDate(date: $0.startDate, calendar: $0.dateFieldCalendar(calendar)) } ?? day
+        guard panel.collapsedNewEvent != nil || initialDay.exists(in: calendar) else {
+            panel.presentFeedback(.error(.calendar(.skippedDate)))
             return
+        }
+        dismissEventDetails()
+        if panel.collapsedNewEvent == nil, events.selectedDate != initialDay {
+            selectDate(initialDay)
         }
         panel.newEventInitialDate = initialDay
         panel.isNewEventSheetPresented = true
@@ -153,29 +164,35 @@ final class AppState {
         panel.selectedEvent = nil
     }
 
+    @discardableResult
     func deleteEvent(_ target: EventDeletionTarget) async -> String? {
-        let wasShowingTarget = panel.isEventDetailPresented && panel.selectedEvent?.deletionTarget == target
+        panel.clearDeletionFeedback(for: target)
         do {
             try await events.deleteEvent(target)
             if panel.selectedEvent?.deletionTarget == target { dismissEventDetails() }
             return nil
         } catch {
-            let message = error.localizedDescription
-            if error as? CalendarStoreError == .deletionUnconfirmed, wasShowingTarget,
-               !panel.isModalSheetPresented, panel.panelFeedback == nil {
-                // The refreshed snapshot closed the detail that would have shown the warning.
-                panel.panelFeedback = .error(message)
-            }
-            return message
+            let message = CalendarErrorMessage(error)
+            panel.presentFeedback(.deletionFailed(target, message))
+            return message.text
         }
     }
 
+    func visibleDeletionTarget(for event: DayEvent) -> EventDeletionTarget? {
+        guard visibleCalendar(withID: event.calendarIdentifier)?.allowsContentModifications == true else { return nil }
+        return event.deletionTarget
+    }
+
+    func deletableAgendaEvent(matching event: DayEvent) -> DayEvent? {
+        guard let target = visibleDeletionTarget(for: event) else { return nil }
+        let matches = { (row: DayEvent) in row.deletionTarget == target }
+        let day = CalendarDate(date: event.slotStartDate, calendar: calendar)
+        return events.events(for: day).first(where: matches) ?? events.eventsByDate.values.lazy.joined().first(where: matches)
+    }
+
     func deleteEventFromAgenda(_ occurrence: DayEvent) async {
-        guard let target = occurrence.deletionTarget else { return }
-        dismissPanelFeedback()
-        if let error = await deleteEvent(target) {
-            panel.panelFeedback = .error(error)
-        }
+        guard let target = deletableAgendaEvent(matching: occurrence)?.deletionTarget else { return }
+        await deleteEvent(target)
     }
 
     private func dismissEventDetails() {
@@ -186,21 +203,16 @@ final class AppState {
     /// Presents the menu bar panel when set by `StatusItemController` during setup.
     var onRequestPresentPanel: (() -> Void)?
 
-    /// Navigates the calendar to `date` and optionally presents the panel.
-    func navigateToDate(_ date: Date, presentPanel: Bool = true) {
-        let calendarDate = CalendarDate(date: date, calendar: calendar)
-        events.selectDate(calendarDate)
-        if presentPanel {
-            onRequestPresentPanel?()
-        }
-    }
-
-    /// Parses `yyyy-MM-dd` deep-link paths and navigates to that day.
+    /// Accepts the Today command or an explicit civil date, including skipped local dates.
     func navigateToDeepLinkDateString(_ dateString: String, presentPanel: Bool = true) -> Bool {
-        guard let calendarDate = CalendarDateParsing.parseDayString(dateString) else {
+        if dateString == "now" {
+            goToToday()
+        } else if let day = CalendarDateParsing.parseDayString(dateString) {
+            selectDate(day)
+        } else {
             return false
         }
-        events.selectDate(calendarDate)
+        panel.showsDateNavigator = false
         if presentPanel {
             onRequestPresentPanel?()
         }
@@ -242,9 +254,8 @@ final class AppState {
         events.onEventsSnapshotChanged = { [weak self] in
             guard let self else { return }
             refreshSelectedEventFromSnapshot()
-            if case let .savedToHiddenCalendar(id, _, _) = panel.panelFeedback,
-               listedCalendar(withID: id)?.isSelected != false {
-                panel.panelFeedback = nil
+            if case let .savedToHiddenCalendar(id, _, start) = panel.panelFeedback {
+                panel.presentFeedback(hiddenCalendarFeedback(id: id, start: start))
             }
             if !panel.isNewEventSheetPresented, case let .selected(id) = panel.collapsedNewEvent?.calendarSelection,
                listedCalendar(withID: id)?.allowsContentModifications != true {
@@ -284,31 +295,49 @@ final class AppState {
             return
         }
         if events.calendarEntries.isEmpty, !events.hasCompletedInitialEventLoad { return }
-        guard listedCalendar(withID: selectedEvent.calendarIdentifier)?.isSelected == true else {
+        guard let source = visibleCalendar(withID: selectedEvent.calendarIdentifier) else {
             dismissEventDetails()
             return
         }
         let slotDay = CalendarDate(date: selectedEvent.slotStartDate, calendar: calendar)
-        let slots = events.events(for: slotDay)
+        if let current = currentOccurrence(matching: selectedEvent) {
+            panel.selectedEvent = current.withCalendarWriteAccess(source.allowsContentModifications)
+        } else if events.hasCompletedInitialEventLoad, events.lastFetchError == nil,
+                  events.fetchedDayJulians.contains(slotDay.julian) {
+            // Only a complete fetch can establish that the occurrence disappeared.
+            dismissEventDetails()
+        } else {
+            panel.selectedEvent = selectedEvent.withCalendarWriteAccess(source.allowsContentModifications)
+        }
+    }
+
+    // A native menu can outlive the snapshot, or even the inspector, that supplied its items.
+    func eventInDetailDrawer(matching original: DayEvent) -> DayEvent? {
+        guard let current = panel.eventInDetailDrawer,
+              current.representsSameOccurrence(as: original) || sameDisplayedSlot(current, original) else { return nil }
+        return current
+    }
+
+    private func sameDisplayedSlot(_ first: DayEvent, _ second: DayEvent) -> Bool {
+        first.withCalendarWriteAccess(false) == second.withCalendarWriteAccess(false)
+    }
+
+    private func currentOccurrence(matching selectedEvent: DayEvent) -> DayEvent? {
+        let day = CalendarDate(date: selectedEvent.slotStartDate, calendar: calendar)
+        let slots = events.events(for: day)
         // A provider can omit the original recurrence date. An unchanged read-only
         // row can stay open, but a different row cannot identify that occurrence.
-        if selectedEvent.isRecurring, selectedEvent.originalOccurrenceDate == nil,
-           slots.contains(selectedEvent) { return }
+        if selectedEvent.isRecurring, selectedEvent.originalOccurrenceDate == nil {
+            return slots.first { sameDisplayedSlot($0, selectedEvent) }
+        }
         let matches = { (row: DayEvent) in row.representsSameOccurrence(as: selectedEvent) }
         func closerToSelection(_ lhs: DayEvent, _ rhs: DayEvent) -> Bool {
             abs(lhs.slotStartDate.timeIntervalSince(selectedEvent.slotStartDate)) <
                 abs(rhs.slotStartDate.timeIntervalSince(selectedEvent.slotStartDate))
         }
         // A date can have two segments. Prefer the opened segment, even after its data is reread.
-        let sameDay = slots.lazy.filter(matches).min(by: closerToSelection)
-        if let nearest = sameDay ?? events.eventsByDate.values.lazy.joined().filter(matches).min(by: closerToSelection) {
-            panel.selectedEvent = nearest
-        } else if events.hasCompletedInitialEventLoad, events.lastFetchError == nil,
-                  events.fetchedDayJulians.contains(slotDay.julian) {
-            // This slot is no longer available to display. Range eviction or a
-            // failed fetch alone provides no new information about the occurrence.
-            dismissEventDetails()
-        }
+        return slots.lazy.filter(matches).min(by: closerToSelection)
+            ?? events.eventsByDate.values.lazy.joined().filter(matches).min(by: closerToSelection)
     }
 
 }

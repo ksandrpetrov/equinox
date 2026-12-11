@@ -12,17 +12,13 @@ extension EnvironmentValues {
 }
 
 struct SettingsView: View {
-    @Environment(\.appState) private var appState
-    @State private var selectedTab: SettingsTab?
-    @State private var searchText = ""
-
-    init(initialTab: SettingsTab = .general) {
-        _selectedTab = State(initialValue: initialTab)
-    }
+    let appState: AppState
+    @State private var appearancePane = AppearancePane.panel
 
     var body: some View {
+        @Bindable var panel = appState.panel
         NavigationSplitView {
-            List(selection: $selectedTab) {
+            List(selection: $panel.settingsTab) {
                 ForEach(SettingsTab.allCases, id: \.self) { tab in
                     Label(tab.title, systemImage: tab.symbol)
                         .tag(tab)
@@ -43,44 +39,31 @@ struct SettingsView: View {
         .navigationSplitViewStyle(.balanced)
         .background {
             EquinoxSurface(
-                style: BackgroundStyle(rawValue: preferencesStore.backgroundStyle) ?? .glass,
+                style: BackgroundStyle(rawValue: appState.preferences.backgroundStyle) ?? .glass,
                 cornerRadius: 0,
                 showsBorder: false
             )
         }
-        .searchable(text: $searchText, prompt: searchPrompt)
+        .searchable(text: $panel.settingsSearchText, prompt: searchPrompt)
         .toolbarBackground(.hidden, for: .windowToolbar)
         .frame(minWidth: SettingsDesign.windowMinWidth, minHeight: SettingsDesign.windowMinHeight)
         .environment(\.appState, appState)
         .environment(\.locale, EquinoxFormatters.appLocale)
-        .onAppear {
-            if let appState {
-                selectedTab = appState.panel.settingsInitialTab
-            }
-        }
-        .onChange(of: appState?.panel.settingsInitialTab) { _, newTab in
-            if let newTab { selectedTab = newTab }
-        }
-        .onChange(of: selectedTab) { _, newTab in
-            guard let newTab else { return }
-            searchText = ""
-            appState?.panel.settingsInitialTab = newTab
-        }
+        .onChange(of: panel.settingsTab) { panel.settingsSearchText = "" }
     }
 
     @ViewBuilder
     private var detailTab: some View {
-        switch selectedTab ?? .general {
+        let searchText = appState.panel.settingsSearchText
+        switch appState.panel.settingsTab ?? .general {
         case .general:
-            if let appState {
-                GeneralSettingsTab(searchText: searchText, appState: appState, prefs: preferencesStore)
-            }
+            GeneralSettingsTab(searchText: searchText, appState: appState, prefs: appState.preferences)
         case .calendars:
-            if let appState {
-                CalendarsSettingsTab(searchText: searchText, appState: appState)
-            }
+            CalendarsSettingsTab(searchText: searchText, appState: appState)
+                // “Choose Calendars” opens the full list even if this pane was already filtered.
+                .id(appState.panel.calendarListPresentationID)
         case .appearance:
-            AppearanceSettingsTab(searchText: searchText, prefs: preferencesStore)
+            AppearanceSettingsTab(searchText: searchText, prefs: appState.preferences, selectedPane: $appearancePane)
         case .privacy:
             PrivacySettingsTab(searchText: searchText)
         case .shortcuts:
@@ -90,14 +73,10 @@ struct SettingsView: View {
         }
     }
 
-    private var preferencesStore: PreferencesStore {
-        appState?.preferences ?? PreferencesStore.shared
-    }
-
     private var searchPrompt: String {
         String(
             format: String(localized: "Search %@", bundle: .equinox, comment: "Settings search placeholder for current section"),
-            (selectedTab ?? .general).title
+            (appState.panel.settingsTab ?? .general).title
         )
     }
 }

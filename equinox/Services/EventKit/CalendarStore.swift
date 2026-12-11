@@ -272,11 +272,8 @@ actor CalendarStore: CalendarEventStore {
         endDate: CalendarDate,
         refetch: Bool
     ) async -> Bool {
-        guard hasCalendarAccess else {
-            fetchCache.clearEvents()
-            fetchCache.lastFetchError = String(localized: "Calendar access is required to load events.", bundle: .equinox, comment: "Fetch error")
-            return false
-        }
+        // Reading access status clears the cache on revocation. A later grant starts a fresh load.
+        guard hasCalendarAccess else { return false }
 
         guard let fetchRange = fetchCache.prepareFetchRange(first: startDate, last: endDate, refetch: refetch) else {
             fetchCache.lastFetchError = nil
@@ -285,7 +282,7 @@ actor CalendarStore: CalendarEventStore {
 
         let revision = fetchCache.revision
         guard let cals = calendarSelection.validCalendars(resolve: store.calendar(withIdentifier:)) else {
-            fetchCache.lastFetchError = CalendarStoreError.calendarNotFound.localizedDescription
+            fetchCache.lastFetchError = .calendar(.calendarNotFound)
             return false
         }
         if cals.isEmpty {

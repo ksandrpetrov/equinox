@@ -5,14 +5,14 @@ enum LaunchAtLogin {
         SMAppService.mainApp.status
     }
 
-    static var isEnabled: Bool {
-        status == .enabled
+    static func isRegistered(_ status: SMAppService.Status) -> Bool {
+        status == .enabled || status == .requiresApproval
     }
 
     @discardableResult
     static func setEnabled(_ enabled: Bool) throws -> SMAppService.Status {
         if enabled {
-            if status != .enabled {
+            if !isRegistered(status) {
                 try SMAppService.mainApp.register()
             }
         } else {

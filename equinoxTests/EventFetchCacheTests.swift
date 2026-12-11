@@ -352,7 +352,7 @@ final class EventFetchCacheTests: XCTestCase {
 
     func testClearEventsAlsoClearsStaleFetchError() throws {
         var cache = EventFetchCache()
-        cache.lastFetchError = "stale"
+        cache.lastFetchError = .reported("stale")
 
         cache.clearEvents()
 
@@ -404,7 +404,7 @@ final class EventFetchCacheTests: XCTestCase {
         XCTAssertEqual(cache.selectedCalendarEvents[primary], [old])
         let partial = try XCTUnwrap(cache.prepareFetchRange(first: primary, last: primary, refetch: false))
         XCTAssertTrue(cache.commitFetch([:], plan: partial, calendar: calendar))
-        cache.lastFetchError = "synthetic unavailable source"
+        cache.lastFetchError = .reported("synthetic unavailable source")
         XCTAssertFalse(cache.publishFetchedEvents(inside: retained))
         XCTAssertTrue(cache.fetchedDayJulians.isEmpty)
         XCTAssertEqual(cache.selectedCalendarEvents[primary], [old])

@@ -1,13 +1,16 @@
 import AppKit
+import ServiceManagement
 import SwiftUI
 
 struct GeneralSettingsTab: View {
     var searchText: String = ""
     @Bindable var appState: AppState
     @Bindable var prefs: PreferencesStore
-    @State private var launchAtLogin = LaunchAtLogin.isEnabled
-    @State private var launchAtLoginMessage: String?
-    @State private var launchAtLoginMessageIsError = false
+    var loginStatus: () -> SMAppService.Status = { LaunchAtLogin.status }
+    var setLoginEnabled: (Bool) throws -> SMAppService.Status = LaunchAtLogin.setEnabled
+    @State private var launchAtLoginStatus = SMAppService.Status.notRegistered
+    private enum LoginAction { case toggle, reset }
+    @State private var launchAtLoginError: (action: LoginAction, cause: any Error)?
     @State private var showResetConfirmation = false
     @State private var isResetting = false
 
@@ -18,8 +21,10 @@ struct GeneralSettingsTab: View {
         let showsPanel = SettingsSearchFilter.matches(
             searchText: searchText, keywords: "Panel", "Pin panel by default", "Keep the calendar panel open as a floating window"
         )
+        // A reset can switch the interface language while its search is still active.
         let showsReset = SettingsSearchFilter.matches(
-            searchText: searchText, keywords: "Advanced", "Reset", "Reset All Settings to Defaults", "Default Settings",
+            searchText: searchText, bundle: .equinoxStrings(for: .russian),
+            keywords: "Advanced", "Reset", "Reset All Settings to Defaults", "Default Settings",
             "Your calendars and events will stay intact."
         )
         let showsPreferences = showsLanguage || showsStartup || showsPanel
@@ -43,17 +48,11 @@ struct GeneralSettingsTab: View {
                         SettingsLabeledToggle(
                             title: String(localized: "Open Equinox when you sign in", bundle: .equinox, comment: "Launch at login toggle"),
                             isOn: Binding(
-                                get: { launchAtLogin },
+                                get: { LaunchAtLogin.isRegistered(launchAtLoginStatus) },
                                 set: { updateLaunchAtLogin($0) }
                             )
                         )
-                        if let launchAtLoginMessage {
-                            SettingsFooter(
-                                text: launchAtLoginMessage,
-                                style: launchAtLoginMessageIsError ? .error : .secondary
-                            )
-                            .padding(.bottom, SettingsDesign.rowVerticalPadding)
-                        }
+                        loginFeedback(for: .toggle)?.padding(.bottom, SettingsDesign.rowVerticalPadding)
                     }
                     if showsPanel {
                         if showsLanguage || showsStartup { SettingsDivider() }
@@ -81,6 +80,7 @@ struct GeneralSettingsTab: View {
                         }
                         .fixedSize()
                     }
+                    loginFeedback(for: .reset)?.padding(.bottom, SettingsDesign.rowVerticalPadding)
                 }
             }
         }
@@ -93,10 +93,13 @@ struct GeneralSettingsTab: View {
                     guard !isResetting else { return }
                     isResetting = true
                     Task {
-                        let resetError = await appState.resetPreferencesToDefaults()
-                        launchAtLogin = LaunchAtLogin.isEnabled
-                        launchAtLoginMessage = resetError
-                        launchAtLoginMessageIsError = resetError != nil
+                        do {
+                            try await appState.resetPreferencesToDefaults()
+                            launchAtLoginError = nil
+                        } catch {
+                            launchAtLoginError = (.reset, error)
+                        }
+                        launchAtLoginStatus = loginStatus()
                         showResetConfirmation = false
                         isResetting = false
                     }
@@ -112,34 +115,32 @@ struct GeneralSettingsTab: View {
             }
             .equinoxSheetPresentation(style: BackgroundStyle(rawValue: prefs.backgroundStyle) ?? .glass)
         }
+        .onAppear { launchAtLoginStatus = loginStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            launchAtLogin = LaunchAtLogin.isEnabled
-            if launchAtLogin {
-                launchAtLoginMessage = nil
-                launchAtLoginMessageIsError = false
-            }
+            let current = loginStatus()
+            if current != launchAtLoginStatus { launchAtLoginError = nil }
+            launchAtLoginStatus = current
         }
     }
 
+    private func loginFeedback(for action: LoginAction) -> SettingsFooter? {
+        if let failure = launchAtLoginError, failure.action == action {
+            let message = String(format: String(localized: "Could not update Launch at Login: %@", bundle: .equinox,
+                                                comment: "Launch at login error"), failure.cause.localizedDescription)
+            return SettingsFooter(text: message, style: .error)
+        }
+        guard action == .toggle, launchAtLoginStatus == .requiresApproval else { return nil }
+        return SettingsFooter(text: String(localized: "Allow Equinox in System Settings → General → Login Items.",
+                                           bundle: .equinox, comment: "Launch at login approval guidance"))
+    }
+
     private func updateLaunchAtLogin(_ enabled: Bool) {
-        launchAtLoginMessage = nil
-        launchAtLoginMessageIsError = false
+        launchAtLoginError = nil
         do {
-            let status = try LaunchAtLogin.setEnabled(enabled)
-            launchAtLogin = status == .enabled
-            if enabled, status == .requiresApproval {
-                launchAtLoginMessage = String(
-                    localized: "Allow Equinox in System Settings → General → Login Items.",
-                    bundle: .equinox, comment: "Launch at login approval guidance"
-                )
-            }
+            launchAtLoginStatus = try setLoginEnabled(enabled)
         } catch {
-            launchAtLogin = LaunchAtLogin.isEnabled
-            launchAtLoginMessageIsError = true
-            launchAtLoginMessage = String(
-                format: String(localized: "Could not update Launch at Login: %@", bundle: .equinox, comment: "Launch at login error"),
-                error.localizedDescription
-            )
+            launchAtLoginStatus = loginStatus()
+            launchAtLoginError = (.toggle, error)
         }
     }
 

@@ -5,7 +5,7 @@ import XCTest
 final class CalendarAccessMappingTests: XCTestCase {
     func testGuiStatusForAllAccessKinds() {
         XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.fullAccess), .authorized)
-        XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.writeOnly), .denied)
+        XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.writeOnly), .writeOnly)
         XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.denied), .denied)
         XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.notDetermined), .notDetermined)
         XCTAssertEqual(CalendarAccessMapping.guiStatus(for: CalendarAccessMapping.AccessKind.restricted), .restricted)
@@ -16,7 +16,7 @@ final class CalendarAccessMappingTests: XCTestCase {
         let cases: [(EKAuthorizationStatus, CalendarAccessMapping.AccessKind, CalendarAccessStatus)] = [
             (.fullAccess, .fullAccess, .authorized), (.denied, .denied, .denied),
             (.notDetermined, .notDetermined, .notDetermined), (.restricted, .restricted, .restricted),
-            (.writeOnly, .writeOnly, .denied),
+            (.writeOnly, .writeOnly, .writeOnly),
         ]
         for (status, kind, expected) in cases {
             XCTAssertEqual(CalendarAccessMapping.accessKind(for: status), kind, "\(status)")

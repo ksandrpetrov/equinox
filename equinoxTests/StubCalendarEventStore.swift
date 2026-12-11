@@ -37,7 +37,7 @@ final class StubCalendarEventStore: CalendarEventStore {
             accessStatus: status, eventsByDate: status.isAuthorized ? events : [:],
             calendarEntries: status.isAuthorized ? calendarEntries : [],
             defaultCalendarIdentifier: status.isAuthorized ? "work" : nil,
-            hasSelectedCalendars: status.isAuthorized && hasSelectedCalendars, lastFetchError: lastFetchError,
+            hasSelectedCalendars: status.isAuthorized && hasSelectedCalendars, lastFetchError: lastFetchError.map(CalendarErrorMessage.reported),
             hasCompletedInitialLoad: status.isAuthorized && hasCompletedInitialLoad,
             fetchedDayJulians: status.isAuthorized ? fetchedDayJulians : []
         )

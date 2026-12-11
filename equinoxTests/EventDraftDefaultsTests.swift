@@ -2,6 +2,47 @@ import XCTest
 @testable import EquinoxKit
 
 final class EventDraftDefaultsTests: XCTestCase {
+    func testReturningToTimedAfterShorteningAnOvernightEventKeepsTheChosenLastDay() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: .gmt)
+        let day = CalendarDate(year: 2028, monthIndex: 1, day: 29)
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2028, month: 2, day: 29, hour: 23, minute: 45)))
+        let midnight = day.addingDays(1).date(in: calendar)
+        var form = NewEventFormState(dates: (start, midnight.addingTimeInterval(8 * 3600)), calendar: calendar)
+        form.setAllDay(true, calendar: calendar)
+        let fields = form.dateFieldCalendar(calendar)
+        form.endDate = day.date(in: fields)
+        form.setAllDay(false, calendar: calendar)
+        XCTAssertEqual(form.startDate, start)
+        XCTAssertEqual(form.endDate, midnight)
+        form.setAllDay(true, calendar: calendar)
+        XCTAssertEqual(CalendarDate(date: form.endDate, calendar: fields), day)
+    }
+
+    func testAllDayDurationAndDraftMovesCountRepeatedDatesOnceAndSkipMissingDates() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
+        func date(_ year: Int, _ month: Int, _ day: Int) -> Date {
+            CalendarDate(year: year, monthIndex: month - 1, day: day).date(in: calendar)
+        }
+        let repeated = date(1892, 7, 4)
+        let next = date(1892, 7, 5)
+        XCTAssertEqual(next.timeIntervalSince(repeated), 48 * 3600)
+        XCTAssertEqual(allDayEventDayCount(start: repeated, end: next, calendar: calendar), 1)
+        XCTAssertEqual(allDayEventDayCount(start: repeated, end: next.addingTimeInterval(-1), calendar: calendar), 1)
+
+        let ordinary = date(2026, 12, 10)
+        let ordinaryEnd = date(2026, 12, 11)
+        let beforeSkip = date(2011, 12, 29)
+        let afterSkip = date(2011, 12, 31)
+        for (start, end) in [(repeated, next), (beforeSkip, afterSkip)] {
+            XCTAssertEqual(EventDraftDefaults.endDatePreservingDuration(previousStart: ordinary, previousEnd: ordinaryEnd,
+                           newStart: start, calendar: calendar, isAllDay: true), end)
+            XCTAssertEqual(EventDraftDefaults.endDatePreservingDuration(previousStart: start, previousEnd: end,
+                           newStart: ordinary, calendar: calendar, isAllDay: true), ordinaryEnd)
+        }
+        let civilDistance = CalendarDate(date: afterSkip, calendar: calendar).compare(CalendarDate(date: repeated, calendar: calendar))
+        XCTAssertEqual(allDayEventDayCount(start: repeated, end: date(2012, 1, 1), calendar: calendar), civilDistance)
+    }
+
     func testHiddenTimeInRepeatedEveningCannotChangeAllDayDateOrExcludeTheLastRepeat() throws {
         let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
         let day = CalendarDate(year: 1987, monthIndex: 9, day: 24)
@@ -350,6 +391,23 @@ final class EventDraftDefaultsTests: XCTestCase {
         }
     }
 
+    func testDefaultStartRoundsOnTheLocalClockAcrossOffsetChanges() throws {
+        let cases = [
+            ("Asia/Kathmandu", "1985-12-31T18:29:00Z", "1985-12-31T18:45:00Z"),
+            ("Asia/Kathmandu", "1985-12-31T18:30:00Z", "1985-12-31T18:45:00Z"),
+            ("Africa/Abidjan", "1911-12-31T23:46:08Z", "1911-12-31T23:46:08Z"),
+            ("Africa/Abidjan", "1912-01-01T00:16:07Z", "1912-01-01T00:30:00Z"),
+        ]
+        let formatter = ISO8601DateFormatter()
+        for (zone, input, expected) in cases {
+            let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: zone)))
+            let now = try XCTUnwrap(formatter.date(from: input))
+            let dates = EventDraftDefaults.defaultStartAndEnd(calendar: calendar, initialDate: nil, now: now)
+            XCTAssertEqual(dates.start, try XCTUnwrap(formatter.date(from: expected)), "\(zone) \(input)")
+            XCTAssertEqual(dates.end.timeIntervalSince(dates.start), 3600)
+        }
+    }
+
     func testDefaultStartRoundsFractionalSecondsAndKeepsExplicitOtherDay() throws {
         let boundary = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-12T23:30:00Z"))
         let dates = EventDraftDefaults.defaultStartAndEnd(
@@ -500,21 +558,101 @@ final class EventDraftDefaultsTests: XCTestCase {
         }
     }
 
+    func testAllDayPickerOffersTheNearestSupportedDateAfterTravelBeyondEitherYearLimit() throws {
+        let west = try XCTUnwrap(TimeZone(secondsFromGMT: -10 * 3600))
+        let east = try XCTUnwrap(TimeZone(secondsFromGMT: 14 * 3600))
+        let cases: [(CalendarDate, TimeZone, TimeZone)] = [(.minimumSupported, east, west), (.maximumSupported, west, east)]
+        for (edge, from, to) in cases {
+            let origin = Calendar.equinoxGregorian(timeZone: from)
+            let destination = Calendar.equinoxGregorian(timeZone: to)
+            let start = edge.date(in: origin).addingTimeInterval(3600)
+            var form = NewEventFormState(dates: (start, start.addingTimeInterval(3600)), calendar: origin)
+            form.setAllDay(true, calendar: destination)
+            let fields = form.dateFieldCalendar(destination)
+            let entered = CalendarDate(date: form.startDate, calendar: fields)
+            XCTAssertFalse(entered.isValid)
+            let range = EventDraftDefaults.supportedDateRange(calendar: fields, startingOn: entered)
+            XCTAssertEqual(range.lowerBound, edge.date(in: fields))
+            XCTAssertNil(EventDraftDefaults.normalizedDates(calendar: destination, start: form.startDate, end: form.endDate,
+                                                            isAllDay: true, dateFieldCalendar: fields))
+            form.moveStart(to: range.lowerBound, calendar: destination, latestEnd: range.upperBound)
+            let corrected = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: destination, start: form.startDate,
+                                                                              end: form.endDate, isAllDay: true, dateFieldCalendar: fields))
+            XCTAssertEqual(corrected.start, edge.date(in: destination))
+            XCTAssertEqual(corrected.end, edge.addingDays(1).date(in: destination))
+        }
+    }
+
+    func testAllDayDraftWithASkippedDestinationDateCanBeCorrectedOrRestoredToItsTimedInterval() throws {
+        let origin = Calendar.equinoxGregorian(timeZone: .gmt)
+        let destination = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
+        let day = CalendarDate(year: 2011, monthIndex: 11, day: 30)
+        let original = day.date(in: origin).addingTimeInterval(3600)
+        var form = NewEventFormState(dates: (original, original.addingTimeInterval(3600)), calendar: origin)
+        form.setAllDay(true, calendar: origin)
+        let fields = form.dateFieldCalendar(destination)
+        func interval(_ form: NewEventFormState) -> (start: Date, end: Date)? {
+            EventDraftDefaults.normalizedDates(calendar: destination, start: form.startDate, end: form.endDate,
+                                               isAllDay: true, dateFieldCalendar: fields)
+        }
+        XCTAssertEqual(CalendarDate(date: form.startDate, calendar: fields), day)
+        XCTAssertNil(interval(form))
+        var timed = form
+        timed.setAllDay(false, calendar: destination)
+        XCTAssertEqual(timed.startDate, original)
+        XCTAssertEqual(timed.endDate, original.addingTimeInterval(3600))
+
+        let next = day.addingDays(1)
+        form.moveStart(to: next.date(in: fields), calendar: destination,
+                       latestEnd: EventDraftDefaults.supportedDateRange(calendar: fields).upperBound)
+        let corrected = try XCTUnwrap(interval(form))
+        XCTAssertEqual(corrected.start, next.date(in: destination))
+        XCTAssertEqual(corrected.end, next.addingDays(1).date(in: destination))
+    }
+
+    func testMovingAnAllDayDraftRestoresItsChosenClockTimesWhenReturningToTimed() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles")))
+        let start = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 9)))
+        let next = CalendarDate(date: start, calendar: calendar).addingDays(1)
+        func movedForm(from first: Date, through end: Date, selecting days: [CalendarDate]) -> NewEventFormState {
+            var form = NewEventFormState(dates: (first, end))
+            form.setAllDay(true, calendar: calendar)
+            let fields = form.dateFieldCalendar(calendar)
+            for day in days {
+                form.moveStart(to: day.date(in: fields), calendar: calendar, latestEnd: EventDraftDefaults.supportedDateRange(calendar: fields).upperBound)
+            }
+            form.setAllDay(false, calendar: calendar)
+            return form
+        }
+        let end = start.addingTimeInterval(6 * 3600)
+        XCTAssertEqual(movedForm(from: start, through: end, selecting: [next, next.addingDays(-1)]).endDate, end)
+        XCTAssertEqual(movedForm(from: start, through: end, selecting: [next]).endDate,
+                       calendar.date(from: DateComponents(year: 2026, month: 3, day: 8, hour: 15)))
+        XCTAssertEqual(movedForm(from: start, through: next.date(in: calendar), selecting: [next]).endDate,
+                       next.addingDays(1).date(in: calendar))
+        let early = try XCTUnwrap(calendar.date(from: DateComponents(year: 2026, month: 3, day: 7, hour: 2, minute: 30)))
+        let short = movedForm(from: early, through: early.addingTimeInterval(1800), selecting: [next])
+        XCTAssertEqual(short.endDate.timeIntervalSince(short.startDate), 1800)
+        let returned = movedForm(from: early, through: end, selecting: [next, next.addingDays(-1)])
+        XCTAssertEqual(returned.startDate, early)
+        XCTAssertEqual(returned.endDate, end)
+    }
+
     func testMidnightRoundTripPreservesTheTimeAndAnExplicitSecondDayStillCounts() throws {
         let day = CalendarDate(year: 2031, monthIndex: 1, day: 13).date(in: calendar)
         let midnight = try XCTUnwrap(calendar.dateInterval(of: .day, for: day)).end
         var form = NewEventFormState(dates: (midnight.addingTimeInterval(-3600), midnight))
-        form.isAllDay = true
-        form.updateEndForAllDay(calendar: calendar)
-        XCTAssertTrue(calendar.isDate(form.endDate, inSameDayAs: day))
-        form.isAllDay = false
-        form.updateEndForAllDay(calendar: calendar)
+        form.setAllDay(true, calendar: calendar)
+        let fields = form.dateFieldCalendar(calendar)
+        XCTAssertEqual(CalendarDate(date: form.endDate, calendar: fields), CalendarDate(date: day, calendar: calendar))
+        form.setAllDay(false, calendar: calendar)
         XCTAssertEqual(form.endDate, midnight)
-        form.isAllDay = true
-        form.updateEndForAllDay(calendar: calendar)
-        form.endDate = midnight
+        form.setAllDay(true, calendar: calendar)
+        form.endDate = CalendarDate(date: midnight, calendar: calendar).date(in: fields)
         let days = try XCTUnwrap(EventDraftDefaults.normalizedDates(calendar: calendar, start: form.startDate,
-                                                                    end: form.endDate, isAllDay: true))
+                                                                    end: form.endDate, isAllDay: true, dateFieldCalendar: fields))
         XCTAssertEqual(days.end, try XCTUnwrap(calendar.dateInterval(of: .day, for: midnight)).end)
+        form.setAllDay(false, calendar: calendar)
+        XCTAssertEqual(form.endDate, days.end, "The timed end must include the explicitly added day")
     }
 }

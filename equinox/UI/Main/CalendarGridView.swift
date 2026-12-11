@@ -6,50 +6,97 @@ struct CalendarGridView: View {
 
     @FocusState private var isGridFocused: Bool
     @State private var showsKeyboardFocus = false
+    @State private var selectionTrigger = false
+    @State private var firstClick: (cell: Int, date: CalendarDate)?
     @Namespace private var daySelection
+
+    private var isRepeatedMouseClick: Bool {
+        guard let event = NSApp.currentEvent, event.type == .leftMouseUp || event.type == .leftMouseDown else { return false }
+        return event.clickCount > 1
+    }
 
     var body: some View {
         let calendar = appState.displayCalendar
         let selectedDate = appState.events.selectedDate
         let eventAction = appState.panel.newEventAction
-        let showsEventDots = appState.preferences.showEventDots && appState.events.calendarAccessStatus.isAuthorized
-            && (appState.events.hasSelectedCalendars || !appState.events.hasCompletedInitialEventLoad)
+        let calendarTitles = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
+        let showsEventDots = appState.showsCalendarEventDots
         CalendarGridContent(
             prefs: appState.preferences, metrics: metrics, gridDates: appState.events.visibleGridDates,
             month: appState.events.monthDate, selectedDate: selectedDate, showsEventDots: showsEventDots
-        ) { date, inMonth in
-            let events = appState.events.knownEvents(for: date)
+        ) { cell, date, inMonth in
+            let knownEvents = appState.events.knownEvents(for: date)
+            let events = knownEvents ?? []
+            let isToday = date.isSameCalendarDay(as: appState.events.todayDate)
+            let today = isToday ? TodaySchedule(events: events, now: appState.events.currentTime, calendar: calendar) : nil
+            let previewIndex = today?.indices.first ?? events.indices.first
             // An empty marker row reserves the same baseline as a day with events.
             let dots: [Color]? = showsEventDots
-                ? DayEvent.makeSwiftUIDotColors(for: events ?? []) ?? []
+                ? DayEvent.makeSwiftUIDotColors(for: events) ?? []
                 : nil
             return DayCellView(
                 date: date,
-                isToday: date.isSameCalendarDay(as: appState.events.todayDate),
+                isToday: isToday,
                 isSelected: date.isSameCalendarDay(as: selectedDate),
                 isKeyboardFocused: isGridFocused && showsKeyboardFocus && date.isSameCalendarDay(as: selectedDate),
                 selectionNamespace: daySelection,
                 isInCurrentMonth: inMonth,
                 showMonthBoundaries: appState.preferences.showMonthBoundaries,
                 eventAction: eventAction,
-                eventCount: events?.count,
+                eventCount: knownEvents?.count,
+                eventSummary: previewIndex.map { EquinoxFormatters.dayEventSummary(events[$0], calendar: calendar) },
+                eventTiming: previewIndex.flatMap { today?.subtitles[$0] },
                 dotColors: dots,
                 metrics: metrics,
                 calendar: calendar,
                 onSelect: {
+                    guard !isRepeatedMouseClick || firstClick?.cell != cell else { return }
+                    selectionTrigger.toggle()
                     appState.selectDate(date)
                     isGridFocused = true
                     showsKeyboardFocus = EquinoxAccessibility.showsKeyboardFocusOnEntry
                 },
-                onDoubleClick: { appState.presentNewEvent(on: date) }
+                onOpenEvent: appState.presentNewEvent(on:)
             )
+            // A month change can replace the date at this position between presses.
+            // AppKit can also count two nearby presses on different cells as a double click.
+            .simultaneousGesture(TapGesture().onEnded {
+                if !isRepeatedMouseClick {
+                    firstClick = (cell, date)
+                } else if firstClick?.cell != cell {
+                    firstClick = nil
+                }
+            })
+            .simultaneousGesture(TapGesture(count: 2).onEnded {
+                if let firstClick, firstClick.cell == cell, firstClick.date.isValid {
+                    appState.presentNewEvent(on: firstClick.date)
+                }
+            })
+            .contextMenu {
+                if date.isValid {
+                    if !events.isEmpty {
+                        Section {
+                            CalendarDayEventItems(events: events, calendar: calendar, calendarTitles: calendarTitles, today: today) { event in
+                                appState.presentEventDetails(event, selectingDay: true)
+                            }
+                        } header: {
+                            Text(verbatim: EquinoxFormatters.fullDate(date, locale: calendar.locale ?? .autoupdatingCurrent))
+                        }
+                    }
+                    Button { appState.presentNewEvent(on: date) } label: {
+                        Label(eventAction.title, systemImage: eventAction.symbol)
+                    }
+                }
+            }
         }
+        .sensoryFeedback(.selection, trigger: selectionTrigger)
         .focusable()
         .focused($isGridFocused)
         .focusEffectDisabled()
         .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow, .return]) { press in
-            showsKeyboardFocus = true
-            return handleKeyPress(press)
+            let result = handleKeyPress(press)
+            if result == .handled { showsKeyboardFocus = true }
+            return result
         }
         .onChange(of: isGridFocused) { _, focused in
             showsKeyboardFocus = focused && EquinoxAccessibility.showsKeyboardFocusOnEntry
@@ -74,8 +121,9 @@ struct CalendarGridView: View {
 
     private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
         let current = appState.events.selectedDate
-        if press.modifiers.contains(.option) {
-            let monthStep = press.modifiers.contains(.shift) ? 12 : 1
+        let modifiers = press.shortcutModifiers
+        if modifiers == .option || modifiers == [.shift, .option] {
+            let monthStep = modifiers.contains(.shift) ? 12 : 1
             switch press.key {
             case .leftArrow:
                 appState.selectDate(
@@ -88,9 +136,10 @@ struct CalendarGridView: View {
                 )
                 return .handled
             default:
-                break
+                return .ignored
             }
         }
+        guard modifiers.isEmpty else { return .ignored }
         let next: CalendarDate?
         switch press.key {
         case .leftArrow:
@@ -115,6 +164,79 @@ struct CalendarGridView: View {
     }
 }
 
+/// Day slots arrive in calendar order. Use their positions because two calendars can share an occurrence ID.
+struct TodaySchedule {
+    let indices: [Int]
+    let subtitles: [Int: String]
+
+    init?(events: [DayEvent], now: Date, calendar: Calendar) {
+        var indices: [Int] = []
+        var subtitles: [Int: String] = [:]
+        var hasUpcoming = false
+        for (index, event) in events.enumerated() {
+            switch AgendaFocus.temporalState(for: event, now: now) {
+            case .ongoing:
+                subtitles[index] = EquinoxFormatters.timeRemaining(until: event.endDate, from: now, calendar: calendar)
+            case .upcoming:
+                if !hasUpcoming {
+                    subtitles[index] = EquinoxFormatters.relativeTime(until: event.slotStartDate, from: now, calendar: calendar)
+                    hasUpcoming = true
+                }
+            case .past, .notApplicable:
+                continue
+            }
+            indices.append(index)
+        }
+        guard !indices.isEmpty else { return nil }
+        self.indices = indices
+        self.subtitles = subtitles
+    }
+}
+
+private struct CalendarDayEventItems: View {
+    let events: [DayEvent]
+    let calendar: Calendar
+    let calendarTitles: [String: String]
+    let today: TodaySchedule?
+    let open: (DayEvent) -> Void
+
+    var body: some View {
+        let summaries = events.map { EquinoxFormatters.dayEventSummary($0, calendar: calendar) }
+        let counts = summaries.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+        let labels = zip(events, summaries).map { event, summary in
+            let source = calendarTitles[event.calendarIdentifier] ?? event.calendarTitle
+            return counts[summary, default: 0] > 1 && !source.isEmpty ? "\(summary) · \(source)" : summary
+        }
+        // Keep a short day chronological. On a busy day, give the first level to meetings still in reach.
+        let visible = if events.count > 6, let today {
+            Array(today.indices.prefix(5))
+        } else {
+            Array(events.indices.prefix(events.count > 6 ? 5 : events.count))
+        }
+        items(at: visible, labels: labels)
+        if visible.count < events.count {
+            let shown = Set(visible)
+            let remaining = events.indices.filter { !shown.contains($0) }
+            let more = today == nil ? String(localized: "More Events", bundle: .equinox, comment: "Remaining events on this day")
+                : String(format: String(localized: "Other events (%lld)", bundle: .equinox, comment: "Events outside today's quick list"),
+                         Int64(remaining.count))
+            Menu(more) {
+                items(at: remaining, labels: labels)
+            }
+        }
+    }
+
+    private func items(at indices: [Int], labels: [String]) -> some View {
+        ForEach(indices, id: \.self) { index in
+            let event = events[index]
+            Button { open(event) } label: {
+                Text(verbatim: labels[index])
+                if let subtitle = today?.subtitles[index] { Text(verbatim: subtitle) }
+            }
+        }
+    }
+}
+
 /// The settings sample uses the same columns and day geometry without taking keyboard focus.
 struct CalendarGridContent<Day: View>: View {
     let prefs: PreferencesStore
@@ -123,7 +245,7 @@ struct CalendarGridContent<Day: View>: View {
     let month: CalendarDate
     let selectedDate: CalendarDate
     let showsEventDots: Bool
-    let dayCell: (CalendarDate, Bool) -> Day
+    let dayCell: (Int, CalendarDate, Bool) -> Day
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
@@ -212,7 +334,7 @@ struct CalendarGridContent<Day: View>: View {
                         let index = row * 7 + col
                         let date = gridDates[index]
                         let inMonth = date.monthIndex == month.monthIndex && date.year == month.year
-                        dayCell(date, inMonth)
+                        dayCell(index, date, inMonth)
                             .background {
                                 if prefs.showMonthBoundaries {
                                     monthBoundary(at: index, row: row, column: col)

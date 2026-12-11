@@ -9,9 +9,12 @@ enum DayEventMapping {
         sourceJoinURL: URL? = nil
     ) -> DayEvent {
         let components = calendarColorComponents
+        let calendarID = fields.calendarIdentifier
         let eventID = fields.eventIdentifier ?? fields.calendarItemIdentifier
         let occurrence = fields.originalOccurrenceDate ?? fields.startDate
-        var syntheticID = "\(slot.segmentStart.timeIntervalSince1970)-\(eventID)-\(occurrence.timeIntervalSince1970)"
+        // Copies of an invitation can share its identifier and occurrence time across calendars.
+        // The length keeps the calendar namespace unambiguous when identifiers contain hyphens.
+        var syntheticID = "\(calendarID.utf8.count):\(calendarID)-\(slot.segmentStart.timeIntervalSince1970)-\(eventID)-\(occurrence.timeIntervalSince1970)"
         if fields.isRecurring && fields.originalOccurrenceDate == nil {
             syntheticID += "-unresolved-\(fields.calendarItemIdentifier)"
         }

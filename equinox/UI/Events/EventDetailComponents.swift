@@ -2,8 +2,9 @@ import SwiftUI
 
 struct EventDetailHeroHeader: View {
     let event: DayEvent
+    let calendar: Calendar
+    let now: Date
     let metrics: SizeMetrics
-    var calendarTitleWithSource: String?
     @State private var titleIsTruncated = false
     @State private var showsFullTitle = false
 
@@ -14,7 +15,7 @@ struct EventDetailHeroHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
             HStack(alignment: .top, spacing: EquinoxDesign.spacingXS) {
-                Text(event.title)
+                Text(verbatim: EquinoxFormatters.eventTitle(event.title))
                     .font(EquinoxDesign.calendarTitleFont(size: metrics.calendarTitleFontSize))
                     .foregroundStyle(isDeclined ? EquinoxDesign.ColorToken.textSecondary : .primary)
                     .strikethrough(isDeclined)
@@ -39,9 +40,13 @@ struct EventDetailHeroHeader: View {
                 }
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: EquinoxDesign.spacingMD) { eventLabels }
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) { eventLabels }
+            EventDetailSchedule(event: event, calendar: calendar, now: now)
+
+            if event.knownParticipationStatus != nil || !event.allowsContentModifications {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: EquinoxDesign.spacingMD) { eventLabels }
+                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) { eventLabels }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -49,11 +54,7 @@ struct EventDetailHeroHeader: View {
 
     @ViewBuilder
     private var eventLabels: some View {
-        let calendarTitle = calendarTitleWithSource ?? event.calendarTitle
-        if !calendarTitle.isEmpty {
-            EventDetailCalendarLabel(title: calendarTitle, color: event.swiftUIColor)
-        }
-        if let status = event.participationStatus {
+        if let status = event.knownParticipationStatus {
             EventDetailStatusLabel(status: status)
         }
         if !event.allowsContentModifications {
@@ -84,7 +85,7 @@ struct EventDetailStatusLabel: View {
     let status: EventParticipationStatus
 
     var body: some View {
-        Label(status.detailStatusLabel, systemImage: status.detailSymbolName)
+        Label(status.detailStatusLabel, systemImage: status.symbolName)
             .font(.subheadline)
             .foregroundStyle(status.chipForeground)
             .fixedSize()
@@ -93,69 +94,153 @@ struct EventDetailStatusLabel: View {
 
 struct EventDetailMetadataCard: View {
     let event: DayEvent
-    let calendar: Calendar
-    let openLink: (URL) -> Void
+    var pasteboard: NSPasteboard = .general
+    var resolveEvent: (DayEvent) -> DayEvent? = { $0 }
+    @Environment(\.openURL) private var openURL
 
-    var body: some View {
-        VStack(spacing: 0) {
-            row(symbol: event.isEventAllDay ? "calendar" : "clock") {
-                EventDetailSchedule(event: event, calendar: calendar)
-            }
-            if let location = JoinURLPresentation.location(event.location, joinURL: event.joinURL,
-                                                          sourceJoinURL: event.sourceJoinURL, showsProvider: false) {
-                divider
-                row(symbol: "mappin.and.ellipse") {
-                    Text(location)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .accessibilityLabel(String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label"))
-                        .accessibilityValue(location)
-                }
-            }
-            if let url = JoinURLPresentation.supplementalEventURL(eventURL: event.url, sourceJoinURL: event.sourceJoinURL ?? event.joinURL) {
-                divider
-                Button {
-                    openLink(url)
-                } label: {
-                    row(symbol: "link", color: EquinoxDesign.ColorToken.actionText) {
-                        HStack(spacing: EquinoxDesign.spacingSM) {
-                            Text(url.host() ?? url.absoluteString)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Spacer(minLength: 0)
-                            Image(systemName: "arrow.up.right")
-                                .font(.subheadline.weight(.semibold))
-                        }
-                        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PanelButtonStyle())
-                .help(url.absoluteString)
-                .accessibilityLabel(String(localized: "Open Link", bundle: .equinox, comment: "Event URL action"))
-                .accessibilityValue(url.host() ?? url.absoluteString)
-                .accessibilityHint(url.absoluteString)
+    private struct Materials {
+        let location: JoinURLPresentation.Location?
+        let link: URL?
+        let nameAndAddress: String?
+
+        init(_ event: DayEvent) {
+            location = JoinURLPresentation.location(event.location, joinURL: event.joinURL,
+                                                    sourceJoinURL: event.sourceJoinURL, showsProvider: false)?.recognizingPostalAddress()
+            link = JoinURLPresentation.supplementalEventURL(eventURL: event.url, sourceJoinURL: event.sourceJoinURL ?? event.joinURL,
+                                                           locationURL: location?.destination)
+            if let location, location.url == nil, let address = location.address, location.title != address {
+                nameAndAddress = event.location
+            } else {
+                nameAndAddress = nil
             }
         }
-        .padding(.horizontal, EquinoxDesign.spacingSM)
-        .padding(.vertical, EquinoxDesign.spacingXS)
-        .background(EquinoxDesign.ColorToken.surfaceRaised,
-                    in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
+
+        var writtenVenue: JoinURLPresentation.Location? { location?.destination == nil ? location : nil }
     }
 
-    private var divider: some View {
-        SettingsDivider()
-            .padding(.leading, EquinoxDesign.ControlWidth.metadataIcon + EquinoxDesign.spacingSM)
+    private var currentMaterials: Materials? { resolveEvent(event).map(Materials.init) }
+
+    private var mapSearchTitle: String {
+        String(localized: "Search in Maps", bundle: .equinox, comment: "Search Maps for the written venue")
     }
 
-    private func row(symbol: String, color: Color = EquinoxDesign.ColorToken.textSecondary,
+    var body: some View {
+        let materials = Materials(event)
+        if materials.location != nil || materials.link != nil {
+            VStack(spacing: 0) {
+                if let location = materials.location {
+                    if let url = location.destination {
+                        eventLink(url, location: location, canCopyNameAndAddress: materials.nameAndAddress != nil)
+                    } else {
+                        let search = location.mapSearchURL
+                        row(symbol: search == nil ? "mappin.and.ellipse" : "map", mapSearch: search) {
+                            Text(verbatim: location.title)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                                .accessibilityLabel(String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label"))
+                                .accessibilityValue(location.title)
+                        }
+                        .contentShape(Rectangle())
+                        .contextMenu {
+                            if search != nil {
+                                Button {
+                                    if let url = currentMaterials?.writtenVenue?.mapSearchURL { openURL(url) }
+                                } label: {
+                                    Label(mapSearchTitle, systemImage: "map")
+                                }
+                            }
+                            EventCopyButton(text: { currentMaterials?.writtenVenue?.title },
+                                            title: String(localized: "Copy Location", bundle: .equinox, comment: "Copy the complete written venue"),
+                                            pasteboard: pasteboard)
+                        }
+                    }
+                }
+                if let link = materials.link {
+                    if materials.location != nil {
+                        SettingsDivider().padding(.leading, EquinoxDesign.ControlWidth.metadataIcon + EquinoxDesign.spacingSM)
+                    }
+                    eventLink(link)
+                }
+            }
+            .padding(.horizontal, EquinoxDesign.spacingSM)
+            .padding(.vertical, EquinoxDesign.spacingXS)
+            .background(EquinoxDesign.ColorToken.surfaceRaised,
+                        in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
+        }
+    }
+
+    private func eventLink(_ url: URL, location: JoinURLPresentation.Location? = nil, canCopyNameAndAddress: Bool = false) -> some View {
+        let title = location?.title ?? JoinURLPresentation.linkTitle(for: url)
+        let address = location?.address
+        let subtitle = address == title ? nil : address
+        let titleLines = location == nil ? 1 : 2
+        let isPostalAddress = address != nil && location?.url == nil
+        let mapsAction = String(localized: "Show in Maps", bundle: .equinox, comment: "Open the written address in Apple Maps")
+        let purpose = location == nil ? nil : String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label")
+        return Link(destination: url) {
+            row(symbol: location == nil ? "link" : "mappin.and.ellipse", color: EquinoxDesign.ColorToken.actionText) {
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                        Text(verbatim: title)
+                            .fontWeight(subtitle == nil ? .regular : .medium)
+                            .lineLimit(title == address ? nil : titleLines)
+                            .truncationMode(address == nil ? .middle : .tail)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if let subtitle {
+                            Text(verbatim: subtitle)
+                                .font(.subheadline)
+                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "arrow.up.right")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PanelButtonStyle())
+        .help(isPostalAddress ? mapsAction : url.absoluteString)
+        .accessibilityLabel([purpose, title, subtitle].compactMap { $0 }.joined(separator: ", "))
+        .contextMenu {
+            if address != nil {
+                EventCopyButton(text: { currentMaterials?.location?.address }, title: String(localized: "Copy Address", bundle: .equinox, comment: "Copy the readable venue address"),
+                                pasteboard: pasteboard)
+                if canCopyNameAndAddress {
+                    EventCopyButton(text: { currentMaterials?.nameAndAddress },
+                                    title: String(localized: "Copy Name and Address", bundle: .equinox, comment: "Copy the full written location"),
+                                    pasteboard: pasteboard)
+                }
+            }
+            EventCopyButton(text: {
+                let current = currentMaterials
+                return (location == nil ? current?.link : current?.location?.destination)?.absoluteString
+            }, title: String(localized: "Copy Link", bundle: .equinox, comment: "Copy the complete event link"),
+                            pasteboard: pasteboard)
+        }
+    }
+
+    private func row(symbol: String, color: Color = EquinoxDesign.ColorToken.textSecondary, mapSearch: URL? = nil,
                      @ViewBuilder content: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-            Image(systemName: symbol)
+            let icon = Image(systemName: symbol)
                 .font(.body.weight(.medium))
-                .foregroundStyle(color)
                 .frame(width: EquinoxDesign.ControlWidth.metadataIcon)
-                .accessibilityHidden(true)
+            if let mapSearch {
+                Link(destination: mapSearch) {
+                    icon.foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                        .frame(minHeight: EquinoxDesign.ControlWidth.metadataIcon)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PanelButtonStyle())
+                .help(mapSearchTitle)
+                .accessibilityLabel(mapSearchTitle)
+                .accessibilityValue(event.location ?? "")
+            } else {
+                icon.foregroundStyle(color).accessibilityHidden(true)
+            }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -164,43 +249,128 @@ struct EventDetailMetadataCard: View {
     }
 }
 
+struct EventCopyButton: View {
+    enum Presentation {
+        case menu
+        case icon(size: CGFloat, confirmation: String?)
+    }
+
+    let text: () -> String?
+    let title: String
+    let pasteboard: NSPasteboard
+    var presentation: Presentation = .menu
+    var onCopy: ((Bool) -> Void)?
+
+    var body: some View {
+        switch presentation {
+        case .menu:
+            Button(action: copy) { Label(title, systemImage: "doc.on.doc") }
+        case let .icon(size, confirmation):
+            PanelIconButton(symbol: confirmation == nil ? "doc.on.doc" : "checkmark",
+                            help: confirmation ?? title, accessibilityLabel: title,
+                            buttonSize: size, action: copy)
+                .background {
+                    RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
+                        .fill(EquinoxDesign.ColorToken.interactionRest)
+                }
+                .accessibilityValue(confirmation ?? "")
+        }
+    }
+
+    private func copy() {
+        guard let text = text() else { return }
+        pasteboard.clearContents()
+        let copied = pasteboard.setString(text, forType: .string)
+        onCopy?(copied)
+    }
+}
+
 private struct EventDetailSchedule: View {
     let event: DayEvent
     let calendar: Calendar
+    let now: Date
 
     var body: some View {
         let start = event.startDate
         let end = event.endDate
+        let last = event.isEventAllDay ? inclusiveAllDayEnd(start: start, end: end, calendar: calendar) : end
+        let sameDay = calendar.isSameCivilDay(start, last)
+        let duration = EquinoxFormatters.eventDurationLabel(for: event, calendar: calendar)
+        let timing = relativeTime
+        let durationText = if let duration, !event.isEventAllDay {
+            String(format: String(localized: "%@ total", bundle: .equinox, comment: "Full duration in the event inspector"), duration)
+        } else {
+            duration
+        }
+        let offsets = event.isEventAllDay ? nil
+            : EquinoxFormatters.clockChangeOffsets(from: start, to: end, timeZone: calendar.timeZone)
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-            if event.isEventAllDay {
-                let last = inclusiveAllDayEnd(start: start, end: end, calendar: calendar)
-                heading(String(localized: "All-day", bundle: .equinox, comment: ""))
-                dateLabel(from: start, through: last)
-            } else if calendar.isSameCivilDay(start, end) {
-                heading(EquinoxFormatters.timeRange(from: start, to: end, timeZone: calendar.timeZone))
-                dateLabel(from: start, through: end)
+            if event.isEventAllDay || (sameDay && offsets == nil) {
+                let time = event.isEventAllDay ? String(localized: "All-day", bundle: .equinox, comment: "")
+                    : EquinoxFormatters.timeRange(from: start, to: end, timeZone: calendar.timeZone)
+                clockRow(time) {
+                    if let timing {
+                        relativeLabel(timing)
+                    } else if event.isEventAllDay, let duration {
+                        Text(verbatim: duration)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    }
+                }
+                summary([dateDescription(from: start, through: last), event.isEventAllDay ? nil : durationText]
+                    .compactMap { $0 }.joined(separator: " · "))
             } else {
                 Grid(alignment: .leading, horizontalSpacing: EquinoxDesign.spacingSM, verticalSpacing: EquinoxDesign.spacingXS) {
-                    endpoint(String(localized: "Starts", bundle: .equinox, comment: "Start of a multi-day event"), date: start)
-                    endpoint(String(localized: "Ends", bundle: .equinox, comment: "End of a multi-day event"), date: end)
+                    endpoint(String(localized: "Starts", bundle: .equinox, comment: "Start of an event"), date: start,
+                             offset: offsets?.start, showsDate: !sameDay)
+                    endpoint(String(localized: "Ends", bundle: .equinox, comment: "End of an event"), date: end,
+                             offset: offsets?.end, showsDate: !sameDay)
                 }
-                if event.isRecurring { recurrenceLabel }
+                let date = sameDay ? dateDescription(from: start, through: last) : nil
+                if let timing { relativeLabel(timing) }
+                summary([date, durationText].compactMap { $0 }.joined(separator: " · "))
             }
         }
         .fixedSize(horizontal: false, vertical: true)
         .textSelection(.enabled)
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(String(localized: "When", bundle: .equinox, comment: "Event detail metadata label"))
-        .accessibilityValue(accessibleInterval)
+        .accessibilityValue([EquinoxFormatters.eventInterval(for: event, calendar: calendar), timing,
+                             durationText, event.isRecurring ? recurrenceText : nil]
+            .compactMap { $0 }.joined(separator: ", "))
+    }
+
+    // The inspector describes the whole occurrence, even when opened from a different day's slot.
+    private var relativeTime: String? {
+        guard !event.isEventAllDay, event.participationStatus != .declined else { return nil }
+        if now < event.startDate {
+            return EquinoxFormatters.relativeTime(until: event.startDate, from: now, calendar: calendar)
+        }
+        return EquinoxFormatters.timeRemaining(until: event.endDate, from: now, calendar: calendar)
+    }
+
+    private func relativeLabel(_ text: String) -> some View {
+        EventRelativeTimeLabel(text: text, isCurrent: event.startDate <= now)
+            .font(.callout)
+    }
+
+    private func clockRow(_ time: String, @ViewBuilder detail: () -> some View) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                timeLabel(time).fixedSize()
+                Spacer(minLength: 0)
+                detail().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+                timeLabel(time)
+                detail()
+            }
+        }
     }
 
     private var recurrenceText: String {
         String(localized: "Repeats", bundle: .equinox, comment: "This event is part of a series")
-    }
-
-    private var accessibleInterval: String {
-        let interval = EquinoxFormatters.eventInterval(for: event, calendar: calendar)
-        return event.isRecurring ? "\(interval), \(recurrenceText)" : interval
     }
 
     private var recurrenceLabel: some View {
@@ -210,9 +380,12 @@ private struct EventDetailSchedule: View {
             .fixedSize()
     }
 
-    private func heading(_ text: String) -> some View {
-        HStack(spacing: EquinoxDesign.spacingSM) {
-            timeLabel(text)
+    private func summary(_ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            Text(verbatim: text)
+                .font(.callout)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .layoutPriority(1)
             if event.isRecurring {
                 Spacer(minLength: 0)
@@ -230,26 +403,29 @@ private struct EventDetailSchedule: View {
             .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
     }
 
-    private func dateLabel(from first: Date, through last: Date) -> some View {
+    private func dateDescription(from first: Date, through last: Date) -> String {
         let startDay = CalendarDate(date: first, calendar: calendar)
         let endDay = CalendarDate(date: last, calendar: calendar)
-        return Text(startDay == endDay
-                    ? EquinoxFormatters.fullDate(startDay)
-                    : EquinoxFormatters.dateRange(from: startDay, through: endDay))
-            .font(.callout)
-            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+        return startDay == endDay ? EquinoxFormatters.fullDate(startDay) : EquinoxFormatters.dateRange(from: startDay, through: endDay)
     }
 
-    private func endpoint(_ label: String, date: Date) -> some View {
+    private func endpoint(_ label: String, date: Date, offset: String?, showsDate: Bool) -> some View {
         GridRow(alignment: .firstTextBaseline) {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             timeLabel(EquinoxFormatters.shortTime(date, timeZone: calendar.timeZone))
                 .fixedSize()
-            Text(EquinoxFormatters.compactWeekdayDate(CalendarDate(date: date, calendar: calendar)))
-                .font(.callout)
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            if let offset {
+                Text(verbatim: offset)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
+            if showsDate {
+                Text(EquinoxFormatters.compactWeekdayDate(CalendarDate(date: date, calendar: calendar)))
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
         }
     }
 }
@@ -263,25 +439,62 @@ struct EventDetailNotesCard: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                 .accessibilityAddTraits(.isHeader)
-            Text(notes)
-                .font(.body)
-                .lineSpacing(EquinoxDesign.spacingMicro)
+            EventNotesText(notes: notes)
                 .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
         }
     }
 }
 
-private extension EventParticipationStatus {
-    var detailSymbolName: String {
-        switch self {
-        case .unknown, .pending: "clock.badge.questionmark"
-        case .accepted: "checkmark.circle.fill"
-        case .tentative: "questionmark.circle.fill"
-        case .declined: "xmark.circle.fill"
-        case .delegated: "person.2.fill"
-        case .completed: "checkmark.circle.fill"
-        case .inProcess: "clock.arrow.circlepath"
+/// TextKit keeps the whole paragraph selectable and exposes each link's native press action.
+private struct EventNotesText: NSViewRepresentable {
+    let notes: String
+    @Environment(\.openURL) private var openURL
+    private static let linkDetector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    final class TextView: NSTextView {
+        var openLink: OpenURLAction?
+
+        override func clicked(onLink link: Any, at charIndex: Int) {
+            if let url = link as? URL { openLink?(url) }
         }
+    }
+
+    func makeNSView(context: Context) -> TextView {
+        let view = TextView(usingTextLayoutManager: true)
+        view.drawsBackground = false
+        view.isEditable = false
+        view.isSelectable = true
+        view.isVerticallyResizable = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.linkTextAttributes = [.foregroundColor: NSColor(EquinoxDesign.ColorToken.actionText),
+                                   .underlineStyle: NSUnderlineStyle.single.rawValue]
+        return view
+    }
+
+    func updateNSView(_ view: TextView, context: Context) {
+        view.openLink = openURL
+        guard view.string != notes else { return }
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = EquinoxDesign.spacingMicro
+        let content = NSMutableAttributedString(string: notes, attributes: [
+            .font: NSFont.preferredFont(forTextStyle: .body), .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph
+        ])
+        Self.linkDetector?.enumerateMatches(in: notes, range: NSRange(location: 0, length: content.length)) { match, _, _ in
+            guard let match, let url = match.url, let scheme = url.scheme?.lowercased(),
+                  scheme == "https" || scheme == "http" else { return }
+            content.addAttribute(.link, value: url, range: match.range)
+        }
+        view.textStorage?.setAttributedString(content)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TextView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite, let container = nsView.textContainer,
+              let layout = nsView.textLayoutManager, let range = layout.textContentManager?.documentRange else { return nil }
+        guard width > 0 else { return .zero }
+        let size = CGSize(width: width, height: CGFloat.greatestFiniteMagnitude)
+        if container.size != size { container.size = size }
+        layout.ensureLayout(for: range)
+        return CGSize(width: width, height: ceil(layout.usageBoundsForTextContainer.maxY))
     }
 }

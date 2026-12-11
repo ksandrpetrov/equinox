@@ -36,7 +36,7 @@ final class StatusItemController: NSObject {
             self?.retainPanelFocusAfterModalDismiss()
         }
         appState.onRequestPresentPanel = { [weak self] in
-            self?.showPanelIfHidden()
+            self?.presentPanel()
         }
         notificationObservers.append(NotificationCenter.default.addObserver(
             forName: kEquinoxSizePreferenceChanged,
@@ -211,8 +211,12 @@ final class StatusItemController: NSObject {
         updatePanelPresentation()
     }
 
-    private func showPanelIfHidden() {
-        if !isPanelActuallyVisible { showPanel() }
+    private func presentPanel() {
+        guard let window = panelController.window, window.isVisible else {
+            showPanel()
+            return
+        }
+        (window.attachedSheet ?? window).makeKeyAndOrderFront(nil)
     }
 
     private func hidePanel() {
@@ -355,15 +359,15 @@ final class StatusItemController: NSObject {
     }
 
     private func updateRefreshCadence() {
-        refreshScheduler?.start(every: .init(
-            panelIsVisible: appState.panel.isPanelVisible,
-            clockFormat: appState.preferences.clockFormat,
-            showsMeetingIndicator: appState.preferences.showMeetingIndicator
-        )) {
-            MeetingIndicator.nextRefreshBeforeMidnight(
-                eventsByDate: appState.events.eventsByDate, now: appState.events.currentTime, calendar: appState.calendar
-            )
-        }
+        let panelIsVisible = appState.panel.isPanelVisible
+        let showsIndicator = appState.preferences.showMeetingIndicator
+        let cadence = PeriodicRefreshScheduler.Cadence(panelIsVisible: panelIsVisible,
+            clockFormat: appState.preferences.clockFormat, showsMeetingIndicator: showsIndicator)
+        let nextEvent = panelIsVisible || showsIndicator ? MeetingIndicator.nextRefreshBeforeMidnight(
+            eventsByDate: appState.events.eventsByDate, now: appState.events.currentTime,
+            calendar: appState.calendar, panelIsVisible: panelIsVisible
+        ) : nil
+        refreshScheduler?.start(every: cadence, nextEvent: nextEvent)
     }
 
     private func handlePeriodicRefresh() {

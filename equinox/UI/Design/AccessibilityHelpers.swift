@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension KeyPress {
+    /// Arrow events may carry hardware flags even when no shortcut modifier is held.
+    var shortcutModifiers: EventModifiers { modifiers.intersection([.command, .control, .option, .shift]) }
+}
+
 enum EquinoxAccessibility {
     /// A calendar takes focus on opening so arrows work immediately, even after a mouse click.
     @MainActor static var showsKeyboardFocusOnEntry: Bool {
@@ -43,20 +48,5 @@ private struct PanelAccessibilityModifier: ViewModifier {
         content
             .accessibilityLabel(label)
             .accessibilityHint(hint ?? "")
-    }
-}
-
-struct SettingsLabeledToggle: View {
-    let title: String
-    var subtitle: String? = nil
-    @Binding var isOn: Bool
-
-    var body: some View {
-        SettingsRow(title: title, subtitle: subtitle) {
-            Toggle(title, isOn: $isOn)
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .accessibilityValue(EquinoxAccessibility.onOffValue(isOn))
-        }
     }
 }

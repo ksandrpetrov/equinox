@@ -113,7 +113,6 @@ final class PreferencesStore {
             persist(agendaHeightRatio, forKey: kAgendaHeightRatio)
         }
     }
-    var hasSeenShortcutTip = false { didSet { persist(hasSeenShortcutTip, forKey: kHasSeenShortcutTip) } }
 
     /// Called when agenda visibility or grid range preferences change (fetch range must refresh).
     var onVisibleGridPreferencesChanged: (() -> Void)?
@@ -206,7 +205,6 @@ final class PreferencesStore {
             kShowLocation: false,
             kShowMonthBoundaries: true,
             kAgendaHeightRatio: AgendaLayout.defaultHeightRatio,
-            kHasSeenShortcutTip: false,
             kShowMeetingIndicator: false,
             kMenuBarIconType: 0,
             kShowDaysWithNoEventsInAgenda: false,
@@ -250,7 +248,6 @@ final class PreferencesStore {
             forKey: kAgendaHeightRatio,
             using: Self.clampedAgendaHeightRatio
         )
-        hasSeenShortcutTip = defaults.bool(forKey: kHasSeenShortcutTip)
     }
 
     private func normalizedInteger(

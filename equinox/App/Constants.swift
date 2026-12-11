@@ -26,7 +26,6 @@ let kShowDaysWithNoEventsInAgenda = "ShowDaysWithNoEventsInAgenda"
 let kAgendaHeightRatio = "AgendaHeightRatio"
 let kShowMonthBoundaries = "ShowMonthBoundaries"
 let kSelectedCalendars = "SelectedCalendars"
-let kHasSeenShortcutTip = "HasSeenShortcutTip"
 
 let kAppLanguage = "AppLanguage"
 let kThemePreference = "ThemePreference"

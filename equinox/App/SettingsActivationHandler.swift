@@ -26,25 +26,30 @@ enum SettingsActivationHandler {
         closeObserver = observer
     }
 
-    static func openSettings(appState: AppState, initialTab: SettingsTab = .general) {
-        appState.panel.settingsInitialTab = initialTab
+    static func openSettings(appState: AppState, initialTab: SettingsTab? = nil) {
+        let existing = NSApp.windows.first { $0.identifier?.rawValue == windowIdentifier }
+        let hasOpenWindow = existing.map { $0.isVisible || $0.isMiniaturized } ?? false
+        if initialTab != nil || !hasOpenWindow {
+            appState.panel.settingsTab = initialTab ?? .general
+            appState.panel.settingsSearchText = ""
+        }
+        if initialTab == .calendars { appState.panel.calendarListPresentationID = UUID() }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
 
-        if let existing = NSApp.windows.first(where: { $0.identifier?.rawValue == windowIdentifier }) {
+        if let existing {
             existing.deminiaturize(nil)
             existing.makeKeyAndOrderFront(nil)
             return
         }
 
-        let root = SettingsView(initialTab: initialTab)
-            .environment(\.appState, appState)
+        let root = SettingsView(appState: appState)
         let controller = NSHostingController(rootView: root)
         // Give the toolbar a valid width when AppKit attaches the hosted content.
         controller.view.setFrameSize(NSSize(width: SettingsDesign.windowMinWidth, height: SettingsDesign.windowMinHeight))
         let window = NSWindow(contentViewController: controller)
         window.identifier = NSUserInterfaceItemIdentifier(windowIdentifier)
-        window.title = initialTab.title
+        window.title = (appState.panel.settingsTab ?? .general).title
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .unified
         window.isReleasedWhenClosed = false

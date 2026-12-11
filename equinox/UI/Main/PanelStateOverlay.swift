@@ -2,7 +2,6 @@ import SwiftUI
 
 enum PanelStateOverlayContent: Equatable {
     case none
-    case shortcutTip
     case permission
     case fetchError(String)
     case noCalendarsSelected
@@ -14,14 +13,11 @@ enum PanelStateOverlayContent: Equatable {
         let content = resolve(
             accessStatus: events.calendarAccessStatus,
             hasCompletedInitialLoad: events.hasCompletedInitialEventLoad,
-            fetchError: events.lastFetchError,
+            fetchError: events.lastFetchError?.text,
             hasCalendars: events.hasCalendars,
             hasSelectedCalendars: events.hasSelectedCalendars
         )
         switch content {
-        case .none where events.hasSelectedCalendars && !appState.preferences.hasSeenShortcutTip
-            && appState.panel.panelFeedback == nil:
-            return .shortcutTip
         case .fetchError where AgendaContentState.inlineFetchError(for: appState) != nil:
             return .none
         case .noCalendarsSelected:
@@ -52,15 +48,12 @@ enum PanelStateOverlayContent: Equatable {
 
 struct PanelStateOverlay: View {
     @Bindable var appState: AppState
-    let metrics: SizeMetrics
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
             switch PanelStateOverlayContent.resolve(for: appState) {
             case .none:
                 EmptyView()
-            case .shortcutTip:
-                shortcutTipBanner
             case .permission:
                 CalendarAccessNotice(appState: appState)
                     .padding(EquinoxDesign.spacingMD)
@@ -74,34 +67,7 @@ struct PanelStateOverlay: View {
                 noCalendarsBanner(hasCalendars: false)
             }
         }
-    }
-
-    private var shortcutTipBanner: some View {
-        HStack(spacing: EquinoxDesign.spacingSM) {
-            shortcutTip(appState.panel.newEventAction == .create
-                ? String(localized: "Create", bundle: .equinox, comment: "Shortcut to create an event")
-                : String(localized: "Draft", bundle: .equinox, comment: "Shortcut to resume a draft"), key: "⌘N")
-            shortcutTip(String(localized: "Today", bundle: .equinox, comment: ""), key: "T")
-            shortcutTip(appState.isPinned
-                ? String(localized: "Unpin", bundle: .equinox, comment: "Unpin panel shortcut")
-                : String(localized: "Pin", bundle: .equinox, comment: "Pin panel shortcut"), key: "P")
-            Spacer(minLength: 0)
-            PanelIconButton(symbol: "xmark", help: String(localized: "Dismiss shortcut tip", bundle: .equinox, comment: ""),
-                            buttonSize: metrics.toolbarButtonSize) {
-                appState.preferences.hasSeenShortcutTip = true
-            }
-        }
-    }
-
-    private func shortcutTip(_ title: String, key: String) -> some View {
-        HStack(spacing: EquinoxDesign.spacingXS) {
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ShortcutKeycap(shortcut: key)
-        }
-        .accessibilityElement(children: .combine)
+        .padding(.top, EquinoxDesign.sectionSpacing)
     }
 
     private func errorBanner(_ message: String) -> some View {

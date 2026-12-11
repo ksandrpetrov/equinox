@@ -7,8 +7,8 @@ final class CalendarNavigationCoordinatorTests: XCTestCase {
     private lazy var defaults = UserDefaults(suiteName: suite)!
     private lazy var preferences = PreferencesStore(defaults: defaults, notificationCenter: NotificationCenter())
     private let calendar = Calendar.equinoxGregorian(timeZone: TimeZone(secondsFromGMT: 0)!)
-    private lazy var navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences,
-                                                                  now: { Date(timeIntervalSince1970: 1_789_214_400) })
+    private let initialTime = Date(timeIntervalSince1970: 1_789_214_400)
+    private lazy var navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: initialTime)
 
     override func tearDown() {
         UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite)
@@ -28,7 +28,7 @@ final class CalendarNavigationCoordinatorTests: XCTestCase {
         for value in cases {
             navigation.monthDate = initial
             navigation.selectedDate = initial
-            navigation.goToToday(isInitialVisibleRange: false)
+            navigation.goToToday(at: initialTime, isInitialVisibleRange: false)
             let token = navigation.agendaScrollToken
             var refreshes = 0
             navigation.onVisibleGridRangeChanged = { _, _ in refreshes += 1 }
@@ -166,15 +166,14 @@ final class CalendarNavigationCoordinatorTests: XCTestCase {
             (today, true, 1)
         ]
         for value in cases {
-            let navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences,
-                                                           now: { now })
+            let navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: now)
             navigation.monthDate = value.start
             navigation.selectedDate = value.start
             navigation.todayDate = today.addingDays(-1)
             var ranges: [(CalendarDate, CalendarDate)] = []
             navigation.onVisibleGridRangeChanged = { ranges.append(($0, $1)) }
 
-            navigation.goToToday(isInitialVisibleRange: value.initialRange)
+            navigation.goToToday(at: now, isInitialVisibleRange: value.initialRange)
 
             XCTAssertEqual(navigation.todayDate, today)
             XCTAssertEqual(navigation.selectedDate, today)
@@ -223,13 +222,13 @@ final class CalendarNavigationCoordinatorTests: XCTestCase {
 
     func testClockCrossingMidnightUpdatesTodayWithoutMovingSelection() {
         var now = CalendarDate(year: 2026, monthIndex: 8, day: 12).date(in: calendar).addingTimeInterval(86399)
-        let navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: { now })
+        let navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: now)
         let selected = navigation.selectedDate
         now = now.addingTimeInterval(2)
         navigation.refreshTodayIfNeeded(at: now)
         XCTAssertEqual(navigation.todayDate, CalendarDate(year: 2026, monthIndex: 8, day: 13))
         XCTAssertEqual(navigation.selectedDate, selected)
-        navigation.goToToday(isInitialVisibleRange: false)
+        navigation.goToToday(at: now, isInitialVisibleRange: false)
         XCTAssertEqual(navigation.selectedDate, navigation.todayDate)
         now = now.addingTimeInterval(-2)
         navigation.refreshTodayIfNeeded(at: now)

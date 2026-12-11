@@ -32,6 +32,16 @@ struct EquinoxSurface: View {
 }
 
 extension View {
+    func calendarPickerDayFocus(_ isFocused: Bool, metrics: SizeMetrics) -> some View {
+        overlay {
+            if isFocused {
+                RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
+                    .stroke(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
     func panelBackground(
         style: BackgroundStyle,
         reduceTransparency: Bool = false,
@@ -42,6 +52,34 @@ extension View {
             EquinoxSurface(style: style, cornerRadius: cornerRadius, reduceTransparency: reduceTransparency)
         }
         .clipShape(shape)
+    }
+}
+
+/// The event form and the date navigator share the same weekday columns and day targets.
+struct CalendarPickerGrid<Day: View>: View {
+    let dates: [CalendarDate]
+    let calendar: Calendar
+    let weekStartWeekday: Int
+    let metrics: SizeMetrics
+    @ViewBuilder let day: (CalendarDate) -> Day
+
+    var body: some View {
+        VStack(spacing: EquinoxDesign.spacingMicro) {
+            HStack(spacing: 0) {
+                ForEach(0..<7, id: \.self) { column in
+                    let weekday = weekdayForColumn(startDOW: weekStartWeekday, col: column)
+                    Text(calendar.shortStandaloneWeekdaySymbols[weekday].uppercased())
+                        .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .frame(width: metrics.cellSize)
+                }
+            }
+            ForEach(0..<(dates.count / 7), id: \.self) { row in
+                HStack(spacing: 0) {
+                    ForEach(Array(dates[(row * 7)..<(row * 7 + 7)]), id: \.julian, content: day)
+                }
+            }
+        }
     }
 }
 
@@ -109,24 +147,6 @@ struct PanelButtonStyle: ButtonStyle {
     private func pressScale(isPressed: Bool) -> CGFloat {
         guard isEnabled, isPressed, !reduceMotion else { return 1 }
         return EquinoxDesign.pressScale
-    }
-}
-
-struct ShortcutKeycap: View {
-    let shortcut: String
-
-    var body: some View {
-        Text(verbatim: shortcut)
-            .font(.subheadline.weight(.medium).monospacedDigit())
-            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
-            .padding(.horizontal, EquinoxDesign.spacingXS)
-            .padding(.vertical, EquinoxDesign.spacingMicro)
-            .background {
-                let shape = RoundedRectangle(cornerRadius: EquinoxDesign.chipRadius, style: .continuous)
-                shape.fill(EquinoxDesign.ColorToken.interactionSubtle)
-                    .overlay { shape.strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.hairlineWidth) }
-            }
-            .fixedSize()
     }
 }
 

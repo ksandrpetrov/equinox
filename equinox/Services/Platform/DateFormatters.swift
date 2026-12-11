@@ -64,7 +64,64 @@ enum EquinoxFormatters {
     }
 
     static func timeRange(from start: Date, to end: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
-        "\(shortTime(start, timeZone: timeZone)) – \(shortTime(end, timeZone: timeZone))"
+        let first = shortTime(start, timeZone: timeZone)
+        guard start != end else { return first }
+        return intervalLabel(first, shortTime(end, timeZone: timeZone),
+                             offsets: clockChangeOffsets(from: start, to: end, timeZone: timeZone))
+    }
+
+    /// Qualify both clock readings when an interval spans a change in the display time zone's offset.
+    static func clockChangeOffsets(from start: Date, to end: Date, timeZone: TimeZone) -> (start: String, end: String)? {
+        guard end > start, timeZone.secondsFromGMT(for: start) != timeZone.secondsFromGMT(for: end) else { return nil }
+        let offset = formatter(key: "zone.shortGMT", timeZone: timeZone) { $0.dateFormat = "O" }
+        return (offset.string(from: start), offset.string(from: end))
+    }
+
+    private static func intervalLabel(_ first: String, _ last: String, offsets: (start: String, end: String)?,
+                                      separator: String = " – ") -> String {
+        guard let offsets else { return first + separator + last }
+        return "\(first) \(offsets.start)\(separator)\(last) \(offsets.end)"
+    }
+
+    static func dayEventSummary(_ event: DayEvent, calendar: Calendar) -> String {
+        let preview = dayEventPreview(event, calendar: calendar)
+        return "\(preview.time) · \(preview.title)"
+    }
+
+    static func eventTitle(_ title: String) -> String {
+        singleLineEventTitle(title) ?? String(localized: "Untitled event", bundle: .equinox, comment: "Calendar event without a title")
+    }
+
+    static func joinMeetingLabel(for event: DayEvent, calendar: Calendar, calendarTitle: String) -> String {
+        if let title = singleLineEventTitle(event.title) {
+            return String(format: String(localized: "Join meeting “%@”", bundle: .equinox,
+                                         comment: "Join action for a specific event, including its title"), title)
+        }
+        let action = String(localized: "Join Meeting", bundle: .equinox, comment: "")
+        return [action, eventInterval(for: event, calendar: calendar), calendarTitle]
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
+    private static func singleLineEventTitle(_ title: String) -> String? {
+        let lines = title.split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    static func dayEventPreview(_ event: DayEvent, calendar: Calendar) -> (time: String, title: String) {
+        let time: String
+        if event.displaysAsAllDay {
+            time = String(localized: "All-day", bundle: .equinox, comment: "")
+        } else if event.startDate < event.slotStartDate && event.endDate > event.slotEndDate {
+            time = String(localized: "Continues", bundle: .equinox, comment: "An event spans this entire day segment")
+        } else if event.startDate < event.slotStartDate {
+            let end = shortTime(event.endDate, timeZone: calendar.timeZone)
+            time = String(format: String(localized: "Ends %@", bundle: .equinox, comment: ""), end)
+        } else {
+            time = shortTime(event.startDate, timeZone: calendar.timeZone)
+        }
+        return (time, eventTitle(event.title))
     }
 
     static func eventDuration(from start: Date, to end: Date, isAllDay: Bool, calendar: Calendar,
@@ -75,16 +132,22 @@ enum EquinoxFormatters {
         let formatter = DateComponentsFormatter()
         formatter.calendar = localizedCalendar
         if isAllDay {
-            // Count local days up to the exclusive end, including days shorter than 24 hours.
-            guard let first = calendar.ordinality(of: .day, in: .era, for: start),
-                  let pastLast = calendar.ordinality(of: .day, in: .era, for: end) else { return nil }
+            let days = allDayEventDayCount(start: start, end: end, calendar: calendar)
             formatter.allowedUnits = [.day]
             formatter.unitsStyle = .full
-            return formatter.string(from: DateComponents(day: pastLast - first))
+            return formatter.string(from: DateComponents(day: days))
         }
         formatter.allowedUnits = [.hour, .minute, .second]
         formatter.unitsStyle = .short
         return formatter.string(from: end.timeIntervalSince(start))
+    }
+
+    static func eventDurationLabel(for event: DayEvent, calendar: Calendar) -> String? {
+        if event.isEventAllDay {
+            let last = inclusiveAllDayEnd(start: event.startDate, end: event.endDate, calendar: calendar)
+            if calendar.isSameCivilDay(event.startDate, last) { return nil }
+        }
+        return eventDuration(from: event.startDate, to: event.endDate, isAllDay: event.isEventAllDay, calendar: calendar)
     }
 
     static func shortTime(_ date: Date, timeZone: TimeZone = .autoupdatingCurrent) -> String {
@@ -98,11 +161,12 @@ enum EquinoxFormatters {
             $0.dateStyle = .medium
             $0.timeStyle = .short
         }
-        if formatter.calendar.isSameCivilDay(start, end) {
-            return "\(formatter.string(from: start)) – \(shortTime(end, timeZone: timeZone))"
-        }
-        let separator = splitOvernight ? " –\n" : " – "
-        return formatter.string(from: start) + separator + formatter.string(from: end)
+        let first = formatter.string(from: start)
+        if start == end { return first }
+        let sameDay = formatter.calendar.isSameCivilDay(start, end)
+        let last = sameDay ? shortTime(end, timeZone: timeZone) : formatter.string(from: end)
+        return intervalLabel(first, last, offsets: clockChangeOffsets(from: start, to: end, timeZone: timeZone),
+                             separator: splitOvernight && !sameDay ? " –\n" : " – ")
     }
 
     static func eventInterval(for event: DayEvent, calendar: Calendar, splitOvernight: Bool = false) -> String {
@@ -153,16 +217,26 @@ enum EquinoxFormatters {
         return style.format(first.date(in: civilCalendar)..<last.date(in: civilCalendar))
     }
 
-    static func agendaWeekday(_ day: CalendarDate, locale: Locale = appLocale) -> String {
-        let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt).weekday(.wide)
-        return style.format(day.date(in: civilCalendar)).capitalized(with: locale)
+    static func agendaWeekday(_ day: CalendarDate, locale: Locale = appLocale,
+                              capitalization: FormatStyleCapitalizationContext = .beginningOfSentence) -> String {
+        let style = Date.FormatStyle(locale: locale, calendar: civilCalendar, timeZone: .gmt,
+                                     capitalizationContext: capitalization).weekday(.wide)
+        return style.format(day.date(in: civilCalendar))
     }
 
     static func relativeDayLabel(_ day: CalendarDate, now: Date, calendar: Calendar) -> String? {
         let today = CalendarDate(date: now, calendar: calendar)
         if day == today { return String(localized: "Today", bundle: .equinox, comment: "") }
-        guard day > today, day == CalendarDate(date: today.addingDays(1).date(in: calendar), calendar: calendar) else { return nil }
-        return String(localized: "Tomorrow", bundle: .equinox, comment: "Agenda section header")
+        let direction = day < today ? -1 : 1
+        // Step through civil labels: a date-line change can repeat a day or skip one entirely.
+        var neighbor = today.addingDays(direction)
+        while neighbor.isValid && !neighbor.exists(in: calendar) {
+            neighbor = neighbor.addingDays(direction)
+        }
+        guard neighbor.isValid, day == neighbor else { return nil }
+        return direction < 0
+            ? String(localized: "Yesterday", bundle: .equinox, comment: "Day before today in the calendar")
+            : String(localized: "Tomorrow", bundle: .equinox, comment: "Agenda section header")
     }
 
     static func weekdaySymbols() -> [String] {
@@ -170,25 +244,37 @@ enum EquinoxFormatters {
     }
 
     static func relativeTime(until eventStart: Date, from now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String? {
-        guard calendar.isSameCivilDay(eventStart, now) else { return nil }
-        if eventStart <= now {
-            return nil
+        guard calendar.isSameCivilDay(eventStart, now),
+              let duration = agendaDuration(eventStart.timeIntervalSince(now)) else { return nil }
+        return String(format: String(localized: "In %@", bundle: .equinox, comment: "Time until an upcoming event"), duration)
+    }
+
+    static func timeRemaining(until end: Date, from now: Date, calendar: Calendar) -> String? {
+        let interval = end.timeIntervalSince(now)
+        // A date is easier to scan than a countdown spanning several days.
+        if interval >= 24 * 3600 && !calendar.isSameCivilDay(end, now) {
+            let style = Date.FormatStyle(locale: appLocale, calendar: calendar, timeZone: calendar.timeZone)
+                .day().month(.abbreviated)
+            let sameYear = calendar.component(.year, from: end) == calendar.component(.year, from: now)
+            let date = (sameYear ? style : style.year()).format(end)
+            return String(format: String(localized: "Ends %@", bundle: .equinox, comment: "End date of an ongoing multi-day event"), date)
         }
-        let interval = eventStart.timeIntervalSince(now)
-        let minutes = max(1, Int(ceil(interval / 60)))
+        guard let duration = agendaDuration(interval) else { return nil }
+        return String(format: String(localized: "%@ left", bundle: .equinox, comment: "Time left in an ongoing event"), duration)
+    }
+
+    private static func agendaDuration(_ interval: TimeInterval) -> String? {
+        guard interval.isFinite, interval > 0 else { return nil }
+        let minutes = Int(ceil(interval / 60))
         if minutes < 60 {
-            return String(format: String(localized: "In %lld min", bundle: .equinox, comment: "Relative event time"), minutes)
+            return String(format: String(localized: "%lld min", bundle: .equinox, comment: "Compact duration in minutes"), minutes)
         }
         let (hours, remainingMinutes) = minutes.quotientAndRemainder(dividingBy: 60)
         if remainingMinutes == 0 {
-            return String(format: String(localized: "In %lld h", bundle: .equinox, comment: "Relative event time hours"), hours)
+            return String(format: String(localized: "%lld h", bundle: .equinox, comment: "Compact duration in hours"), hours)
         }
-        return String(format: String(localized: "In %lld h %lld min", bundle: .equinox, comment: "Hours and minutes until an event"),
+        return String(format: String(localized: "%lld h %lld min", bundle: .equinox, comment: "Compact duration in hours and minutes"),
                       hours, remainingMinutes)
-    }
-
-    static func relativeTimeDuringEvent() -> String {
-        String(localized: "Now", bundle: .equinox, comment: "Event happening now")
     }
 
     static func eventCount(_ count: Int) -> String {

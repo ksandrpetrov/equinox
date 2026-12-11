@@ -101,6 +101,8 @@ struct ShortcutReference: Identifiable {
         [
             ShortcutReference(eventFormTitle, "⌘N", spoken: "Command N", keyword: "New Event"),
             ShortcutReference(String(localized: "Go to Today", bundle: .equinox, comment: "Select today's date"), "T", keyword: "Go to Today"),
+            ShortcutReference(String(localized: "Go to Date", bundle: .equinox, comment: "Calendar date navigator title"),
+                              "⇧⌘T", spoken: String(localized: "Shift, Command and T", bundle: .equinox, comment: "Spoken date navigator shortcut")),
             ShortcutReference(String(localized: "Pin or unpin the panel", bundle: .equinox, comment: "Toggle panel pinning"), "P", keyword: "Pin Equinox"),
             ShortcutReference(String(localized: "Preferences", bundle: .equinox, comment: "Open settings"), "⌘,",
                               spoken: String(localized: "Command and comma", bundle: .equinox, comment: "Spoken settings shortcut"), keyword: "Preferences")
@@ -146,6 +148,15 @@ struct ShortcutReference: Identifiable {
 
     private func hasKey(_ query: String) -> Bool {
         keys.contains { $0.caseInsensitiveCompare(query) == .orderedSame }
+    }
+
+    @MainActor static func commandTitle(for shortcut: KeyboardShortcuts.Shortcut, commandCharacter: String?) -> String? {
+        var keys = [shortcut.description]
+        // Some layouts use a different letter on the same key while Command is held.
+        if shortcut.modifiers.contains(.command), let commandCharacter {
+            keys.append(shortcut.modifiers.ks_symbolicRepresentation + commandCharacter)
+        }
+        return (panelShortcuts + gridShortcuts).first { row in keys.contains(where: row.hasKey) }?.title
     }
 
     private func matches(_ query: String) -> Bool {
@@ -196,8 +207,8 @@ private final class ShortcutRecorderView: NSView {
         clearButton.contentTintColor = .secondaryLabelColor
         clearButton.toolTip = String(localized: "Clear shortcut", bundle: .equinox, comment: "Shortcut recorder clear button")
         clearButton.setAccessibilityLabel(String(localized: "Clear shortcut", bundle: .equinox, comment: "Shortcut recorder clear button"))
-        clearButton.target = self
-        clearButton.action = #selector(clearShortcut)
+        clearButton.target = captureButton
+        clearButton.action = #selector(ShortcutCaptureButton.clearShortcut)
 
         for view in [captureButton, clearButton] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -230,10 +241,6 @@ private final class ShortcutRecorderView: NSView {
         }
         clearButton.isHidden = shortcut == nil
         captureTrailing.constant = clearButton.isHidden ? 0 : -(EquinoxDesign.toolbarButtonSize + EquinoxDesign.spacingXS)
-    }
-
-    @objc private func clearShortcut() {
-        captureButton.onCommit(nil)
     }
 }
 
@@ -342,6 +349,12 @@ final class ShortcutCaptureButton: NSButton {
         feedback = .idle
     }
 
+    @objc func clearShortcut() {
+        currentShortcut = nil
+        onCommit(nil)
+        if isRecording { window?.makeFirstResponder(nil) }
+    }
+
     func handleKeyEvent(_ event: NSEvent) {
         let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
         let hasPrimaryModifier = !modifiers.intersection([.command, .control, .option]).isEmpty
@@ -361,9 +374,7 @@ final class ShortcutCaptureButton: NSButton {
         }
         if modifiers.isEmpty,
            event.keyCode == UInt16(kVK_Delete) || event.keyCode == UInt16(kVK_ForwardDelete) {
-            onCommit(nil)
-            currentShortcut = nil
-            window?.makeFirstResponder(nil)
+            clearShortcut()
             return
         }
 
@@ -376,11 +387,13 @@ final class ShortcutCaptureButton: NSButton {
             reject(String(localized: "This shortcut is already used by macOS.", bundle: .equinox, comment: "Shortcut recorder validation"))
             return
         }
-        if shortcut != currentShortcut, let menuItem = matchingMenuItem(for: shortcut, in: NSApp.mainMenu) {
+        if shortcut != currentShortcut,
+           let command = ShortcutReference.commandTitle(for: shortcut, commandCharacter: event.characters(byApplyingModifiers: .command))
+                ?? matchingMenuItem(for: shortcut, in: NSApp.mainMenu)?.title {
             reject(
                 String(
                     format: String(localized: "This shortcut is already used by “%@”.", bundle: .equinox, comment: "Shortcut recorder menu conflict"),
-                    menuItem.title
+                    command
                 )
             )
             return

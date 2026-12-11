@@ -19,7 +19,7 @@ struct PrivacySettingsTab: View {
         let matches = SettingsSearchFilter.matches(
             searchText: searchText,
             keywords: "Privacy", "Privacy Policy", "Calendar Access", "Request Access", "Open System Settings",
-            "Full Access", "Continue", "Calendar Events Unavailable", "Calendar Access Is Restricted",
+            "Full Access", "Request Full Access", "Continue", "Calendar Events Unavailable", "Calendar Access Is Restricted",
             appState.events.calendarAccessStatus.localizedLabel
         )
         SettingsDetailScaffold(tab: .privacy, showsNoResults: !matches) {

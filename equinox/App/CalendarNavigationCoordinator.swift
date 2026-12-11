@@ -5,7 +5,6 @@ import Foundation
 final class CalendarNavigationCoordinator {
     let calendar: Calendar
     private let preferences: PreferencesStore
-    private let now: () -> Date
 
     var monthDate: CalendarDate
     var selectedDate: CalendarDate
@@ -32,11 +31,10 @@ final class CalendarNavigationCoordinator {
         monthDate.year < CalendarDate.maxYear || monthDate.monthIndex < 11
     }
 
-    init(calendar: Calendar, preferences: PreferencesStore, now: @escaping () -> Date = Date.init) {
+    init(calendar: Calendar, preferences: PreferencesStore, now: Date = .now) {
         self.calendar = calendar
         self.preferences = preferences
-        self.now = now
-        let today = CalendarDate(date: now(), calendar: calendar)
+        let today = CalendarDate(date: now, calendar: calendar)
         monthDate = today
         selectedDate = today
         todayDate = today
@@ -57,9 +55,9 @@ final class CalendarNavigationCoordinator {
         agendaScrollToken &+= 1
     }
 
-    func goToToday(isInitialVisibleRange: Bool) {
+    func goToToday(at instant: Date, isInitialVisibleRange: Bool) {
         selectionRevision &+= 1
-        let newToday = CalendarDate(date: now(), calendar: calendar)
+        let newToday = CalendarDate(date: instant, calendar: calendar)
         let monthChanged = newToday.monthIndex != monthDate.monthIndex || newToday.year != monthDate.year
 
         todayDate = newToday

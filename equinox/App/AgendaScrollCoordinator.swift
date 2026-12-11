@@ -28,6 +28,7 @@ final class AgendaScrollCoordinator {
     private(set) var rangeLast: CalendarDate?
 
     private var userScrollToken: Int?
+    private var userScrollHasSettled = false
     private var topVisibleDate: CalendarDate?
     private var programmaticScrollGeneration = 0
     private var pendingFocus: Task<Void, Never>?
@@ -74,8 +75,10 @@ final class AgendaScrollCoordinator {
         events.updateAgendaVisibleRange(first: range.first, last: range.last)
     }
 
-    func extendRangeIfNeeded(for visibleDate: CalendarDate, anchor: CalendarDate) {
+    @discardableResult
+    func extendRangeIfNeeded(for visibleDate: CalendarDate, anchor: CalendarDate) -> Bool {
         let current = displayRange(anchor: anchor)
+        guard current.first <= visibleDate, visibleDate <= current.last else { return false }
         var first = current.first
         var last = current.last
         var changed = false
@@ -98,6 +101,7 @@ final class AgendaScrollCoordinator {
         if changed {
             applyRange(first: first, last: last)
         }
+        return changed
     }
 
     func scheduleScrollToFocus(events: AgendaScrollContext) {
@@ -121,6 +125,10 @@ final class AgendaScrollCoordinator {
         let selected = events.selectedDate
         bootstrapRangeIfNeeded(anchor: anchor)
         ensureDateInRange(selected, anchor: anchor)
+        // Grid navigation may have no scroll callback. Load the same margin using the bounded navigation range.
+        let margin = AgendaDisplayRange.extendThresholdDays
+        ensureDateInRange(max(.minimumSupported, selected.addingDays(-margin)), anchor: anchor)
+        ensureDateInRange(min(.maximumSupported, selected.addingDays(margin)), anchor: anchor)
         commitAgendaToCoordinator(events, anchor: anchor)
         userScrollToken = nil
         programmaticScrollGeneration &+= 1
@@ -130,6 +138,7 @@ final class AgendaScrollCoordinator {
     }
 
     func beginUserScroll(events: AgendaScrollContext) {
+        userScrollHasSettled = false
         pendingFocus?.cancel()
         pendingFocus = nil
         if userScrollToken != events.agendaScrollToken {
@@ -143,6 +152,8 @@ final class AgendaScrollCoordinator {
     }
 
     func updateVisibleDate(_ date: CalendarDate?, events: AgendaScrollContext) {
+        let range = displayRange(anchor: events.todayDate)
+        if let date, date < range.first || date > range.last { return }
         topVisibleDate = date
         synchronizeVisibleDate(events: events)
     }
@@ -153,15 +164,16 @@ final class AgendaScrollCoordinator {
         if events.selectedDate != date {
             events.syncSelectionFromAgendaScroll(date)
         }
-        extendRangeIfNeeded(for: date, anchor: events.todayDate)
+        extendRangeFromScroll(for: date, anchor: events.todayDate, events: events)
     }
 
     func handleAgendaScroll(to target: AgendaScrollTarget?, anchor: CalendarDate, events: AgendaScrollContext) {
         guard let target, let visibleDate = visibleDate(for: target, events: events) else { return }
-        extendRangeIfNeeded(for: visibleDate, anchor: anchor)
+        extendRangeFromScroll(for: visibleDate, anchor: anchor, events: events)
     }
 
     func commitScrollSettle(events: AgendaScrollContext) {
+        defer { userScrollHasSettled = userScrollToken == events.agendaScrollToken }
         if case .boundary(let julian) = scrolledTarget {
             extendRangeIfNeeded(for: CalendarDate(julian: julian), anchor: events.todayDate)
             commitAgendaToCoordinator(events, anchor: events.todayDate)
@@ -170,6 +182,15 @@ final class AgendaScrollCoordinator {
         guard userScrollToken == events.agendaScrollToken else { return }
         synchronizeVisibleDate(events: events)
         commitAgendaToCoordinator(events, anchor: events.todayDate)
+    }
+
+    private func extendRangeFromScroll(for date: CalendarDate, anchor: CalendarDate, events: AgendaScrollContext) {
+        // SwiftUI can deliver the final header or scroll target after the idle phase.
+        // Publish a late extension immediately; there may be no further gesture.
+        if extendRangeIfNeeded(for: date, anchor: anchor),
+           userScrollHasSettled, userScrollToken == events.agendaScrollToken {
+            commitAgendaToCoordinator(events, anchor: anchor)
+        }
     }
 
     private func focusTarget(events: AgendaScrollContext) -> AgendaScrollTarget {
@@ -195,6 +216,7 @@ final class AgendaScrollCoordinator {
     private func applyRange(first: CalendarDate, last: CalendarDate) {
         rangeFirst = first
         rangeLast = last
+        if let visible = topVisibleDate, visible < first || visible > last { topVisibleDate = nil }
     }
 
     private func scrollAgenda(to target: AgendaScrollTarget) {

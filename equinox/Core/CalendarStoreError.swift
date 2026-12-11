@@ -7,6 +7,7 @@ enum CalendarStoreError: Error, LocalizedError, Equatable {
     case readOnlyCalendar
     case endDateBeforeStart
     case dateOutsideSupportedRange
+    case skippedDate
     case emptyTitle
     case invalidURL
     case invalidRecurrenceEnd
@@ -43,6 +44,29 @@ enum CalendarStoreError: Error, LocalizedError, Equatable {
             return String(localized: "End date must be after start date.", bundle: .equinox, comment: "Create event validation error")
         case .dateOutsideSupportedRange:
             return String(localized: "Event dates must be between 1583 and 3333.", bundle: .equinox, comment: "Supported event date range validation error")
+        case .skippedDate:
+            return String(localized: "This date was skipped in this time zone. Choose another day.",
+                          bundle: .equinox, comment: "Cannot create an event on a skipped civil date")
+        }
+    }
+}
+
+enum CalendarErrorMessage: Equatable, Sendable {
+    case calendar(CalendarStoreError)
+    case reported(String)
+
+    init(_ error: any Error) {
+        if let calendarError = error as? CalendarStoreError {
+            self = .calendar(calendarError)
+        } else {
+            self = .reported(error.localizedDescription)
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .calendar(let error): error.localizedDescription
+        case .reported(let message): message
         }
     }
 }

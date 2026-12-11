@@ -23,8 +23,9 @@ enum EventDraftDefaults {
     }
 
     /// Picker bounds; the following midnight remains a valid exclusive event end.
-    static func supportedDateRange(calendar: Calendar) -> ClosedRange<Date> {
-        CalendarDate.minimumSupported.date(in: calendar)...CalendarDate.maximumSupported
+    static func supportedDateRange(calendar: Calendar, startingOn day: CalendarDate = .minimumSupported) -> ClosedRange<Date> {
+        let first = min(max(day, .minimumSupported), .maximumSupported)
+        return first.date(in: calendar)...CalendarDate.maximumSupported
             .addingDays(1).date(in: calendar).addingTimeInterval(-1)
     }
 
@@ -32,7 +33,8 @@ enum EventDraftDefaults {
         calendar: Calendar,
         start: Date,
         end: Date,
-        isAllDay: Bool
+        isAllDay: Bool,
+        dateFieldCalendar: Calendar? = nil
     ) -> (start: Date, end: Date)? {
         guard start.timeIntervalSinceReferenceDate.isFinite,
               end.timeIntervalSinceReferenceDate.isFinite else { return nil }
@@ -40,13 +42,13 @@ enum EventDraftDefaults {
             return end > start ? (start, end) : nil
         }
 
-        let startDay = calendar.startOfDay(for: start)
-        let inclusiveEndDay = calendar.startOfDay(for: end)
-        guard inclusiveEndDay >= startDay else { return nil }
+        let fields = dateFieldCalendar ?? calendar
+        let first = CalendarDate(date: start, calendar: fields)
+        let last = CalendarDate(date: end, calendar: fields)
+        guard first <= last, first.exists(in: calendar), last.exists(in: calendar) else { return nil }
         // Some days start at 01:00 after a midnight DST jump. Adding a day
         // preserves that hour and would include part of the following day.
-        let next = CalendarDate(date: end, calendar: calendar).addingDays(1)
-        return (startDay, next.date(in: calendar))
+        return (first.date(in: calendar), last.addingDays(1).date(in: calendar))
     }
 
     static func absoluteURL(from value: String) -> URL? {
@@ -99,15 +101,16 @@ enum EventDraftDefaults {
             guard previousStart.timeIntervalSinceReferenceDate.isFinite,
                   previousEnd.timeIntervalSinceReferenceDate.isFinite,
                   newStart.timeIntervalSinceReferenceDate.isFinite else { return newStart }
-            // Count through the inclusive end day. If the first day starts at
-            // 01:00, counting to the following midnight drops a calendar day.
             let exclusiveEnd = CalendarDate(date: previousEnd, calendar: calendar).addingDays(1).date(in: calendar)
-            let daySpan = calendar.dateComponents(
-                [.day], from: calendar.startOfDay(for: previousStart), to: exclusiveEnd.addingTimeInterval(-1)
-            ).day ?? 0
-            let firstDay = calendar.startOfDay(for: newStart)
-            let end = calendar.date(byAdding: .day, value: max(0, daySpan), to: firstDay) ?? firstDay
-            return calendar.startOfDay(for: end)
+            let dayCount = allDayEventDayCount(start: previousStart, end: exclusiveEnd, calendar: calendar)
+            let first = CalendarDate(date: newStart, calendar: calendar)
+            var last = first.addingDays(dayCount - 1)
+            var occupied = first.existingDayCount(through: last, in: calendar)
+            while occupied < dayCount {
+                last = last.addingDays(dayCount - occupied)
+                occupied = first.existingDayCount(through: last, in: calendar)
+            }
+            return last.date(in: calendar)
         }
 
         let duration = previousEnd.timeIntervalSince(previousStart)
@@ -142,20 +145,40 @@ enum EventDraftDefaults {
         start: Date,
         end: Date,
         isAllDay: Bool,
-        calendar: Calendar
+        calendar: Calendar,
+        originalTimedDates: (start: Date, end: Date)? = nil
     ) -> Date {
-        // Moving an all-day draft removes hidden clock values from its inclusive end.
-        // Restore a positive timed duration when switching back from that state.
-        // A timed interval ending exactly at the start of a civil day does not occupy that day.
-        if isAllDay, end > start, end == calendar.startOfDay(for: end) {
-            return min(max(start, end.addingTimeInterval(-1)), supportedDateRange(calendar: calendar).upperBound)
+        let lastSupportedTime = supportedDateRange(calendar: calendar).upperBound
+        if isAllDay {
+            // A timed interval ending at midnight does not occupy that day.
+            if end > start, end == calendar.startOfDay(for: end) {
+                return min(max(start, end.addingTimeInterval(-1)), lastSupportedTime)
+            }
+            return min(end, lastSupportedTime)
         }
-        let resolvedEnd = isAllDay ? end : endDatePreservingDuration(
+
+        let lastDay = CalendarDate(date: end, calendar: calendar)
+        let exclusiveEnd = lastDay.addingDays(1).date(in: calendar)
+        if let original = originalTimedDates, original.end > original.start {
+            // Restore the chosen time on the inclusive last day. A timed end at
+            // the next day boundary belongs just outside the occupied dates.
+            let timedEnd = original.end == calendar.startOfDay(for: original.end)
+                ? exclusiveEnd
+                : replacingDay(of: original.end, with: lastDay, calendar: calendar)
+            if timedEnd > start { return timedEnd }
+            // A skipped hour can move the start past the chosen end clock time.
+            // Keep the original duration when it still fits the selected dates.
+            let movedEnd = endDatePreservingDuration(previousStart: original.start, previousEnd: original.end,
+                                                     newStart: start, calendar: calendar)
+            if calendar.isDate(movedEnd, inSameDayAs: end) || movedEnd == exclusiveEnd {
+                return movedEnd
+            }
+        }
+        let fallback = endDatePreservingDuration(
             previousStart: start, previousEnd: end, newStart: start, calendar: calendar
         )
-        let latestEnd = supportedDateRange(calendar: calendar).upperBound
-            .addingTimeInterval(isAllDay ? 0 : 1)
-        return min(resolvedEnd, latestEnd)
+        let supportedEnd = lastSupportedTime.addingTimeInterval(1)
+        return min(fallback, supportedEnd, exclusiveEnd > start ? exclusiveEnd : supportedEnd)
     }
 
     static func alertOffset(forPickerIndex index: Int) -> TimeInterval? {
@@ -165,12 +188,19 @@ enum EventDraftDefaults {
     }
 
     private static func roundedUpToHalfHour(_ date: Date, calendar: Calendar) -> Date {
-        // A minute interval preserves the actual occurrence of a repeated DST hour.
-        guard let minuteStart = calendar.dateInterval(of: .minute, for: date)?.start else { return date }
-        let minuteRemainder = calendar.component(.minute, from: date) % 30
-        if minuteRemainder == 0, date == minuteStart {
-            return minuteStart
+        let halfHour: TimeInterval = 30 * 60
+        let zone = calendar.timeZone
+        var start = date
+        while true {
+            let offset = zone.secondsFromGMT(for: start)
+            let localSeconds = start.timeIntervalSinceReferenceDate + Double(offset)
+            let boundary = Date(timeIntervalSinceReferenceDate: floor(localSeconds / halfHour) * halfHour - Double(offset))
+            let candidate = boundary < start ? boundary.addingTimeInterval(halfHour) : boundary
+            // A clock change can skip the candidate or expose an earlier local half hour.
+            guard zone.secondsFromGMT(for: candidate) != offset,
+                  let change = zone.nextDaylightSavingTimeTransition(after: start),
+                  change > start, change <= candidate else { return candidate }
+            start = change
         }
-        return calendar.date(byAdding: .minute, value: 30 - minuteRemainder, to: minuteStart) ?? date
     }
 }

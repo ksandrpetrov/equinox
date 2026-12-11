@@ -25,7 +25,7 @@ struct EventFetchCache {
     private var previouslyFetchedJulians = IndexSet()
     private var generation = UUID()
     var revision: UUID { generation }
-    var lastFetchError: String?
+    var lastFetchError: CalendarErrorMessage?
 
     mutating func clearEvents() {
         invalidate()

@@ -14,7 +14,7 @@ final class ComponentRenderingTests: XCTestCase {
                     date: CalendarDate(year: 2026, monthIndex: 0, day: number), isToday: false,
                     isSelected: false, isInCurrentMonth: true,
                     eventCount: count ?? dots?.count ?? 0,
-                    dotColors: dots, metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
+                    dotColors: dots, metrics: metrics, calendar: calendar, onSelect: {}, onOpenEvent: { _ in }
                 )
                 .frame(width: metrics.cellSize, height: metrics.cellSize)
             }
@@ -113,7 +113,7 @@ final class ComponentRenderingTests: XCTestCase {
                     let cell = DayCellView(
                         date: date, isToday: false, isSelected: false, isInCurrentMonth: current,
                         showMonthBoundaries: boundaries, eventCount: 12, dotColors: [.blue, .green],
-                        metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
+                        metrics: metrics, calendar: calendar, onSelect: {}, onOpenEvent: { _ in }
                     )
                     .frame(width: columnWidth, height: metrics.cellSize)
                     return try renderedText(in: cell).filter { !$0.isWhitespace }
@@ -144,7 +144,7 @@ final class ComponentRenderingTests: XCTestCase {
                     date: CalendarDate(year: 2026, monthIndex: 8, day: 4), isToday: false, isSelected: false,
                     isInCurrentMonth: true,
                     eventCount: 1, dotColors: [surface], metrics: metrics, calendar: .equinoxGregorian(),
-                    onSelect: {}, onDoubleClick: {}
+                    onSelect: {}, onOpenEvent: { _ in }
                 )
                 .frame(width: metrics.cellSize, height: metrics.cellSize)
                 .background(surface)
@@ -184,7 +184,7 @@ final class ComponentRenderingTests: XCTestCase {
                     let cell = DayCellView(
                         date: day, isToday: today, isSelected: selected, isInCurrentMonth: true,
                         eventCount: 2, dotColors: [.purple, .green], metrics: metrics, calendar: calendar,
-                        onSelect: {}, onDoubleClick: {}
+                        onSelect: {}, onOpenEvent: { _ in }
                     )
                     .frame(width: metrics.cellSize, height: metrics.cellSize)
                     .background(EquinoxDesign.ColorToken.surfacePrimary)
@@ -252,7 +252,7 @@ final class ComponentRenderingTests: XCTestCase {
         func grid(boundaries: Bool) throws -> NSBitmapImageRep {
             prefs.showMonthBoundaries = boundaries
             let content = CalendarGridContent(prefs: prefs, metrics: metrics, gridDates: dates,
-                                              month: month, selectedDate: month, showsEventDots: prefs.showEventDots) { _, _ in
+                                              month: month, selectedDate: month, showsEventDots: prefs.showEventDots) { _, _, _ in
                 Color.clear.frame(height: metrics.cellSize)
             }
             .frame(width: metrics.panelWidth)
@@ -333,6 +333,29 @@ final class ComponentRenderingTests: XCTestCase {
             XCTAssertEqual(text.contains(title), prefs.showsAgenda, text)
             XCTAssertEqual(text.contains("Google Meet"), prefs.showLocation, text)
         }
+    }
+
+    @MainActor
+    func testCalendarPreviewUsesTheConfiguredNumberOfWeeks() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let prefs = context.appState.preferences
+        let metrics = SizeMetrics.metrics(for: .medium)
+        prefs.sizePreference = SizePreference.medium.rawValue
+        prefs.showsAgenda = true
+        func height(_ content: AppearancePreview.Content) -> CGFloat {
+            NSHostingView(rootView: AppearancePreview(prefs: prefs, content: content)
+                .frame(width: metrics.panelWidth).fixedSize(horizontal: false, vertical: true)).fittingSize.height
+        }
+        prefs.calendarRowCount = 6
+        let sixWeeks = height(.calendar)
+        let panel = height(.panel)
+        prefs.calendarRowCount = 10
+        XCTAssertEqual(height(.calendar) - sixWeeks, 4 * (metrics.cellSize + EquinoxDesign.spacingXS), accuracy: 1)
+        XCTAssertEqual(height(.panel), panel, accuracy: 1)
+        prefs.showsAgenda = false
+        XCTAssertEqual(height(.calendar) - sixWeeks, 4 * (metrics.cellSize + EquinoxDesign.spacingXS), accuracy: 1)
+        XCTAssertLessThan(height(.panel), panel)
     }
 
     @MainActor
@@ -456,7 +479,7 @@ final class ComponentRenderingTests: XCTestCase {
                         }
                     }
                     XCTAssertGreaterThanOrEqual(strongestGlyphContrast, 4.5, "\(style), \(presentation), \(scheme)")
-                    try exportDesignPreview(content, name: "banner-\(style)-\(presentation)-\(scheme)", width: 320)
+                    try exportDesignPreview(content, name: "banner-\(style)-\(presentation)-\(scheme)", width: 320, scheme: scheme)
                 }
             }
         }
@@ -614,7 +637,7 @@ final class ComponentRenderingTests: XCTestCase {
                 .frame(width: 500)
                 .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
-            try exportDesignPreview(picker, name: "menu-bar-icons-\(scheme)", width: 500)
+            try exportDesignPreview(picker, name: "menu-bar-icons-\(scheme)", width: 500, scheme: scheme)
         }
     }
 
@@ -709,7 +732,8 @@ final class ComponentRenderingTests: XCTestCase {
                 .fixedSize())
             XCTAssertFalse(fullTitle.isEmpty)
             let join = try renderedText(in: Text(String(localized: "Join", bundle: .equinox)).fixedSize())
-            let soon = context.event(start: now.addingTimeInterval(10 * 60), title: title, location: "Zoom")
+            let room = "Переговорная 204"
+            let soon = context.event(start: now.addingTimeInterval(10 * 60), title: title, location: room)
             for focused in [false, true] {
                 let row = AgendaEventCard(event: soon, metrics: metrics, showLocation: true, now: now,
                                           calendar: .equinoxGregorian(), isFocusedEvent: focused, isNextMeeting: focused)
@@ -717,6 +741,7 @@ final class ComponentRenderingTests: XCTestCase {
                 let text = try renderedText(in: row)
                 XCTAssertEqual(text.contains(join), focused, "\(size): \(text)")
                 XCTAssertTrue(text.contains(fullTitle), "\(size): \(text)")
+                XCTAssertTrue(text.contains(room), "\(size): \(text)")
             }
             for showLocation in [false, true] {
                 let card = AgendaEventCard(event: event, metrics: metrics, showLocation: showLocation,
@@ -747,6 +772,76 @@ final class ComponentRenderingTests: XCTestCase {
     }
 
     @MainActor
+    func testCalendarNameAndLongVenueShareALineInTheAgenda() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let location = "Library meeting room on the second floor by the west entrance"
+        for size in SizePreference.allCases {
+            let metrics = SizeMetrics.metrics(for: size)
+            for name in ["Studio", "Studio production and publishing schedule West"] {
+                let event = context.event(start: context.now.addingTimeInterval(3600), title: "Design review",
+                                          location: location, joinURL: nil, calendarTitle: name)
+                let row = AgendaEventCard(event: event, metrics: metrics, showLocation: true, now: context.now,
+                                          calendar: context.appState.calendar, showsCalendarName: true)
+                    .frame(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding)
+                let document = try renderedDocument(in: row)
+                let page = try XCTUnwrap(document.page(at: 0))
+                let calendar = try XCTUnwrap(document.findString("Studio", withOptions: []).first).bounds(for: page)
+                let venue = try XCTUnwrap(document.findString("Library", withOptions: []).first).bounds(for: page)
+                XCTAssertLessThan(calendar.maxX, venue.minX)
+                XCTAssertEqual(calendar.midY, venue.midY, accuracy: 1)
+                if name.hasSuffix("West") {
+                    XCTAssertFalse(document.findString("West", withOptions: []).isEmpty, "\(size)")
+                }
+            }
+        }
+    }
+
+    @MainActor
+    func testAgendaInvitationNotesKeepTimeLocationAndCalendarReadable() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let start = context.now.addingTimeInterval(10 * 60)
+        let calendar = context.appState.displayCalendar
+        let countdown = try XCTUnwrap(EquinoxFormatters.relativeTime(until: start, from: context.now, calendar: calendar))
+        let source = "Work (Exchange)"
+        let notes: [(EventParticipationStatus, String)] = [
+            (.pending, String(localized: "No reply yet", bundle: .equinox)),
+            (.tentative, String(localized: "Maybe", bundle: .equinox)),
+            (.delegated, String(localized: "Delegated", bundle: .equinox))
+        ]
+        for size in SizePreference.allCases {
+            let metrics = SizeMetrics.metrics(for: size)
+            func row(_ response: EventParticipationStatus?) throws -> String {
+                let event = context.event(start: start, title: "Design review", location: "Room 2", participationStatus: response)
+                return try renderedText(in: AgendaEventCard(
+                    event: event, metrics: metrics, showLocation: true, now: context.now, calendar: calendar,
+                    calendarTitleWithSource: source, isFocusedEvent: true, isNextMeeting: true
+                ).frame(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding))
+            }
+            let ordinary = try row(nil)
+            XCTAssertEqual(try row(.accepted), ordinary)
+            XCTAssertEqual(try row(.unknown), ordinary)
+            for (status, note) in notes {
+                let text = try row(status)
+                let visibleNote = try renderedText(in: Text(verbatim: note).fixedSize())
+                XCTAssertFalse(ordinary.contains(visibleNote), ordinary)
+                for label in [visibleNote, countdown, "Room 2", source, "Design review"] {
+                    XCTAssertTrue(text.contains(label), "\(size), \(status): \(text)")
+                }
+            }
+        }
+        let metrics = SizeMetrics.metrics(for: .small)
+        func inspector(_ status: EventParticipationStatus?) throws -> String {
+            let event = context.event(start: start, participationStatus: status)
+            return try renderedText(in: EventDetailHeroHeader(event: event, calendar: calendar, now: context.now, metrics: metrics)
+                .frame(width: metrics.sheetWidth - 2 * ModalDesign.contentPadding))
+        }
+        XCTAssertEqual(try inspector(.unknown), try inspector(nil))
+        XCTAssertTrue(try inspector(.pending).contains(EventParticipationStatus.pending.detailStatusLabel))
+    }
+
+    @MainActor
     func testMeetingActionAndProviderRemainLegibleAtEveryDrawerWidth() throws {
         let url = try XCTUnwrap(URL(string: "https://teams.microsoft.com/meet/123"))
         let provider = JoinURLPresentation.meetingDisplayName(for: url)
@@ -755,8 +850,9 @@ final class ComponentRenderingTests: XCTestCase {
         let expectedProvider = try renderedText(in: Text(verbatim: provider).font(.callout).fixedSize())
         for size in SizePreference.allCases {
             let metrics = SizeMetrics.metrics(for: size)
-            let button = EquinoxJoinButton(url: url, eventTitle: "Design review", metrics: metrics, isUrgent: true) {}
-                .frame(width: metrics.sheetWidth - 2 * ModalDesign.contentPadding)
+            let rowWidth = metrics.sheetWidth - 2 * ModalDesign.contentPadding
+            let button = EquinoxJoinButton(url: url, accessibilityTitle: title, metrics: metrics, isUrgent: true) {}
+                .frame(width: rowWidth - EquinoxDesign.spacingSM - metrics.meetingActionHeight)
             let text = try renderedText(in: button)
             XCTAssertTrue(text.contains(expectedTitle), "\(size): \(text)")
             XCTAssertTrue(text.contains(expectedProvider), "\(size): \(text)")
@@ -771,7 +867,7 @@ final class ComponentRenderingTests: XCTestCase {
         let midnight = first.date(in: calendar)
         let last = first.addingDays(2).date(in: calendar)
         let metrics = SizeMetrics.metrics(for: .small)
-        func rows(from start: Date, until end: Date, allDay: Bool) throws -> [String] {
+        func rows(from start: Date, until end: Date, allDay: Bool, now: Date? = nil) throws -> [String] {
             let fields = EventKitEventFields(
                 eventIdentifier: "trip", calendarItemIdentifier: "trip", title: "Trip", location: nil,
                 notes: nil, url: nil, startDate: start, endDate: end, isAllDay: allDay,
@@ -779,12 +875,12 @@ final class ComponentRenderingTests: XCTestCase {
                 allowsContentModifications: true, participationRawValue: nil
             )
             let slots = layoutEventDaySlots(event: EventLayoutInput(startDate: start, endDate: end, isAllDay: allDay),
-                                            rangeStart: start, rangeEnd: end, calendar: calendar)
+                                            rangeStart: midnight, rangeEnd: first.addingDays(3).date(in: calendar), calendar: calendar)
             return try slots.map { slot in
                 let event = DayEventMapping.dayEvent(from: fields, calendarColorComponents: (0, 0, 1, 1),
                                                      slot: slot, joinURL: nil, sourceJoinURL: nil)
                 return try renderedText(in: AgendaEventCard(event: event, metrics: metrics, showLocation: false,
-                                                            now: midnight, calendar: calendar, showsCalendarName: true)
+                                                            now: now ?? midnight, calendar: calendar, showsCalendarName: true)
                     .frame(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding))
             }
         }
@@ -807,6 +903,81 @@ final class ComponentRenderingTests: XCTestCase {
         for text in allDay + timed.dropFirst().dropLast() {
             XCTAssertTrue(text.contains(expected), text)
         }
+
+        let justAfterMidnight = first.addingDays(1).date(in: calendar).addingTimeInterval(4 * 60)
+        let now = justAfterMidnight.addingTimeInterval(-15 * 60)
+        let overnight = try XCTUnwrap(rows(from: start, until: justAfterMidnight, allDay: false, now: now).first)
+        let remaining = try XCTUnwrap(EquinoxFormatters.timeRemaining(until: justAfterMidnight, from: now, calendar: calendar))
+        XCTAssertTrue(overnight.contains(try renderedText(in: Text(verbatim: remaining).fixedSize())), overnight)
+
+        let instant = try XCTUnwrap(rows(from: start, until: start, allDay: false).first)
+        let clock = EquinoxFormatters.shortTime(start, timeZone: zone)
+        let clockText = try renderedText(in: Text(verbatim: clock).fixedSize())
+        XCTAssertEqual(instant.components(separatedBy: clockText).count - 1, 1, instant)
+    }
+
+    @MainActor
+    func testInstantMarkerOccupiesTheSameColumnAsAnIntervalStripe() throws {
+        for size in SizePreference.allCases {
+            let metrics = SizeMetrics.metrics(for: size)
+            for instant in [false, true] {
+                let row = AgendaRowColumns(time: "12:15", subtitle: instant ? nil : "12:45", metrics: metrics,
+                                           calendarColor: .blue, isEmphasized: false, isInstant: instant) {
+                    Text(verbatim: "Deadline")
+                }
+                .frame(width: metrics.panelWidth)
+                .background(.white)
+                .environment(\.colorScheme, .light)
+                let renderer = ImageRenderer(content: row)
+                renderer.scale = 2
+                let bitmap = NSBitmapImageRep(cgImage: try XCTUnwrap(renderer.cgImage))
+                let center = Int((metrics.agendaTimeColumnWidth + metrics.agendaTimelineColumnWidth / 2) * renderer.scale)
+                let ink = (0..<bitmap.pixelsHigh).filter { y in
+                    guard let c = bitmap.colorAt(x: center, y: y)?.usingColorSpace(.sRGB) else { return false }
+                    return c.blueComponent - c.redComponent > 0.4
+                }
+                XCTAssertFalse(ink.isEmpty, "\(size), instant=\(instant)")
+                let timeFontHeight = Int(metrics.agendaTimeFontSize * renderer.scale)
+                XCTAssertEqual(ink.count < timeFontHeight, instant, "\(size), ink height \(ink.count)")
+            }
+        }
+    }
+
+    @MainActor
+    func testAgendaAndInspectorKeepClockOffsetsAndDurationsLegible() throws {
+        let zone = try XCTUnwrap(TimeZone(identifier: "America/Los_Angeles"))
+        let context = try CalendarTestContext(timeZone: zone)
+        defer { context.cleanUp() }
+        let calendar = context.appState.calendar
+        let start = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-11-01T08:45:00Z"))
+        let end = start.addingTimeInterval(30 * 60)
+        let event = context.event(start: start, end: end, isRecurring: false, joinURL: nil)
+        let offsets = try XCTUnwrap(EquinoxFormatters.clockChangeOffsets(from: start, to: end, timeZone: zone))
+        let duration = try XCTUnwrap(EquinoxFormatters.eventDurationLabel(for: event, calendar: calendar))
+        for size in SizePreference.allCases {
+            let metrics = SizeMetrics.metrics(for: size)
+            let agenda = try renderedText(in: AgendaEventCard(event: event, metrics: metrics, showLocation: false,
+                now: end, calendar: calendar).frame(width: metrics.panelWidth - 2 * EquinoxDesign.panelPadding))
+            let detail = try renderedText(in: EventDetailHeroHeader(event: event, calendar: calendar, now: end, metrics: metrics)
+                .frame(width: metrics.sheetWidth - 2 * ModalDesign.contentPadding))
+            for label in [offsets.start, offsets.end] {
+                let expected = try renderedText(in: Text(verbatim: label).fixedSize())
+                XCTAssertTrue(agenda.contains(expected), "\(size): \(agenda)")
+                XCTAssertTrue(detail.contains(expected), "\(size): \(detail)")
+            }
+            XCTAssertTrue(detail.contains(try renderedText(in: Text(verbatim: duration).fixedSize())), detail)
+        }
+        let first = calendar.startOfDay(for: start)
+        let next = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: first))
+        let last = try XCTUnwrap(calendar.date(byAdding: .day, value: 3, to: first))
+        let trip = context.event(start: first, end: last, isAllDay: true)
+        let days = try XCTUnwrap(EquinoxFormatters.eventDuration(from: first, to: last, isAllDay: true, calendar: calendar))
+        let itinerary = try renderedText(in: EventDetailHeroHeader(event: trip, calendar: calendar, now: start, metrics: .metrics(for: .small))
+            .frame(width: SizeMetrics.metrics(for: .small).sheetWidth - 2 * ModalDesign.contentPadding))
+        XCTAssertTrue(itinerary.contains(try renderedText(in: Text(verbatim: days).fixedSize())), itinerary)
+        XCTAssertFalse(itinerary.contains(offsets.start))
+        XCTAssertNil(EquinoxFormatters.eventDurationLabel(for: context.event(start: first, end: next, isAllDay: true), calendar: calendar))
+        XCTAssertNil(EquinoxFormatters.eventDurationLabel(for: context.event(start: end, end: end), calendar: calendar))
     }
 
     @MainActor
@@ -818,8 +989,9 @@ final class ComponentRenderingTests: XCTestCase {
         let start = first.date(in: calendar).addingTimeInterval(23.5 * 3600)
         let event = context.event(start: start, location: "Room 12")
         let width = SizeMetrics.metrics(for: .small).sheetWidth - 2 * ModalDesign.contentPadding
-        let text = try renderedText(in: EventDetailMetadataCard(event: event, calendar: calendar) { _ in
-            XCTFail("Unexpected link activation")
+        let text = try renderedText(in: VStack {
+            EventDetailHeroHeader(event: event, calendar: calendar, now: context.now, metrics: .metrics(for: .small))
+            EventDetailMetadataCard(event: event)
         }.frame(width: width))
         for (field, day, time) in [(String(localized: "Starts", bundle: .equinox), first, start),
                                    (String(localized: "Ends", bundle: .equinox), first.addingDays(1), event.endDate)] {
@@ -869,7 +1041,7 @@ final class ComponentRenderingTests: XCTestCase {
                                 isToday: index == 1, isSelected: index == 2,
                                 isKeyboardFocused: index == 2, isInCurrentMonth: index != 0,
                                 eventCount: 5, dotColors: [.blue, .green, .orange],
-                                metrics: metrics, calendar: calendar, onSelect: {}, onDoubleClick: {}
+                                metrics: metrics, calendar: calendar, onSelect: {}, onOpenEvent: { _ in }
                             )
                         }
                     }
@@ -884,26 +1056,34 @@ final class ComponentRenderingTests: XCTestCase {
                 .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
                 .environment(\.locale, Locale(identifier: "ru_RU"))
-                try exportDesignPreview(content, name: "components-\(size.rawValue)-\(scheme)", width: metrics.panelWidth)
+                try exportDesignPreview(content, name: "components-\(size.rawValue)-\(scheme)", width: metrics.panelWidth, scheme: scheme)
                 let details = VStack(alignment: .leading, spacing: EquinoxDesign.spacingLG) {
-                    EventDetailHeroHeader(event: event, metrics: metrics)
-                    EventDetailMetadataCard(event: event, calendar: calendar) { _ in XCTFail("Unexpected link activation") }
+                    EventDetailHeroHeader(event: event, calendar: calendar, now: start, metrics: metrics)
+                    EventDetailMetadataCard(event: event)
                     EventDetailNotesCard(notes: "Обсудить готовность релиза и результаты проверки интерфейса.")
                 }
                 .padding(ModalDesign.contentPadding)
                 .frame(width: metrics.sheetWidth)
                 .background(EquinoxDesign.ColorToken.surfacePrimary)
                 .environment(\.colorScheme, scheme)
-                try exportDesignPreview(details, name: "details-\(size.rawValue)-\(scheme)", width: metrics.sheetWidth)
+                try exportDesignPreview(details, name: "details-\(size.rawValue)-\(scheme)", width: metrics.sheetWidth, scheme: scheme)
             }
         }
     }
 
     @MainActor
-    private func exportDesignPreview<Content: View>(_ content: Content, name: String, width: CGFloat) throws {
-        let renderer = ImageRenderer(content: content)
-        renderer.scale = 2
-        let image = try XCTUnwrap(renderer.nsImage)
+    private func exportDesignPreview<Content: View>(_ content: Content, name: String, width: CGFloat, scheme: ColorScheme) throws {
+        let view = NSHostingView(rootView: content)
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: scheme == .light ? .aqua : .darkAqua)
+        window.contentView = view
+        defer { window.contentView = nil }
+        view.layoutSubtreeIfNeeded()
+        let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        let image = NSImage(size: view.bounds.size)
+        image.addRepresentation(bitmap)
         XCTAssertEqual(image.size.width, width, accuracy: 1)
         XCTAssertGreaterThan(image.size.height, 0)
         let attachment = XCTAttachment(image: image)

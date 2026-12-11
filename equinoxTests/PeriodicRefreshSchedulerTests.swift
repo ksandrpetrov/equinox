@@ -3,6 +3,109 @@ import XCTest
 
 @MainActor
 final class PeriodicRefreshSchedulerTests: XCTestCase {
+    func testVisiblePanelShowsAnInPersonAppointmentThatStartsAndEndsBetweenMinuteTicks() async throws {
+        var now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-12T10:00:00Z"))
+        let context = try CalendarTestContext(clock: { now })
+        defer { context.cleanUp() }
+        let state = context.appState
+        let event = context.event(start: now.addingTimeInterval(10), end: now.addingTimeInterval(30), joinURL: nil)
+        context.showWorkEvents([event], on: state.events.todayDate)
+        await context.finishInitialization()
+        state.panel.isPanelVisible = true
+        state.preferences.showMeetingIndicator = true
+        let controller = StatusItemController(appState: state)
+        var delay: TimeInterval?
+        var tick: (@MainActor () -> Void)?
+        let scheduler = PeriodicRefreshScheduler(schedule: { interval, callback in
+            delay = interval
+            tick = callback
+            return Timer(timeInterval: interval, repeats: false) { _ in }
+        }, now: { now }, calendar: state.calendar, onTick: state.events.refreshTodayAndMeetingIndicator)
+        defer { scheduler.stop() }
+        controller.startPeriodicRefresh(using: scheduler)
+        for (interval, expected) in [(10.0, AgendaEventTemporalState.ongoing), (20.0, .past)] {
+            let scheduled = try XCTUnwrap(delay)
+            XCTAssertEqual(scheduled, interval)
+            now = now.addingTimeInterval(scheduled)
+            try XCTUnwrap(tick)()
+            XCTAssertEqual(AgendaFocus.temporalState(for: event, now: state.events.currentTime), expected)
+            XCTAssertFalse(state.events.shouldShowMeetingIndicator)
+        }
+        XCTAssertEqual(delay, 30)
+        state.panel.isPanelVisible = false
+        await state.events.syncFromCalendarStore()
+        let midnight = try XCTUnwrap(state.calendar.dateInterval(of: .day, for: now)?.end)
+        XCTAssertEqual(delay, midnight.timeIntervalSince(now), "An in-person event has no menu bar indicator to refresh")
+    }
+
+    func testClockAndVisibleAgendaRefreshAtMeetingBoundariesWithinTheMinute() async throws {
+        var now = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-12T10:00:00Z"))
+        let context = try CalendarTestContext(clock: { now })
+        defer { context.cleanUp() }
+        await context.finishInitialization()
+        let state = context.appState
+        let day = state.events.todayDate
+        state.preferences.clockFormat = "HH:mm"
+        state.preferences.showMeetingIndicator = true
+        let controller = StatusItemController(appState: state)
+        var interval: TimeInterval?
+        var tick: (@MainActor () -> Void)?
+        let scheduler = PeriodicRefreshScheduler(schedule: { delay, callback in
+            interval = delay
+            tick = callback
+            return Timer(timeInterval: delay, repeats: false) { _ in }
+        }, now: { now }, calendar: state.calendar, onTick: state.events.refreshTodayAndMeetingIndicator)
+        defer { scheduler.stop() }
+        controller.startPeriodicRefresh(using: scheduler)
+
+        let call = context.event(start: now.addingTimeInterval(1812))
+        context.showWorkEvents([call], on: day)
+        await state.events.syncFromCalendarStore()
+        XCTAssertFalse(state.events.shouldShowMeetingIndicator)
+        XCTAssertEqual(interval, 12, "Turning on the clock must not delay the meeting indicator")
+        now = now.addingTimeInterval(12)
+        try XCTUnwrap(tick)()
+        XCTAssertTrue(state.events.shouldShowMeetingIndicator)
+        XCTAssertEqual(interval, 48, "The clock still updates on the minute")
+
+        let first = context.event(start: now.addingTimeInterval(-120), end: now.addingTimeInterval(5))
+        let second = context.event(start: now.addingTimeInterval(-60), end: now.addingTimeInterval(20))
+        context.showWorkEvents([second, first], on: day)
+        state.panel.isPanelVisible = true
+        state.preferences.showMeetingIndicator = false
+        await state.events.syncFromCalendarStore()
+        XCTAssertEqual(state.events.nextUrgentMeetingID, first.id)
+        XCTAssertEqual(interval, 5, "The agenda must transfer its join action when the first call ends")
+        now = now.addingTimeInterval(5)
+        try XCTUnwrap(tick)()
+        XCTAssertEqual(state.events.nextUrgentMeetingID, second.id)
+        XCTAssertEqual(interval, 15)
+        state.panel.isPanelVisible = false
+        await state.events.syncFromCalendarStore()
+        XCTAssertEqual(interval, 43, "The clock alone has no meeting deadlines")
+    }
+
+    func testImminentEventDeadlineTakesPriorityOverTheMinimumClockInterval() throws {
+        let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "UTC")))
+        let minute = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-09-12T10:01:00Z"))
+        var now = minute.addingTimeInterval(-0.25)
+        let eventStart = minute.addingTimeInterval(0.25)
+        var delay: TimeInterval?
+        var tick: (@MainActor () -> Void)?
+        var observed: [Date] = []
+        let scheduler = PeriodicRefreshScheduler(schedule: { interval, callback in
+            delay = interval
+            tick = callback
+            return Timer(timeInterval: interval, repeats: false) { _ in }
+        }, now: { now }, calendar: calendar, onTick: { observed.append(now) })
+        defer { scheduler.stop() }
+        scheduler.start(every: .minute, nextEvent: eventStart)
+        now = now.addingTimeInterval(try XCTUnwrap(delay))
+        try XCTUnwrap(tick)()
+        XCTAssertEqual(observed, [eventStart])
+        XCTAssertEqual(delay, 59.75)
+    }
+
     func testDayTimerFollowsMidnightThenTheReturnOfThePreviousEvening() throws {
         let calendar = Calendar.equinoxGregorian(timeZone: try XCTUnwrap(TimeZone(identifier: "America/Goose_Bay")))
         let midnight = try XCTUnwrap(ISO8601DateFormatter().date(from: "1987-10-25T03:00:00Z"))

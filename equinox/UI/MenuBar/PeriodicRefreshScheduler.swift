@@ -21,7 +21,7 @@ final class PeriodicRefreshScheduler {
     private let now: () -> Date
     private let calendar: Calendar
     private var cadence: Cadence?
-    private var nextMeetingRefresh: Date?
+    private var nextEventRefresh: Date?
     private var generation = 0
 
     init(
@@ -36,18 +36,17 @@ final class PeriodicRefreshScheduler {
         self.onTick = onTick
     }
 
-    func start(every cadence: Cadence, meetingRefresh: () -> Date? = { nil }) {
-        let next = cadence == .meetings ? meetingRefresh() : nil
-        guard self.cadence != cadence || nextMeetingRefresh != next else { return }
+    func start(every cadence: Cadence, nextEvent: Date? = nil) {
+        guard self.cadence != cadence || nextEventRefresh != nextEvent else { return }
         self.cadence = cadence
-        nextMeetingRefresh = next
+        nextEventRefresh = nextEvent
         generation &+= 1
         scheduleNextTick(cadence)
     }
 
     func stop() {
         cadence = nil
-        nextMeetingRefresh = nil
+        nextEventRefresh = nil
         generation &+= 1
         timer?.invalidate()
         timer = nil
@@ -58,14 +57,16 @@ final class PeriodicRefreshScheduler {
         let now = now()
         let dayOrMinuteEnd = cadence == .minute ? calendar.dateInterval(of: .minute, for: now)?.end : calendar.equinoxDaySegment(for: now)?.end
         let boundary = dayOrMinuteEnd ?? now.addingTimeInterval(30)
-        let deadline = min(nextMeetingRefresh ?? boundary, boundary)
-        let interval = max(nextMeetingRefresh == deadline ? 0 : 1, deadline.timeIntervalSince(now))
+        // The regular clock tick can wait a second, but an event might start and end in that interval.
+        let clockDeadline = max(boundary, now.addingTimeInterval(1))
+        let deadline = min(nextEventRefresh ?? clockDeadline, clockDeadline)
+        let interval = max(0, deadline.timeIntervalSince(now))
         let generation = generation
         timer = schedule(interval) { [weak self] in
             guard let self, self.generation == generation else { return }
             self.onTick()
             guard self.generation == generation else { return }
-            if self.nextMeetingRefresh == deadline { self.nextMeetingRefresh = nil }
+            if self.nextEventRefresh == deadline { self.nextEventRefresh = nil }
             self.scheduleNextTick(cadence)
         }
     }

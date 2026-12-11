@@ -6,6 +6,18 @@ import XCTest
 
 @MainActor
 final class PanelPresentationStateTests: XCTestCase {
+    func testOpeningANewEventHighlightsItsDayInTheCalendar() throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let day = state.events.selectedDate.addingMonthsPreservingDay(1)
+        state.presentNewEvent(on: day)
+        XCTAssertEqual(state.panel.newEventInitialDate, day)
+        XCTAssertEqual(state.events.selectedDate, day)
+        XCTAssertEqual(state.events.monthDate.monthIndex, day.monthIndex)
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+    }
+
     func testOpeningSkippedCivilDateKeepsTheUserOnTheGridButAllowsResumingAnExistingDraft() throws {
         let context = try CalendarTestContext(timeZone: XCTUnwrap(TimeZone(identifier: "Pacific/Apia")))
         defer { context.cleanUp() }
@@ -24,6 +36,7 @@ final class PanelPresentationStateTests: XCTestCase {
         state.presentNewEvent(on: skipped)
         XCTAssertTrue(state.panel.isNewEventSheetPresented)
         XCTAssertEqual(state.panel.newEventInitialDate, previousDay)
+        XCTAssertEqual(state.events.selectedDate, skipped)
     }
 
     func testFinderReopenShowsThePanelWhenOtherWindowsAreClosed() throws {
@@ -259,7 +272,7 @@ final class PanelPresentationStateTests: XCTestCase {
         await postFromBackground(NSWorkspace.didWakeNotification, center: workspaceCenter)
         await fulfillment(of: [wakeRefreshed], timeout: 2)
         XCTAssertEqual(context.store.timeInvalidationCount, 3)
-        XCTAssertEqual(context.store.accessRequestCount, 1, "Access is prepared once through the stub, not once per notification")
+        XCTAssertEqual(context.store.accessRequestCount, 0, "A system notification cannot request calendar access")
     }
 
     func testMidnightTickAndSystemDayChangeReloadOnceInEitherOrder() async throws {

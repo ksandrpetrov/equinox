@@ -81,11 +81,11 @@ final class AgendaSectionsTests: XCTestCase {
         XCTAssertNil(AgendaSections.topVisibleDate(headerOffsets: [day: .nan, next: .infinity]))
     }
 
-    private func makeEvent(on date: CalendarDate, eventIdentifier: String? = "evt") -> DayEvent {
+    private func makeEvent(on date: CalendarDate, eventIdentifier: String? = "evt", itemIdentifier: String = "ci-1") -> DayEvent {
         DayEvent(
             id: "e-\(date.julian)",
             eventIdentifier: eventIdentifier,
-            calendarItemIdentifier: "ci-1",
+            calendarItemIdentifier: itemIdentifier,
             title: "Event",
             location: nil,
             notes: nil,
@@ -314,9 +314,17 @@ final class AgendaSectionsTests: XCTestCase {
             makeEvent(on: date, eventIdentifier: nil)
                 .representsSameOccurrence(as: makeEvent(on: date, eventIdentifier: nil))
         )
-        XCTAssertFalse(
+        XCTAssertTrue(
             makeEvent(on: date, eventIdentifier: nil)
                 .representsSameOccurrence(as: makeEvent(on: date.addingDays(1), eventIdentifier: nil))
+        )
+        XCTAssertFalse(
+            makeEvent(on: date, eventIdentifier: nil)
+                .representsSameOccurrence(as: makeEvent(on: date, eventIdentifier: nil, itemIdentifier: "ci-2"))
+        )
+        XCTAssertFalse(
+            makeEvent(on: date, eventIdentifier: nil, itemIdentifier: "")
+                .representsSameOccurrence(as: makeEvent(on: date, eventIdentifier: nil, itemIdentifier: ""))
         )
     }
 

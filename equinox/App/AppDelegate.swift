@@ -4,7 +4,7 @@ import SwiftUI
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     var appState: AppState!
     private var statusItemController: StatusItemController?
-    private var pendingOpenURLs: [URL]?
+    private var pendingOpenURLs: [URL] = []
 
     public func applicationWillFinishLaunching(_ notification: Notification) {
         PreferencesStore.shared.applyTheme()
@@ -15,15 +15,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         appState = AppState()
         statusItemController = StatusItemController(appState: appState)
         statusItemController?.setup()
-        Task { [appState] in
-            guard let appState else { return }
-            await appState.waitForInitialization()
-            appState.requestCalendarAccessIfNeeded()
-        }
-        if let pendingOpenURLs {
-            self.pendingOpenURLs = nil
-            application(NSApp, open: pendingOpenURLs)
-        }
+        application(NSApp, open: pendingOpenURLs)
+        pendingOpenURLs.removeAll()
     }
 
     public func applicationWillTerminate(_ notification: Notification) {
@@ -41,28 +34,21 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     public func applicationDidBecomeActive(_ notification: Notification) {
         guard let appState else { return }
         Task { @MainActor in
-            let previouslyAuthorized = appState.events.calendarAccessStatus.isAuthorized
+            await appState.waitForInitialization()
             await appState.refreshCalendarAccessStatus()
-            if !previouslyAuthorized, appState.events.calendarAccessStatus.isAuthorized {
-                appState.events.retryFetchEvents()
-            }
         }
     }
 
     public func application(_ application: NSApplication, open urls: [URL]) {
-        guard let url = urls.first,
-              url.scheme?.lowercased() == "equinox",
-              url.host == "date",
-              url.pathComponents.count == 2 else { return }
-        guard appState != nil else {
-            pendingOpenURLs = urls
+        guard let appState else {
+            pendingOpenURLs.append(contentsOf: urls)
             return
         }
-        let dateString = url.pathComponents[1]
-        if dateString == "now" {
-            appState.navigateToDate(Date())
-        } else {
-            _ = appState.navigateToDeepLinkDateString(dateString)
+        // The panel has one selection. An unrelated or invalid URL must not mask a valid one.
+        for url in urls.reversed() where url.scheme?.lowercased() == "equinox" && url.host?.lowercased() == "date" {
+            let path = url.pathComponents
+            guard path.count == 2 else { continue }
+            if appState.navigateToDeepLinkDateString(path[1]) { return }
         }
     }
 

@@ -3,53 +3,60 @@ import Foundation
 enum MeetingIndicator {
     private static let defaultLookaheadMinutes = 30
 
-    /// Returns whether any timed event with a join URL overlaps the next `lookaheadMinutes`.
-    static func shouldShow(
+    /// The ongoing or next call to highlight, across every local date visited in the lookahead.
+    static func nextUrgentMeetingID(
         eventsByDate: [CalendarDate: [DayEvent]],
         now: Date = Date(),
         calendar: Calendar = .equinoxGregorian(),
         lookaheadMinutes: Int = defaultLookaheadMinutes
-    ) -> Bool {
-        guard !eventsByDate.isEmpty, lookaheadMinutes >= 0 else { return false }
+    ) -> String? {
+        guard !eventsByDate.isEmpty, lookaheadMinutes >= 0 else { return nil }
         let end = calendar.date(byAdding: .minute, value: lookaheadMinutes, to: now) ?? now
+        var next: DayEvent?
         var instant = now
         while instant <= end {
             let day = CalendarDate(date: instant, calendar: calendar)
-            if let events = eventsByDate[day],
-               events.contains(where: { isJoinActionUrgent($0, now: now, through: end) }) {
-                return true
+            for event in eventsByDate[day] ?? [] where isJoinActionUrgent(event, now: now, through: end) {
+                if let next, next.slotStartDate <= event.slotStartDate { continue }
+                next = event
             }
             guard let boundary = calendar.equinoxDaySegment(for: instant)?.end else { break }
             instant = boundary
         }
-        return false
+        return next?.id
     }
 
-    /// While the panel and clock are hidden, recheck when a meeting can first
-    /// become urgent or the last currently urgent meeting ends. Midnight has
-    /// its own refresh, including on days that skip or repeat local hours.
+    /// The panel shows timed events starting and ending. The menu bar only shows whether any call is urgent.
     static func nextRefreshBeforeMidnight(
-        eventsByDate: [CalendarDate: [DayEvent]], now: Date, calendar: Calendar
+        eventsByDate: [CalendarDate: [DayEvent]], now: Date, calendar: Calendar, panelIsVisible: Bool = false
     ) -> Date? {
         guard !eventsByDate.isEmpty, let today = calendar.equinoxDaySegment(for: now) else { return nil }
-        var firstUpcoming: Date?
+        var nextChange = today.end
         var lastActiveEnd: Date?
         for dayStart in [today.start, today.end] {
             let day = CalendarDate(date: dayStart, calendar: calendar)
             guard let events = eventsByDate[day] else { continue }
-            for event in events where isEligible(event, now: now) {
+            for event in events where panelIsVisible || event.joinURL != nil {
+                let boundary: Date
+                switch AgendaFocus.temporalState(for: event, now: now) {
+                case .upcoming: boundary = event.slotStartDate
+                case .ongoing: boundary = event.slotEndDate
+                case .past, .notApplicable: continue
+                }
+                if panelIsVisible { nextChange = min(nextChange, boundary) }
+                guard event.joinURL != nil else { continue }
                 // A partial slot on the next local day only participates once
                 // the lookahead reaches that day, even if the event began earlier.
                 let begins = event.slotStartDate.addingTimeInterval(-TimeInterval(defaultLookaheadMinutes * 60))
-                if begins <= now {
+                if begins > now {
+                    nextChange = min(nextChange, begins)
+                } else if !panelIsVisible {
                     lastActiveEnd = max(lastActiveEnd ?? event.slotEndDate, event.slotEndDate)
-                } else {
-                    firstUpcoming = min(firstUpcoming ?? begins, begins)
                 }
             }
         }
-        guard let next = lastActiveEnd ?? firstUpcoming, next < today.end else { return nil }
-        return next
+        let next = lastActiveEnd ?? nextChange
+        return next < today.end ? next : nil
     }
 
     static func isJoinActionUrgent(

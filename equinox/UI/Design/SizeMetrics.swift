@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SizeMetrics {
     var commandBarHeight: CGFloat { toolbarButtonSize * 2 + EquinoxDesign.spacingSM }
+    var meetingActionHeight: CGFloat { toolbarButtonSize + 2 * EquinoxDesign.spacingSM }
 
     let fontSize: CGFloat
     let calendarTitleFontSize: CGFloat

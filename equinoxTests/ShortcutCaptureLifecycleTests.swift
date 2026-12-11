@@ -103,6 +103,9 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
         application.mainMenu = nil
         let initial = KeyboardShortcuts.Shortcut(.f11)
         let accepted = KeyboardShortcuts.Shortcut(.f12)
+        func keyCode(for character: String) throws -> Int {
+            try XCTUnwrap((0..<128).first { KeyboardShortcuts.Shortcut(carbonKeyCode: $0).nsMenuItemKeyEquivalent == character })
+        }
         // The pinned KeyboardShortcuts version explicitly allows bare F12 even
         // when macOS has assigned it, so this fixture does not depend on settings.
         XCTAssertFalse(accepted.isTakenBySystem)
@@ -113,8 +116,16 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
             ("unmodified letter", kVK_ANSI_A, [], 0, initial, true),
             ("shift letter", kVK_ANSI_A, [.shift], 0, initial, true),
             ("return", kVK_Return, [], 0, initial, true),
+            ("new event in the panel", try keyCode(for: "n"), .command, 0, initial, true),
+            ("preferences in the panel", try keyCode(for: ","), .command, 0, initial, true),
+            ("go to date in the panel", try keyCode(for: "t"), [.command, .shift], 0, initial, true),
+            ("previous month in the grid", kVK_LeftArrow, .option, 0, initial, true),
+            ("next year in the grid", kVK_RightArrow, [.option, .shift], 0, initial, true),
             ("function key", kVK_F12, [.function], 1, accepted, false),
         ]
+        let switchedLayout = KeyboardShortcuts.Shortcut(.b, modifiers: .command)
+        XCTAssertEqual(ShortcutReference.commandTitle(for: switchedLayout, commandCharacter: ","),
+                       String(localized: "Preferences", bundle: .equinox))
         for (name, keyCode, modifiers, commitCount, expectedShortcut, rejected) in cases {
             KeyboardShortcuts.isEnabled = true
             let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)

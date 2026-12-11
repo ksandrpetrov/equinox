@@ -29,12 +29,13 @@ final class EventsCoordinator {
     var defaultCalendarIdentifierForNewEvents: String?
     var currentTime: Date
 
-    var shouldShowMeetingIndicator = false
+    private(set) var nextUrgentMeetingID: String?
+    var shouldShowMeetingIndicator: Bool { nextUrgentMeetingID != nil }
     var isFetchingEvents = false
     var shouldShowLoadingIndicator = false
     var hasSelectedCalendars = false
     var calendarAccessStatus: CalendarAccessStatus = .notDetermined
-    var lastFetchError: String?
+    var lastFetchError: CalendarErrorMessage?
     var hasCompletedInitialEventLoad = false
     private(set) var fetchedDayJulians = IndexSet()
 
@@ -75,9 +76,10 @@ final class EventsCoordinator {
         self.calendarStore = calendarStore
         self.preferences = preferences
         self.now = now
-        self.currentTime = now()
+        let initialTime = now()
+        self.currentTime = initialTime
         self.fetchCoordinator = EventFetchCoordinator(calendarStore: calendarStore, navigationDelay: navigationDelay)
-        self.navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: now)
+        self.navigation = CalendarNavigationCoordinator(calendar: calendar, preferences: preferences, now: initialTime)
 
         navigation.onVisibleGridRangeChanged = { [weak self] first, last in
             self?.reanchorAgendaRangeForCurrentSelectionIfNeeded()
@@ -107,7 +109,7 @@ final class EventsCoordinator {
         fetchCoordinator.scheduleFetch(
             range: updateCurrentFetchRange(),
             refetch: true,
-            preparesCalendarAccess: true
+            requestsCalendarAccess: true
         )
     }
 
@@ -132,6 +134,9 @@ final class EventsCoordinator {
         let generation = snapshotGeneration
         let snapshot = await calendarStore.snapshot()
         guard generation == snapshotGeneration else { return }
+        // Launch, activation and the Privacy tab can each observe a grant first.
+        let needsInitialFetch = !calendarAccessStatus.isAuthorized && snapshot.accessStatus.isAuthorized
+            && !snapshot.hasCompletedInitialLoad && snapshot.lastFetchError == nil
         calendarAccessStatus = snapshot.accessStatus
         eventsByDate = snapshot.eventsByDate
         calendarEntries = snapshot.calendarEntries
@@ -142,6 +147,7 @@ final class EventsCoordinator {
         fetchedDayJulians = snapshot.fetchedDayJulians
         updateMeetingIndicator(at: now())
         onEventsSnapshotChanged()
+        if needsInitialFetch { retryFetchEvents() }
     }
 
     private func updateVisibleRange(first: CalendarDate, last: CalendarDate) {
@@ -184,7 +190,10 @@ final class EventsCoordinator {
     }
 
     func goToToday() {
-        navigation.goToToday(isInitialVisibleRange: visibleGridRange == nil)
+        let instant = now()
+        let previousToday = navigation.todayDate
+        navigation.goToToday(at: instant, isInitialVisibleRange: visibleGridRange == nil)
+        finishClockRefresh(at: instant, previousToday: previousToday)
     }
 
     func goToPreviousMonth() {
@@ -218,7 +227,7 @@ final class EventsCoordinator {
 
     private func updateMeetingIndicator(at instant: Date) {
         currentTime = instant
-        shouldShowMeetingIndicator = MeetingIndicator.shouldShow(
+        nextUrgentMeetingID = MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: instant,
             calendar: calendar
@@ -230,6 +239,10 @@ final class EventsCoordinator {
         let instant = now()
         let previousToday = navigation.todayDate
         navigation.refreshTodayIfNeeded(at: instant)
+        finishClockRefresh(at: instant, previousToday: previousToday)
+    }
+
+    private func finishClockRefresh(at instant: Date, previousToday: CalendarDate) {
         if navigation.todayDate != previousToday {
             retryFetchEvents()
         }
@@ -247,8 +260,9 @@ final class EventsCoordinator {
         updateMeetingIndicator(at: instant)
     }
 
-    func createEvent(from draft: NewEventDraft) async throws {
+    func createEvent(from draft: NewEventDraft) async throws -> NewEventDraft.Start {
         let selectionRevision = navigation.selectionRevision
+        let start = draft.start(in: calendar)
         do {
             try await calendarStore.createEvent(from: draft)
         } catch CalendarStoreError.saveUnconfirmed {
@@ -256,9 +270,15 @@ final class EventsCoordinator {
             throw CalendarStoreError.saveUnconfirmed
         }
         if navigation.selectionRevision == selectionRevision {
-            selectDate(CalendarDate(date: draft.startDate, calendar: calendar))
+            selectDate(start.day(in: calendar))
         }
         _ = await reloadCurrentEvents()
+        return start
+    }
+
+    func isDeleting(_ event: DayEvent) -> Bool {
+        guard let target = event.deletionTarget else { return false }
+        return pendingDeletions[target] != nil
     }
 
     func deleteEvent(_ target: EventDeletionTarget) async throws {

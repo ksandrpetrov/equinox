@@ -104,7 +104,7 @@ extension View {
 
 // MARK: - Agenda time
 
-struct AgendaRelativeTimeLabel: View {
+struct EventRelativeTimeLabel: View {
     let text: String
     let isCurrent: Bool
 
@@ -342,6 +342,8 @@ struct CalendarAccessNotice: View {
         case .authorized:
             (String(localized: "Full Calendar Access", bundle: .equinox, comment: "Full access granted for calendar events"),
              "checkmark.circle.fill", EquinoxDesign.ColorToken.successText)
+        case .writeOnly:
+            (status.localizedLabel, "calendar", EquinoxDesign.ColorToken.warningText)
         case .denied:
             (String(localized: "Calendar Events Unavailable", bundle: .equinox, comment: "Full calendar access is missing"),
              "calendar.badge.exclamationmark", EquinoxDesign.ColorToken.warningText)
@@ -358,6 +360,9 @@ struct CalendarAccessNotice: View {
                    bundle: .equinox, comment: "How Equinox uses calendar access")
         case .denied:
             String(localized: "Enable Full Access for Equinox in System Settings.", bundle: .equinox, comment: "Calendar privacy guidance")
+        case .writeOnly:
+            String(localized: "To see your schedule and choose a calendar for new events, allow Full Access.",
+                   bundle: .equinox, comment: "Why Add Events Only is insufficient")
         case .restricted:
             String(localized: "If you need access, contact the person who manages restrictions on this Mac.",
                    bundle: .equinox, comment: "Calendar access is restricted by system policy")
@@ -376,21 +381,32 @@ struct CalendarAccessButton: View {
     var body: some View {
         switch appState.events.calendarAccessStatus {
         case .notDetermined:
-            Button(String(localized: "Continue", bundle: .equinox, comment: "Open the macOS calendar permission request")) {
-                appState.requestCalendarAccessIfNeeded()
+            requestButton(String(localized: "Continue", bundle: .equinox, comment: "Open the macOS calendar permission request"))
+                .accessibilityHint(Self.requestExplanation)
+        case .writeOnly:
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+                requestButton(String(localized: "Request Full Access", bundle: .equinox, comment: "Upgrade calendar access"))
+                systemSettingsButton
             }
-            .buttonStyle(EquinoxButtonStyle(variant: isEnabled ? .prominent : .bordered))
-            .fixedSize()
-            .accessibilityHint(Self.requestExplanation)
         case .authorized, .denied:
-            Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
-                appState.openCalendarPrivacySettings()
-            }
-            .buttonStyle(EquinoxButtonStyle())
-            .fixedSize()
+            systemSettingsButton
         case .restricted:
             EmptyView()
         }
+    }
+
+    private func requestButton(_ title: String) -> some View {
+        Button(title) { appState.requestCalendarAccessIfNeeded() }
+            .buttonStyle(EquinoxButtonStyle(variant: isEnabled ? .prominent : .bordered))
+            .fixedSize()
+    }
+
+    private var systemSettingsButton: some View {
+        Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
+            appState.openCalendarPrivacySettings()
+        }
+        .buttonStyle(EquinoxButtonStyle())
+        .fixedSize()
     }
 }
 
@@ -402,7 +418,7 @@ struct CalendarListPlaceholder<EmptyState: View>: View {
         let events = appState.events
         if events.calendarEntries.isEmpty, let error = events.lastFetchError {
             EquinoxBanner(
-                message: error, style: .warning,
+                message: error.text, style: .warning,
                 actionTitle: String(localized: "Retry", bundle: .equinox, comment: ""),
                 action: appState.retryFetchEvents
             )
@@ -429,7 +445,7 @@ struct EquinoxJoinButton: View {
     }
 
     let url: URL
-    let eventTitle: String
+    let accessibilityTitle: String
     let metrics: SizeMetrics
     var variant: Variant = .full
     let isUrgent: Bool
@@ -459,13 +475,6 @@ struct EquinoxJoinButton: View {
         }
     }
 
-    private var accessibilityTitle: String {
-        let title = eventTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return String(localized: "Join Meeting", bundle: .equinox, comment: "") }
-        return String(format: String(localized: "Join meeting “%@”", bundle: .equinox,
-                                     comment: "Join action for a specific event, including its title"), title)
-    }
-
     private var fullLabel: some View {
         let title = Text(String(localized: "Join Meeting", bundle: .equinox, comment: ""))
             .font(.body.weight(.semibold))
@@ -493,8 +502,8 @@ struct EquinoxJoinButton: View {
         }
         .foregroundStyle(isUrgent ? EquinoxDesign.onAccentForeground : EquinoxDesign.ColorToken.textPrimary)
         .padding(.horizontal, EquinoxDesign.spacingMD)
-        .frame(maxWidth: .infinity, minHeight: metrics.toolbarButtonSize)
         .padding(.vertical, EquinoxDesign.spacingXS)
+        .frame(maxWidth: .infinity, minHeight: metrics.meetingActionHeight)
         .background {
             if !isUrgent {
                 RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)

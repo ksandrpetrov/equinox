@@ -51,7 +51,7 @@ struct DayEvent: Identifiable, Sendable, Equatable {
     let calendarColorBlue: CGFloat
     let calendarColorAlpha: CGFloat
     let isRecurring: Bool
-    let allowsContentModifications: Bool
+    private(set) var allowsContentModifications: Bool
     let participationStatus: EventParticipationStatus?
     var originalOccurrenceDate: Date? = nil
     var sourceJoinURL: URL? = nil
@@ -67,6 +67,13 @@ struct DayEvent: Identifiable, Sendable, Equatable {
         deletionTarget != nil
     }
 
+    /// Calendar rights can refresh before a cached event does.
+    func withCalendarWriteAccess(_ allowed: Bool) -> Self {
+        var result = self
+        result.allowsContentModifications = allowsContentModifications && allowed
+        return result
+    }
+
     var displaysAsAllDay: Bool {
         isEventAllDay || isSlotAllDay
     }
@@ -75,11 +82,11 @@ struct DayEvent: Identifiable, Sendable, Equatable {
         guard calendarIdentifier == other.calendarIdentifier, isRecurring == other.isRecurring else { return false }
         if let eventIdentifier, let otherIdentifier = other.eventIdentifier {
             guard eventIdentifier == otherIdentifier else { return false }
-            if !isRecurring { return true }
-        } else if calendarItemIdentifier != other.calendarItemIdentifier {
+        } else if calendarItemIdentifier.isEmpty || calendarItemIdentifier != other.calendarItemIdentifier {
             return false
         }
-        guard isRecurring else { return startDate == other.startDate }
+        // A standalone calendar item keeps its identity when its start time changes.
+        guard isRecurring else { return true }
         guard let originalOccurrenceDate else { return false }
         return originalOccurrenceDate == other.originalOccurrenceDate
     }

@@ -3,13 +3,13 @@ import XCTest
 
 final class PanelStateOverlayContentTests: XCTestCase {
     @MainActor
-    func testRetryStaysAboveGridUnlessAnEmptyAgendaCanPresentIt() async throws {
+    func testRetryUsesPanelNoticeUnlessAnEmptyAgendaCanPresentIt() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
         await context.finishInitialization()
         let state = context.appState
         let failure = "Calendar not found"
-        state.events.lastFetchError = failure
+        state.events.lastFetchError = .reported(failure)
         state.preferences.showsAgenda = true
         state.preferences.showDaysWithNoEvents = false
         XCTAssertEqual(AgendaContentState.inlineFetchError(for: state), failure)
@@ -41,22 +41,20 @@ final class PanelStateOverlayContentTests: XCTestCase {
         defer { context.cleanUp() }
         await context.finishInitialization()
         let state = context.appState
-        state.preferences.hasSeenShortcutTip = false
         state.events.calendarEntries = CalendarTestContext.workCalendarEntries
-        let saved = PanelFeedback.savedToHiddenCalendar(id: "family", title: "Family", day: state.events.todayDate)
-        state.panel.panelFeedback = saved
+        let saved = PanelFeedback.savedToHiddenCalendar(id: "family", title: "Family", start: .allDay(state.events.todayDate))
+        state.panel.presentFeedback(saved)
         XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .none)
         state.dismissPanelFeedback()
-        XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .shortcutTip)
-        XCTAssertFalse(state.preferences.hasSeenShortcutTip)
+        XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .none)
 
         state.events.hasSelectedCalendars = false
-        state.panel.panelFeedback = saved
+        state.panel.presentFeedback(saved)
         XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .none)
         state.dismissPanelFeedback()
         XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .noCalendarsSelected)
-        state.panel.panelFeedback = saved
-        state.events.lastFetchError = "Refresh failed"
+        state.panel.presentFeedback(saved)
+        state.events.lastFetchError = .reported("Refresh failed")
         XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .fetchError("Refresh failed"))
         state.events.calendarAccessStatus = .denied
         XCTAssertEqual(PanelStateOverlayContent.resolve(for: state), .permission)

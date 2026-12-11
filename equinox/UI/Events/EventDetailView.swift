@@ -4,93 +4,183 @@ struct EventDetailView: View {
     @Bindable var appState: AppState
     let event: DayEvent
     let metrics: SizeMetrics
-    @State private var isDeleting = false
-    @State private var pendingDeletion: DayEvent?
-    @State private var actionError: String?
+    var pasteboard: NSPasteboard = .general
+    @State private var showsDeletionConfirmation = false
+    @State private var actionError: ActionError?
+    @State private var copiedChange: Int?
+
+    private enum ActionError {
+        case copyMeetingLink, openMeeting, openEventLink, openLocation, openNoteLink, deleteEvent
+
+        var message: String {
+            switch self {
+            case .copyMeetingLink:
+                String(localized: "Could not copy the meeting link.", bundle: .equinox, comment: "Clipboard write failed")
+            case .openMeeting, .openEventLink, .openLocation, .openNoteLink:
+                String(localized: "Could not open the link.", bundle: .equinox, comment: "URL open error")
+            case .deleteEvent:
+                String(localized: "Could not delete event", bundle: .equinox, comment: "Delete event failure")
+            }
+        }
+    }
+
+    private var isDeleting: Bool { appState.events.isDeleting(event) }
 
     var body: some View {
         let calendarTitles = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
+        let calendarTitle = calendarTitles[event.calendarIdentifier] ?? event.calendarTitle
         EventDrawerScaffold(
-            title: String(localized: "Event Details", bundle: .equinox, comment: "Event detail sheet title"),
             metrics: metrics,
             isDestructiveInProgress: isDeleting,
             onCancel: { appState.dismissEventDrawer() },
-            onDestructive: event.allowsDeletion ? { pendingDeletion = event } : nil
+            header: { inspectorHeader(calendarTitle: calendarTitle) }
         ) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingLG) {
-                    if let actionError {
-                        ModalErrorBanner(message: actionError)
-                    }
-
-                    EventDetailHeroHeader(event: event, metrics: metrics, calendarTitleWithSource: calendarTitles[event.calendarIdentifier])
-                        .id(event.id)
-
-                    VStack(spacing: EquinoxDesign.spacingSM) {
-                        EventDetailMetadataCard(event: event, calendar: appState.calendar) { openURL($0) }
-                        if let url = event.joinURL { meetingButton(for: url) }
-                    }
-
-                    if let displayNotes = JoinURLDetection.notesForDisplay(
-                        notes: event.notes, excludingJoinURL: event.sourceJoinURL ?? event.joinURL
-                    ) {
-                        EventDetailNotesCard(notes: displayNotes)
-                    }
+            VStack(spacing: 0) {
+                if let message = appState.panel.detailDeletionError ?? actionError?.message {
+                    ModalErrorBanner(message: message)
+                        .padding(.horizontal, ModalDesign.contentPadding)
+                        .padding(.vertical, EquinoxDesign.spacingSM)
                 }
-                .padding(ModalDesign.contentPadding)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingLG) {
+                        EventDetailHeroHeader(event: event, calendar: appState.calendar,
+                                              now: appState.events.currentTime, metrics: metrics)
+
+                        if let url = event.joinURL { meetingActions(for: url, calendarTitle: calendarTitle) }
+                        EventDetailMetadataCard(event: event, pasteboard: pasteboard, resolveEvent: appState.eventInDetailDrawer(matching:))
+                            .environment(\.openURL, OpenURLAction { url in
+                                openURL(url, onFailure: url == event.url ? .openEventLink : .openLocation) ? .handled : .discarded
+                            })
+
+                        if let displayNotes = JoinURLDetection.notesForDisplay(
+                            notes: event.notes, excludingJoinURL: event.sourceJoinURL ?? event.joinURL
+                        ) {
+                            EventDetailNotesCard(notes: displayNotes)
+                                .environment(\.openURL, OpenURLAction { openURL($0, onFailure: .openNoteLink) ? .handled : .discarded })
+                        }
+                    }
+                    .padding(ModalDesign.contentPadding)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
         }
-        .sheet(item: $pendingDeletion) { occurrence in
+        .onChange(of: event) { previous, current in
+            let invitationChanged = (previous.sourceJoinURL ?? previous.joinURL) != (current.sourceJoinURL ?? current.joinURL)
+            if invitationChanged { copiedChange = nil }
+            switch actionError {
+            case .copyMeetingLink where invitationChanged,
+                 .openMeeting where invitationChanged || previous.joinURL != current.joinURL,
+                 .openEventLink where previous.url != current.url,
+                 .openLocation where previous.location != current.location,
+                 .openNoteLink where previous.notes != current.notes:
+                actionError = nil
+            default: break
+            }
+        }
+        .task(id: copiedChange) {
+            guard copiedChange != nil else { return }
+            try? await Task.sleep(for: .seconds(2))
+            if !Task.isCancelled { copiedChange = nil }
+        }
+        .sheet(isPresented: $showsDeletionConfirmation) {
             EventDeletionConfirmation(
-                event: occurrence, calendar: appState.calendar,
-                calendarTitleWithSource: calendarTitles[occurrence.calendarIdentifier],
+                event: event, calendar: appState.calendar, calendarTitleWithSource: calendarTitle,
                 onConfirm: {
-                    pendingDeletion = nil
-                    deleteEvent(occurrence)
+                    showsDeletionConfirmation = false
+                    deleteEvent(event)
                 },
-                onCancel: { pendingDeletion = nil }
+                onCancel: { showsDeletionConfirmation = false }
             )
             .equinoxSheetPresentation(style: BackgroundStyle(rawValue: appState.preferences.backgroundStyle) ?? .glass)
         }
     }
 
-    private func meetingButton(for url: URL) -> some View {
-        let source = event.sourceJoinURL ?? url
-        let isUrgent = MeetingIndicator.isJoinActionUrgent(event, now: appState.events.currentTime, calendar: appState.calendar)
-        return EquinoxJoinButton(url: url, eventTitle: event.title, metrics: metrics, isUrgent: isUrgent) {
-            openURL(url, fallback: source)
-        }
-            .contextMenu {
-                Button {
-                    let pasteboard = NSPasteboard.general
-                    pasteboard.clearContents()
-                    pasteboard.setString(source.absoluteString, forType: .string)
-                } label: {
-                    Label(String(localized: "Copy Meeting Link", bundle: .equinox, comment: "Copy the original meeting URL"),
-                          systemImage: "doc.on.doc")
+    private func inspectorHeader(calendarTitle: String) -> some View {
+        HStack(spacing: EquinoxDesign.spacingSM) {
+            if calendarTitle.isEmpty {
+                Text(String(localized: "Event Details", bundle: .equinox, comment: "Inspector title when the event has no calendar name"))
+            } else {
+                EventDetailCalendarLabel(title: calendarTitle, color: event.swiftUIColor)
+                    .truncationMode(.middle)
+                    .help(calendarTitle)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityAddTraits(.isStaticText)
+                    .accessibilityLabel(String(localized: "Calendar", bundle: .equinox, comment: "Calendar containing this event"))
+                    .accessibilityValue(calendarTitle)
+            }
+            Spacer(minLength: 0)
+            if isDeleting {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: metrics.toolbarButtonSize, height: metrics.toolbarButtonSize)
+                    .accessibilityLabel(String(localized: "Deleting event", bundle: .equinox, comment: "Deletion progress in the inspector"))
+            } else if event.allowsDeletion {
+                PanelIconMenuButton(
+                    symbol: "ellipsis",
+                    help: String(localized: "Event actions", bundle: .equinox, comment: "Menu for the selected event"),
+                    buttonSize: metrics.toolbarButtonSize
+                ) {
+                    if event.joinURL != nil {
+                        copyMeetingLinkButton()
+                        Divider()
+                    }
+                    Button(role: .destructive) { showsDeletionConfirmation = true } label: {
+                        Label(String(localized: "Delete event…", bundle: .equinox, comment: "Open the event deletion confirmation"),
+                              systemImage: "trash")
+                    }
                 }
             }
+        }
     }
 
-    private func openURL(_ url: URL, fallback: URL? = nil) {
-        actionError = URLOpener.open(url, fallback: fallback)
-            ? nil : String(localized: "Could not open the link.", bundle: .equinox, comment: "URL open error")
+    private func meetingActions(for url: URL, calendarTitle: String) -> some View {
+        let source = event.sourceJoinURL ?? url
+        let isUrgent = MeetingIndicator.isJoinActionUrgent(event, now: appState.events.currentTime, calendar: appState.calendar)
+        let title = EquinoxFormatters.joinMeetingLabel(for: event, calendar: appState.calendar, calendarTitle: calendarTitle)
+        return HStack(spacing: EquinoxDesign.spacingSM) {
+            EquinoxJoinButton(url: url, accessibilityTitle: title, metrics: metrics, isUrgent: isUrgent) {
+                openURL(url, fallback: source, onFailure: .openMeeting)
+            }
+            .contextMenu { copyMeetingLinkButton() }
+            copyMeetingLinkButton(presentation: .icon(size: metrics.meetingActionHeight,
+                                                      confirmation: copiedChange == nil ? nil : copiedMessage))
+        }
+    }
+
+    private var copiedMessage: String {
+        String(localized: "Meeting link copied", bundle: .equinox, comment: "Confirmation after copying the invitation URL")
+    }
+
+    private func copyMeetingLinkButton(presentation: EventCopyButton.Presentation = .menu) -> some View {
+        EventCopyButton(text: {
+            guard let current = appState.eventInDetailDrawer(matching: event), let link = current.joinURL else { return nil }
+            return (current.sourceJoinURL ?? link).absoluteString
+        },
+                        title: String(localized: "Copy Meeting Link", bundle: .equinox, comment: "Copy the original meeting URL"),
+                        pasteboard: pasteboard, presentation: presentation) { success in
+            copiedChange = success ? pasteboard.changeCount : nil
+            actionError = success ? nil : .copyMeetingLink
+            AccessibilityNotification.Announcement(success ? copiedMessage : ActionError.copyMeetingLink.message).post()
+        }
+    }
+
+    @discardableResult
+    private func openURL(_ url: URL, fallback: URL? = nil, onFailure: ActionError) -> Bool {
+        let opened = URLOpener.open(url, fallback: fallback)
+        actionError = opened ? nil : onFailure
+        return opened
     }
 
     private func deleteEvent(_ occurrence: DayEvent) {
         guard !isDeleting else { return }
         actionError = nil
         guard let target = occurrence.deletionTarget else {
-            actionError = String(localized: "Could not delete event", bundle: .equinox, comment: "Delete event failure")
+            actionError = .deleteEvent
             return
         }
-        isDeleting = true
         Task {
-            actionError = await appState.deleteEvent(target)
-            // The facade closes only this occurrence. A store update may already
-            // have replaced its drawer while the deletion or reload was pending.
-            isDeleting = false
+            guard appState.panel.eventInDetailDrawer?.deletionTarget == target else { return }
+            await appState.deleteEvent(target)
         }
     }
 }

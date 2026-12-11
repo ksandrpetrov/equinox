@@ -140,8 +140,8 @@ enum EquinoxDesign {
         .system(size: size - 1, weight: .regular).monospacedDigit()
     }
 
-    static func agendaSectionTitleFont(size: CGFloat) -> Font {
-        .system(size: size + 1, weight: .semibold)
+    static func agendaSectionTitleFont(size: CGFloat, emphasized: Bool) -> Font {
+        .system(size: size + 1, weight: emphasized ? .semibold : .regular)
     }
 
     static func agendaSectionSubtitleFont(size: CGFloat) -> Font {

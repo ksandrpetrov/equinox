@@ -6,7 +6,7 @@ struct CalendarStoreSnapshot: Sendable {
     let calendarEntries: [CalendarListEntry]
     let defaultCalendarIdentifier: String?
     let hasSelectedCalendars: Bool
-    let lastFetchError: String?
+    let lastFetchError: CalendarErrorMessage?
     let hasCompletedInitialLoad: Bool
     var fetchedDayJulians = IndexSet()
 }

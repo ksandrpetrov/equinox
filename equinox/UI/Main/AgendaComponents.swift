@@ -7,12 +7,16 @@ struct AgendaSectionHeader: View {
     let metrics: SizeMetrics
     let eventCount: Int
     let isSelected: Bool
+    var emptyStatus: String?
+    var showsCurrentTime = false
+    var verticalPadding = EquinoxDesign.spacingSM
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let locale = calendar.locale ?? .autoupdatingCurrent
         let dayTitle = EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar)
             ?? EquinoxFormatters.agendaWeekday(date, locale: locale)
+        let isEmphasized = eventCount > 0 || isSelected
 
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(EquinoxFormatters.agendaHeader(date, locale: locale))
@@ -20,81 +24,73 @@ struct AgendaSectionHeader: View {
                 .foregroundStyle(dateColor)
                 .frame(width: metrics.agendaTimeColumnWidth, alignment: .trailing)
             Text(dayTitle)
-                .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize))
-                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+                .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize, emphasized: isEmphasized))
+                .foregroundStyle(isEmphasized ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
                 .padding(.leading, metrics.agendaTimelineColumnWidth + EquinoxDesign.spacingXS)
+            if showsCurrentTime {
+                let time = EquinoxFormatters.shortTime(now, timeZone: calendar.timeZone)
+                let description = String(format: String(localized: "Current time, %@", bundle: .equinox,
+                                                        comment: "Clock in today's agenda heading"), time)
+                Text(verbatim: time)
+                    .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
+                    .foregroundStyle(EquinoxDesign.ColorToken.presentText)
+                    .fixedSize()
+                    .padding(.leading, EquinoxDesign.spacingSM)
+                    .accessibilityLabel(description)
+                    .help(description)
+            }
             Spacer(minLength: EquinoxDesign.spacingXS)
-            if eventCount > 0 {
-                Text(EquinoxFormatters.eventCount(eventCount))
+            if let summary = eventCount > 0 ? EquinoxFormatters.eventCount(eventCount) : emptyStatus {
+                Text(verbatim: summary)
                     .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .multilineTextAlignment(.trailing)
             }
         }
         .padding(.leading, EquinoxDesign.spacingXS)
-        .padding(.trailing, EquinoxDesign.spacingSM)
-        .padding(.vertical, EquinoxDesign.spacingSM)
+        // Leave the count clear of the overlay scroll indicator.
+        .padding(.trailing, EquinoxDesign.spacingLG)
+        .padding(.vertical, verticalPadding)
         .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
-        // A pinned header covers the full width of the rows scrolling behind it.
-        .background(EquinoxDesign.ColorToken.surfaceRaised)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
     }
 
     private var dateColor: Color {
-        if date == CalendarDate(date: now, calendar: calendar) { return EquinoxDesign.ColorToken.presentText }
+        if date == CalendarDate(date: now, calendar: calendar) {
+            return showsCurrentTime ? EquinoxDesign.ColorToken.textSecondary : EquinoxDesign.ColorToken.presentText
+        }
         return isSelected ? EquinoxDesign.ColorToken.actionText : EquinoxDesign.ColorToken.textSecondary
     }
 }
 
-struct AgendaHorizonControl: View {
-    @Binding var heightRatio: Double
+struct AgendaAllDayGroup<Row: View>: View {
+    let events: ArraySlice<DayEvent>
     let metrics: SizeMetrics
-    let onHide: () -> Void
+    @ViewBuilder let row: (DayEvent) -> Row
+    @State private var isExpanded = true
 
     var body: some View {
-        Menu {
-            presetButton(
-                String(localized: "Standard height", bundle: .equinox, comment: "Standard agenda height"),
-                ratio: AgendaLayout.defaultHeightRatio
-            )
-            presetButton(
-                String(localized: "Expanded height", bundle: .equinox, comment: "Expanded agenda height"),
-                ratio: AgendaLayout.maximumHeightRatio
-            )
-            Divider()
-            Button(String(localized: "Hide agenda", bundle: .equinox, comment: "Agenda horizon action")) {
-                onHide()
+        let title = String(localized: "All-day", bundle: .equinox, comment: "All-day agenda group")
+        let count = events.count.formatted(.number.locale(EquinoxFormatters.appLocale))
+        DisclosureGroup(isExpanded: $isExpanded) {
+            LazyVStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                ForEach(events, content: row)
             }
         } label: {
-            HStack {
-                Text(String(localized: "Agenda", bundle: .equinox, comment: "Agenda section label"))
-                    .font(.callout.weight(.semibold))
-                Spacer()
-                Image(systemName: "rectangle.expand.vertical")
-                    .font(EquinoxDesign.panelIconFont(isSelected: false))
-            }
-            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            .padding(.horizontal, EquinoxDesign.spacingSM)
-            .frame(height: metrics.toolbarButtonSize)
-            .contentShape(Rectangle())
-            .accessibilityRepresentation { Text(String(localized: "Adjust agenda height", bundle: .equinox, comment: "Agenda horizon accessibility")) }
-        }
-        .menuIndicator(.hidden)
-        .buttonStyle(PanelButtonStyle())
-        .help(String(localized: "Adjust agenda height", bundle: .equinox, comment: "Agenda horizon help"))
-        .accessibilityLabel(String(localized: "Adjust agenda height", bundle: .equinox, comment: "Agenda horizon accessibility"))
-    }
-
-    private func presetButton(_ title: String, ratio: Double) -> some View {
-        Button {
-            heightRatio = ratio
-        } label: {
-            if abs(heightRatio - ratio) < 0.001 {
-                Label(title, systemImage: "checkmark")
-            } else {
+            HStack(spacing: EquinoxDesign.spacingXS) {
                 Text(title)
+                Text(verbatim: "(\(count))")
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
+            .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+            .frame(maxWidth: .infinity, minHeight: metrics.agendaRowMinHeight, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { isExpanded.toggle() }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([title, EquinoxFormatters.eventCount(events.count)].joined(separator: ", "))
         }
+        .padding(.leading, EquinoxDesign.spacingSM)
     }
 }
 
@@ -115,46 +111,90 @@ struct AgendaTimelineMarker: View {
 }
 
 struct AgendaRowColumns<Content: View>: View {
-    let time: String
+    let time: String?
     let subtitle: String?
     let metrics: SizeMetrics
     let calendarColor: Color
     let isEmphasized: Bool
+    var isInstant = false
+    var usesSecondaryTime = false
+    var clockOffsets: (start: String, end: String)?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
-            timeColumn
+            if let time {
+                timeColumn(time)
+                    .padding(.trailing, metrics.agendaTimelineColumnWidth)
+                    .overlay(alignment: .trailing) {
+                        if isInstant { instantMarker }
+                    }
+            }
             content()
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, metrics.agendaTimelineColumnWidth + EquinoxDesign.spacingXS)
+                .padding(.leading, EquinoxDesign.spacingXS + (time == nil ? metrics.agendaTimelineColumnWidth : 0))
                 .padding(.trailing, EquinoxDesign.spacingSM)
         }
         .overlay(alignment: .leading) {
-            AgendaTimelineMarker(calendarColor: calendarColor, isEmphasized: isEmphasized,
-                                 width: metrics.agendaTimelineColumnWidth)
-                .padding(.leading, metrics.agendaTimeColumnWidth)
-                .allowsHitTesting(false)
+            if !isInstant {
+                AgendaTimelineMarker(calendarColor: calendarColor, isEmphasized: isEmphasized,
+                                     width: metrics.agendaTimelineColumnWidth)
+                    .padding(.leading, time == nil ? 0 : metrics.agendaTimeColumnWidth)
+                    .allowsHitTesting(false)
+            }
         }
-        .padding(.vertical, EquinoxDesign.spacingXS)
+        .padding(.vertical, time == nil ? EquinoxDesign.spacingMicro : EquinoxDesign.spacingXS)
         .frame(maxWidth: .infinity, minHeight: metrics.agendaRowMinHeight, alignment: .leading)
     }
 
-    private var timeColumn: some View {
+    private var instantMarker: some View {
+        CalendarColorDot(color: calendarColor, background: EquinoxDesign.ColorToken.surfaceRaised,
+                         diameter: metrics.cellDotWidth + EquinoxDesign.spacingMicro)
+            .frame(width: metrics.agendaTimelineColumnWidth)
+            .allowsHitTesting(false)
+    }
+
+    private func timeColumn(_ time: String) -> some View {
         VStack(alignment: .trailing, spacing: EquinoxDesign.spacingMicro) {
-            Text(verbatim: time)
-                .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
-                .foregroundStyle(subtitle == nil ? EquinoxDesign.ColorToken.textSecondary : .primary)
+            clockLabel(offset: clockOffsets?.start) {
+                Text(verbatim: time)
+                    .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
+                    .foregroundStyle(usesSecondaryTime || (subtitle == nil && !isInstant) ? EquinoxDesign.ColorToken.textSecondary : .primary)
+            }
             if let subtitle {
-                Text(verbatim: subtitle)
-                    .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
-                    .monospacedDigit()
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                clockLabel(offset: clockOffsets?.end) {
+                    Text(verbatim: subtitle)
+                        .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+                        .monospacedDigit()
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                }
             }
         }
         .lineLimit(1)
         .minimumScaleFactor(EquinoxDesign.minimumReadableFontSize / metrics.agendaEventMetaFontSize)
         .frame(width: metrics.agendaTimeColumnWidth, alignment: .trailing)
+    }
+
+    @ViewBuilder
+    private func clockLabel(offset: String?, @ViewBuilder time: () -> some View) -> some View {
+        if let offset {
+            let zone = Text(verbatim: offset)
+                .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                    time()
+                    zone
+                }
+                .fixedSize()
+                VStack(alignment: .trailing, spacing: 0) {
+                    time()
+                    zone
+                }
+            }
+        } else {
+            time()
+        }
     }
 }
 
@@ -164,6 +204,7 @@ struct AgendaEventCard: View {
     let showLocation: Bool
     let now: Date
     let calendar: Calendar
+    var showsTimeColumn = true
     var showsCalendarName = false
     var calendarTitleWithSource: String?
     var isFocusedEvent = false
@@ -185,33 +226,40 @@ struct AgendaEventCard: View {
         event.participationStatus == .declined
     }
 
+    private var usesSecondaryText: Bool {
+        isDeclined || temporalState == .past
+    }
+
     private var visibleLocation: String? {
         guard showLocation else { return nil }
         return JoinURLPresentation.location(event.location, joinURL: event.joinURL,
-                                            sourceJoinURL: event.sourceJoinURL, showsProvider: true)
+                                            sourceJoinURL: event.sourceJoinURL, showsProvider: true)?.title
     }
 
     var body: some View {
+        let title = EquinoxFormatters.eventTitle(event.title)
+        let schedule = [timeRangeString, EquinoxFormatters.eventDurationLabel(for: event, calendar: calendar)]
+            .compactMap { $0 }.joined(separator: ", ")
         HStack(alignment: .center, spacing: 0) {
             Group {
                 if showsDetails {
-                    rowLabel
+                    rowLabel(title: title)
                         .accessibilityElement(children: .ignore)
                         .accessibilityAddTraits(.isSelected)
                 } else {
-                    Button { onTap?() } label: { rowLabel }
+                    Button { onTap?() } label: { rowLabel(title: title) }
                         .buttonStyle(.plain)
                         .accessibilityHint(String(localized: "Show event details.", bundle: .equinox, comment: "Agenda event hint"))
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityLabel(eventAccessibilityLabel)
-            .help(eventHelp)
+            .accessibilityLabel(eventAccessibilityLabel(title: title, schedule: schedule))
+            .help(eventHelp(title: title, schedule: schedule))
 
             if let url = event.joinURL {
                 EquinoxJoinButton(
-                    url: url, eventTitle: event.title, metrics: metrics,
-                    variant: .compact(isNextMeeting: isNextMeeting),
+                    url: url, accessibilityTitle: EquinoxFormatters.joinMeetingLabel(for: event, calendar: calendar, calendarTitle: calendarTitle),
+                    metrics: metrics, variant: .compact(isNextMeeting: isNextMeeting),
                     isUrgent: MeetingIndicator.isJoinActionUrgent(event, now: now, calendar: calendar)
                 ) {
                     showsOpenError = !URLOpener.open(url, fallback: event.sourceJoinURL)
@@ -230,14 +278,22 @@ struct AgendaEventCard: View {
 
     private var startsBeforeSlot: Bool { event.startDate < event.slotStartDate }
     private var endsAfterSlot: Bool { event.endDate > event.slotEndDate }
+    private var isInstant: Bool { !event.displaysAsAllDay && event.startDate == event.endDate }
 
-    private var rowLabel: some View {
-        let labels = timeLabels
-        return AgendaRowColumns(time: labels.time, subtitle: labels.subtitle, metrics: metrics,
-                                calendarColor: calendarColor, isEmphasized: isEmphasized) {
-            eventContent
+    private func rowLabel(title: String) -> some View {
+        let labels = showsTimeColumn ? timeLabels : nil
+        return AgendaRowColumns(time: labels?.time, subtitle: labels?.subtitle, metrics: metrics,
+                                calendarColor: calendarColor, isEmphasized: isEmphasized, isInstant: isInstant,
+                                usesSecondaryTime: usesSecondaryText, clockOffsets: clockOffsets) {
+            eventContent(title: title)
         }
         .contentShape(Rectangle())
+    }
+
+    private var clockOffsets: (start: String, end: String)? {
+        // A clipped row shows just its real start or end, followed by a word such as “Ends”.
+        guard showsTimeColumn, !event.displaysAsAllDay, !startsBeforeSlot, !endsAfterSlot else { return nil }
+        return EquinoxFormatters.clockChangeOffsets(from: event.startDate, to: event.endDate, timeZone: calendar.timeZone)
     }
 
     private var timelineStyle: EquinoxCardStyle {
@@ -257,17 +313,17 @@ struct AgendaEventCard: View {
         if endsAfterSlot && !startsBeforeSlot {
             return (time(event.slotStartDate), String(localized: "Starts", bundle: .equinox, comment: "First day of an overnight event"))
         }
-        return (time(event.slotStartDate), time(event.slotEndDate))
+        return (time(event.slotStartDate), isInstant ? nil : time(event.slotEndDate))
     }
 
-    private var eventContent: some View {
+    private func eventContent(title: String) -> some View {
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-            Text(event.title)
+            Text(verbatim: title)
                 .font(EquinoxDesign.agendaEventTitleFont(
                     size: metrics.agendaEventTitleFontSize,
                     emphasized: isEmphasized
                 ))
-                .foregroundStyle(isDeclined || temporalState == .past ? EquinoxDesign.ColorToken.textSecondary : .primary)
+                .foregroundStyle(usesSecondaryText ? EquinoxDesign.ColorToken.textSecondary : .primary)
                 .strikethrough(isDeclined)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -282,58 +338,85 @@ struct AgendaEventCard: View {
     @ViewBuilder
     private var metadata: some View {
         let relative = isEmphasized ? relativeTimeString : nil
-        let details = secondaryDetails
-        let hasContext = relative != nil || details != nil
-        let context = HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+        let span = event.displaysAsAllDay && (startsBeforeSlot || endsAfterSlot)
+            ? EquinoxFormatters.agendaDayRange(for: event, calendar: calendar) : nil
+        let name = visibleCalendarTitle
+        // Show the venue name here. Help and accessibility retain the rest of the directions.
+        let location = visibleLocation?.split(whereSeparator: \.isNewline).lazy
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty && (name == nil || ($0 != name && $0 != event.calendarTitle)) }
+        let hasTiming = relative != nil || span != nil
+        let hasDetails = name != nil || location != nil
+        let timing = Group {
             if let relative {
-                AgendaRelativeTimeLabel(text: relative, isCurrent: isHappeningNow)
-            }
-            if let details {
-                if relative != nil { Text(verbatim: "·") }
-                ViewThatFits(in: .horizontal) {
-                    if let secondary = details.secondary {
-                        Text(verbatim: "\(details.primary) · \(secondary)").fixedSize()
-                    }
-                    Text(verbatim: details.primary)
-                        .truncationMode(details.primary == event.calendarTitle ? .middle : .tail)
-                }
+                EventRelativeTimeLabel(text: relative, isCurrent: isHappeningNow)
+            } else if let span {
+                Text(verbatim: span).layoutPriority(1)
             }
         }
-        if let calendarTitleWithSource {
-            let source = Text(verbatim: calendarTitleWithSource).truncationMode(.middle)
-            if hasContext {
-                ViewThatFits(in: .horizontal) {
-                    HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
-                        context
-                        Text(verbatim: "·")
-                        source
-                    }
-                    .fixedSize()
-                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                        context
-                        source
-                    }
-                }
+        let details = calendarAndLocation(name: name, location: location)
+        let context = Group {
+            if hasTiming && hasDetails {
+                joinedMetadata(timing, details)
             } else {
-                source
+                timing
+                details
             }
-        } else if hasContext {
+        }
+        if let status = event.knownParticipationStatus, let note = status.agendaNote {
+            let response = HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                Image(systemName: status.symbolName).accessibilityHidden(true)
+                Text(verbatim: note)
+            }
+            .fontWeight(.medium)
+            if hasTiming || hasDetails {
+                joinedMetadata(context, response)
+            } else {
+                response
+            }
+        } else {
             context
         }
     }
 
-    private var secondaryDetails: (primary: String, secondary: String?)? {
-        let name = calendarTitleWithSource == nil && (showsCalendarName || differentiateWithoutColor) && !event.calendarTitle.isEmpty
-            ? event.calendarTitle : nil
-        let location = name != nil || calendarTitleWithSource != nil ? locationBesideCalendar : visibleLocation
-        let span = event.displaysAsAllDay && (startsBeforeSlot || endsAfterSlot)
-            ? EquinoxFormatters.agendaDayRange(for: event, calendar: calendar) : nil
-        if differentiateWithoutColor, let name {
-            return (name, span ?? location)
+    @ViewBuilder
+    private func calendarAndLocation(name: String?, location: String?) -> some View {
+        if let name {
+            let label = Text(verbatim: name).truncationMode(.middle)
+            if let location {
+                joinedMetadata(label, Text(verbatim: location), allowsWrapping: calendarTitleWithSource != nil)
+            } else {
+                label
+            }
+        } else if let location {
+            Text(verbatim: location)
         }
-        if let span { return (span, location ?? name) }
-        if let location { return (location, name) }
-        return name.map { ($0, nil) }
+    }
+
+    @ViewBuilder
+    private func joinedMetadata(_ first: some View, _ second: some View, allowsWrapping: Bool = true) -> some View {
+        let line = HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+            first
+            Text(verbatim: "·")
+            second
+        }
+        if allowsWrapping {
+            ViewThatFits(in: .horizontal) {
+                line.fixedSize()
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                    first
+                    second
+                }
+            }
+        } else {
+            line
+        }
+    }
+
+    private var visibleCalendarTitle: String? {
+        guard showsCalendarName || differentiateWithoutColor || calendarTitleWithSource != nil,
+              !calendarTitle.isEmpty else { return nil }
+        return calendarTitle
     }
 
     private var calendarTitle: String { calendarTitleWithSource ?? event.calendarTitle }
@@ -342,11 +425,11 @@ struct AgendaEventCard: View {
         visibleLocation.flatMap { $0 == event.calendarTitle || $0 == calendarTitle ? nil : $0 }
     }
 
-    private var eventAccessibilityLabel: String {
-        var parts = [event.title, timeRangeString]
+    private func eventAccessibilityLabel(title: String, schedule: String) -> String {
+        var parts = [title, schedule]
         if !calendarTitle.isEmpty { parts.append(calendarTitle) }
         if let locationBesideCalendar { parts.append(locationBesideCalendar) }
-        if let status = event.participationStatus {
+        if let status = event.knownParticipationStatus {
             parts.append(status.detailStatusLabel)
         }
         if let relativeTimeString {
@@ -355,11 +438,12 @@ struct AgendaEventCard: View {
         return parts.joined(separator: ", ")
     }
 
-    private var eventHelp: String {
-        var parts = [event.title, timeRangeString]
+    private func eventHelp(title: String, schedule: String) -> String {
+        var parts = [title, schedule]
         if let relativeTimeString { parts.append(relativeTimeString) }
         if let locationBesideCalendar { parts.append(locationBesideCalendar) }
         if !calendarTitle.isEmpty { parts.append(calendarTitle) }
+        if let status = event.knownParticipationStatus { parts.append(status.detailStatusLabel) }
         return parts.joined(separator: " · ")
     }
 
@@ -374,7 +458,7 @@ struct AgendaEventCard: View {
     private var relativeTimeString: String? {
         switch temporalState {
         case .ongoing:
-            return EquinoxFormatters.relativeTimeDuringEvent()
+            return EquinoxFormatters.timeRemaining(until: event.endDate, from: now, calendar: calendar)
         case .upcoming:
             return EquinoxFormatters.relativeTime(until: event.slotStartDate, from: now, calendar: calendar)
         case .notApplicable, .past:

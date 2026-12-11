@@ -10,8 +10,8 @@ final class MeetingIndicatorTests: XCTestCase {
         let evening = sampleEvent(start: midnight.addingTimeInterval(900), end: midnight.addingTimeInterval(1200), joinURL: join)
         let earlyMorning = sampleEvent(start: midnight, end: midnight.addingTimeInterval(60), joinURL: join)
         let now = midnight.addingTimeInterval(30)
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: [day: [evening]], now: now, calendar: calendar))
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: [day.addingDays(1): [earlyMorning]],
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: [day: [evening]], now: now, calendar: calendar))
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: [day.addingDays(1): [earlyMorning]],
                                                    now: midnight.addingTimeInterval(-300), calendar: calendar))
         let monitor = EventFetchRange.meetingMonitorDays(now: now, calendar: calendar)
         XCTAssertEqual(monitor.first, day)
@@ -32,7 +32,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertTrue(MeetingIndicator.shouldShow(
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar
@@ -49,7 +49,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertFalse(MeetingIndicator.shouldShow(
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar
@@ -67,7 +67,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertFalse(MeetingIndicator.shouldShow(
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar
@@ -84,7 +84,7 @@ final class MeetingIndicatorTests: XCTestCase {
             participationStatus: .declined
         )
 
-        XCTAssertFalse(MeetingIndicator.shouldShow(
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: [CalendarDate(date: now, calendar: calendar): [event]],
             now: now,
             calendar: calendar
@@ -101,7 +101,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertFalse(MeetingIndicator.shouldShow(
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar,
@@ -119,7 +119,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertFalse(MeetingIndicator.shouldShow(
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar
@@ -136,7 +136,7 @@ final class MeetingIndicatorTests: XCTestCase {
         )
         let eventsByDate = [CalendarDate(date: now, calendar: calendar): [event]]
 
-        XCTAssertTrue(MeetingIndicator.shouldShow(
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(
             eventsByDate: eventsByDate,
             now: now,
             calendar: calendar
@@ -151,8 +151,8 @@ final class MeetingIndicatorTests: XCTestCase {
         let event = sampleEvent(start: midnight.addingTimeInterval(15 * 60),
                                 end: midnight.addingTimeInterval(45 * 60),
                                 joinURL: URL(string: "https://zoom.us/j/123"))
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: [tomorrow: [event]], now: now, calendar: calendar))
-        XCTAssertFalse(MeetingIndicator.shouldShow(eventsByDate: [tomorrow: [event]],
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: [tomorrow: [event]], now: now, calendar: calendar))
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: [tomorrow: [event]],
                                                   now: now.addingTimeInterval(-1), calendar: calendar))
     }
 
@@ -172,11 +172,11 @@ final class MeetingIndicatorTests: XCTestCase {
             )])
         })
 
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: byDay, now: start, calendar: calendar))
-        XCTAssertFalse(MeetingIndicator.shouldShow(eventsByDate: byDay,
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: byDay, now: start, calendar: calendar))
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: byDay,
                                                   now: today.date(in: calendar).addingTimeInterval(12 * 3600),
                                                   calendar: calendar))
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: byDay,
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: byDay,
                                                  now: tomorrow.date(in: calendar), calendar: calendar))
     }
 
@@ -218,8 +218,8 @@ final class MeetingIndicatorTests: XCTestCase {
         let later = [tomorrow: [morning]]
         let deadline = midnight.addingTimeInterval(-30 * 60)
         XCTAssertEqual(MeetingIndicator.nextRefreshBeforeMidnight(eventsByDate: later, now: start, calendar: calendar), deadline)
-        XCTAssertFalse(MeetingIndicator.shouldShow(eventsByDate: later, now: deadline.addingTimeInterval(-1), calendar: calendar))
-        XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: later, now: deadline, calendar: calendar))
+        XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: later, now: deadline.addingTimeInterval(-1), calendar: calendar))
+        XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: later, now: deadline, calendar: calendar))
         XCTAssertEqual(MeetingIndicator.nextRefreshBeforeMidnight(eventsByDate: later, now: midnight, calendar: calendar), end)
     }
 
@@ -228,8 +228,8 @@ final class MeetingIndicatorTests: XCTestCase {
         let joinURL = try XCTUnwrap(URL(string: "https://example.test/meeting"))
         for instant in ["2026-03-08T09:45:00Z", "2026-11-01T08:45:00Z"] {
             let before = try XCTUnwrap(ISO8601DateFormatter().date(from: instant))
-            let first = sampleEvent(start: before.addingTimeInterval(45 * 60), end: before.addingTimeInterval(75 * 60), joinURL: joinURL)
-            let second = sampleEvent(start: before.addingTimeInterval(55 * 60), end: before.addingTimeInterval(90 * 60), joinURL: joinURL)
+            let first = sampleEvent(start: before.addingTimeInterval(45 * 60), end: before.addingTimeInterval(75 * 60), joinURL: joinURL, id: "first")
+            let second = sampleEvent(start: before.addingTimeInterval(55 * 60), end: before.addingTimeInterval(90 * 60), joinURL: joinURL, id: "second")
             let withoutLink = sampleEvent(start: before, end: before.addingTimeInterval(3 * 3600), joinURL: nil)
             let entries = [CalendarDate(date: before, calendar: calendar): [withoutLink, second, first]]
             let begins = before.addingTimeInterval(15 * 60)
@@ -237,13 +237,14 @@ final class MeetingIndicatorTests: XCTestCase {
                 MeetingIndicator.nextRefreshBeforeMidnight(eventsByDate: entries, now: now, calendar: calendar)
             }
             XCTAssertEqual(next(before), begins)
-            XCTAssertFalse(MeetingIndicator.shouldShow(eventsByDate: entries, now: begins.addingTimeInterval(-0.1), calendar: calendar))
-            XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: entries, now: begins, calendar: calendar))
+            XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: begins.addingTimeInterval(-0.1), calendar: calendar))
+            XCTAssertEqual(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: begins, calendar: calendar), first.id)
+            XCTAssertEqual(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: second.startDate, calendar: calendar), first.id)
             XCTAssertEqual(next(begins), first.endDate)
-            XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: entries, now: first.endDate, calendar: calendar))
+            XCTAssertEqual(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: first.endDate, calendar: calendar), second.id)
             XCTAssertEqual(next(first.endDate), second.endDate)
-            XCTAssertTrue(MeetingIndicator.shouldShow(eventsByDate: entries, now: second.endDate.addingTimeInterval(-0.1), calendar: calendar))
-            XCTAssertFalse(MeetingIndicator.shouldShow(eventsByDate: entries, now: second.endDate, calendar: calendar))
+            XCTAssertNotNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: second.endDate.addingTimeInterval(-0.1), calendar: calendar))
+            XCTAssertNil(MeetingIndicator.nextUrgentMeetingID(eventsByDate: entries, now: second.endDate, calendar: calendar))
             XCTAssertNil(next(second.endDate))
         }
     }
@@ -254,10 +255,11 @@ final class MeetingIndicatorTests: XCTestCase {
         joinURL: URL?,
         isEventAllDay: Bool = false,
         participationStatus: EventParticipationStatus? = nil,
-        slot: EventDaySlot? = nil
+        slot: EventDaySlot? = nil,
+        id: String = "test"
     ) -> DayEvent {
         DayEvent(
-            id: "test",
+            id: id,
             eventIdentifier: "evt-1",
             calendarItemIdentifier: "item-1",
             title: "Standup",

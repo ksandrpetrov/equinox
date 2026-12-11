@@ -5,6 +5,7 @@ enum CalendarAccessStatus: Int, Sendable {
     case denied = 1
     case notDetermined = 2
     case restricted = 3
+    case writeOnly = 4
 
     var isAuthorized: Bool { self == .authorized }
 
@@ -18,6 +19,8 @@ enum CalendarAccessStatus: Int, Sendable {
             return String(localized: "Not Determined", bundle: .equinox, comment: "Calendar access status")
         case .restricted:
             return String(localized: "Restricted", bundle: .equinox, comment: "Calendar access status")
+        case .writeOnly:
+            return String(localized: "Add Events Only", bundle: .equinox, comment: "Calendar access status")
         }
     }
 }

@@ -1,7 +1,10 @@
 import SwiftUI
 
 struct AppearancePreview: View {
+    enum Content { case panel, calendar }
+
     let prefs: PreferencesStore
+    var content: Content = .panel
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private var previewMetrics: SizeMetrics {
@@ -19,7 +22,11 @@ struct AppearancePreview: View {
         sampleDay.date(in: calendar).addingTimeInterval(9 * 3600)
     }
 
-    private var previewWeek: [CalendarDate] {
+    private var previewDates: [CalendarDate] {
+        if content == .calendar {
+            return monthGridDates(monthDate: Self.sampleDay, weekStartWeekday: prefs.weekStartWeekday,
+                                  numRows: prefs.calendarRowCount)
+        }
         // The 29th is always in the fifth row, whichever weekday starts the grid.
         let dates = monthGridDates(monthDate: Self.sampleDay, weekStartWeekday: prefs.weekStartWeekday, numRows: 5)
         return Array(dates.suffix(7))
@@ -47,11 +54,11 @@ struct AppearancePreview: View {
                     .font(.subheadline)
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
-            CalendarGridContent(prefs: prefs, metrics: previewMetrics, gridDates: previewWeek,
-                                month: Self.sampleDay, selectedDate: Self.sampleDay, showsEventDots: prefs.showEventDots) { date, inMonth in
+            CalendarGridContent(prefs: prefs, metrics: previewMetrics, gridDates: previewDates,
+                                month: Self.sampleDay, selectedDate: Self.sampleDay, showsEventDots: prefs.showEventDots) { _, date, inMonth in
                 previewDayCell(date: date, inMonth: inMonth)
             }
-            if prefs.showsAgenda {
+            if content == .panel && prefs.showsAgenda {
                 previewEventRow
             }
         }
@@ -61,15 +68,20 @@ struct AppearancePreview: View {
         .panelBackground(style: previewBackgroundStyle, reduceTransparency: reduceTransparency)
         .allowsHitTesting(false)
         .accessibilityRepresentation {
-            Text(String(format: String(localized: "Panel preview, %@", bundle: .equinox,
-                                       comment: "Sample calendar panel and its displayed month"), month))
+            let format = content == .calendar
+                ? String(localized: "Calendar preview, %@", bundle: .equinox, comment: "Sample calendar grid and its month")
+                : String(localized: "Panel preview, %@", bundle: .equinox, comment: "Sample calendar panel and its month")
+            Text(String(format: format, month))
         }
     }
 
     private var previewEventRow: some View {
-        let meetingStart = Self.meetingStart(in: previewCalendar)
+        let calendar = previewCalendar
+        let meetingStart = Self.meetingStart(in: calendar)
+        let meetingEnd = meetingStart.addingTimeInterval(3600)
+        let previewTime = meetingStart.addingTimeInterval(45 * 60)
         return AgendaRowColumns(time: EquinoxFormatters.shortTime(meetingStart),
-                                subtitle: EquinoxFormatters.shortTime(meetingStart.addingTimeInterval(3600)),
+                                subtitle: EquinoxFormatters.shortTime(meetingEnd),
                                 metrics: previewMetrics, calendarColor: previewEventColor, isEmphasized: true) {
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
                 Text(String(localized: "Team standup", bundle: .equinox, comment: "Appearance preview sample event"))
@@ -81,7 +93,9 @@ struct AppearancePreview: View {
                     )
                     .lineLimit(1)
                 HStack(spacing: EquinoxDesign.spacingXS) {
-                    AgendaRelativeTimeLabel(text: EquinoxFormatters.relativeTimeDuringEvent(), isCurrent: true)
+                    if let remaining = EquinoxFormatters.timeRemaining(until: meetingEnd, from: previewTime, calendar: calendar) {
+                        EventRelativeTimeLabel(text: remaining, isCurrent: true)
+                    }
                     if prefs.showLocation {
                         Text(verbatim: "·")
                         Text(String(localized: "Google Meet", bundle: .equinox, comment: "Appearance preview meeting location"))
@@ -112,7 +126,7 @@ struct AppearancePreview: View {
             metrics: previewMetrics,
             calendar: previewCalendar,
             onSelect: {},
-            onDoubleClick: {}
+            onOpenEvent: { _ in }
         )
     }
 }

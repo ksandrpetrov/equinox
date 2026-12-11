@@ -40,6 +40,18 @@ struct RecurrenceDraft: Sendable, Equatable {
 }
 
 struct NewEventDraft: Sendable, Equatable {
+    enum Start: Sendable, Equatable {
+        case allDay(CalendarDate)
+        case timed(Date)
+
+        func day(in calendar: Calendar) -> CalendarDate {
+            switch self {
+            case .allDay(let day): day
+            case .timed(let instant): CalendarDate(date: instant, calendar: calendar)
+            }
+        }
+    }
+
     var title: String
     var location: String
     var url: URL?
@@ -51,6 +63,10 @@ struct NewEventDraft: Sendable, Equatable {
     var recurrence: RecurrenceDraft?
     /// Relative alarm offset in seconds (negative = before start). `nil` = no alert.
     var alertOffset: TimeInterval?
+
+    func start(in calendar: Calendar) -> Start {
+        isAllDay ? .allDay(CalendarDate(date: startDate, calendar: calendar)) : .timed(startDate)
+    }
 
     func validate(calendar: Calendar = .equinoxGregorian()) throws {
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
