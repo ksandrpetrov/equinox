@@ -4,6 +4,7 @@ struct DayCellView: View {
     let date: CalendarDate
     let isToday: Bool
     let isSelected: Bool
+    var showsInspectedEvent = false
     var isKeyboardFocused = false
     var selectionNamespace: Namespace.ID?
     let isInCurrentMonth: Bool
@@ -31,11 +32,19 @@ struct DayCellView: View {
             values.append(String(localized: "Selected", bundle: .equinox, comment: "Day cell accessibility"))
         }
         if let eventCount { values.append(EquinoxFormatters.eventCount(eventCount)) }
+        if showsInspectedEvent {
+            values.append(String(localized: "Date of the open event", bundle: .equinox, comment: "Calendar day included in the event shown in the inspector"))
+        }
         return values.joined(separator: ", ")
     }
 
     private var showsMonthStart: Bool {
         showMonthBoundaries && !isInCurrentMonth && date.day == 1 && date.isValid
+    }
+
+    private var hoverColor: Color {
+        guard isHovered, !isSelected else { return .clear }
+        return showsInspectedEvent ? EquinoxDesign.ColorToken.interactionSubtle : EquinoxDesign.ColorToken.interactionHover
     }
 
     private var eventPreview: String? {
@@ -70,7 +79,7 @@ struct DayCellView: View {
             )
             .background {
                 RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
-                    .fill(isHovered && !isSelected ? EquinoxDesign.ColorToken.interactionHover : .clear)
+                    .fill(hoverColor)
             }
             .overlay {
                 if isKeyboardFocused {
@@ -110,6 +119,34 @@ struct DayCellView: View {
     }
 }
 
+/// Join adjacent cells within one week, keeping the event markers on the panel surface.
+struct InspectedEventHighlight: View {
+    let joinsPrevious: Bool
+    let joinsNext: Bool
+    let isSelected: Bool
+    let metrics: SizeMetrics
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        if !isSelected || joinsPrevious || joinsNext {
+            let stroke = contrast == .increased ? EquinoxDesign.focusStrokeWidth : EquinoxDesign.selectionStrokeWidth
+            let leading = joinsPrevious ? 0 : metrics.cellRadius
+            let trailing = joinsNext ? 0 : metrics.cellRadius
+            // End the outline under the selection to avoid a second contour around it.
+            let capInset = isSelected ? metrics.cellSize / 2 : EquinoxDesign.spacingMicro
+            UnevenRoundedRectangle(topLeadingRadius: leading, bottomLeadingRadius: leading,
+                                   bottomTrailingRadius: trailing, topTrailingRadius: trailing)
+                .fill(EquinoxDesign.ColorToken.actionTint)
+                .strokeBorder(EquinoxDesign.ColorToken.actionText, lineWidth: stroke)
+                .padding(.leading, joinsPrevious ? -stroke : capInset)
+                .padding(.trailing, joinsNext ? -stroke : capInset)
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
 /// Both calendar grids use the same day numeral, selection shape and event markers.
 struct CalendarDayLabel: View {
     let date: CalendarDate
@@ -127,6 +164,8 @@ struct CalendarDayLabel: View {
 
     var body: some View {
         let numeralHeight = metrics.cellSize - (dotColors == nil ? 0 : EquinoxDesign.eventMarkerRowHeight)
+        // A two-digit day needs side insets even when the marker row shortens the highlight.
+        let todayWidth = max(numeralHeight, 2 * metrics.fontSize)
         VStack(spacing: 0) {
             dayLabel
                 .foregroundStyle(textColor)
@@ -134,7 +173,7 @@ struct CalendarDayLabel: View {
                 .frame(height: numeralHeight)
                 .background {
                     dayHighlight
-                        .frame(width: isToday && !showsMonthStart ? numeralHeight : nil)
+                        .frame(width: isToday && !showsMonthStart ? todayWidth : nil)
                 }
             if dotColors != nil {
                 // Keep the calendar colors on the panel surface, including on the selected day.

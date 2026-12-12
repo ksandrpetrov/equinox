@@ -84,17 +84,12 @@ struct PanelStateOverlay: View {
         let title = hasCalendars
             ? String(localized: "All calendars are hidden", bundle: .equinox, comment: "The Equinox visibility filter hides every calendar")
             : String(localized: "No calendars available", bundle: .equinox, comment: "Calendar settings empty state")
-        let heading = Label {
-            Text(title)
-        } icon: {
-            Image(systemName: hasCalendars ? "eye.slash" : "calendar")
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .accessibilityHidden(true)
-        }
-        .font(.headline)
-        .accessibilityAddTraits(.isHeader)
+        let heading = Text(title)
+            .font(.headline)
+            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            .accessibilityAddTraits(.isHeader)
 
-        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+        return CalendarNotice(symbol: hasCalendars ? "eye.slash" : "calendar") {
             if hasCalendars {
                 CalendarNoticeActionRow {
                     heading

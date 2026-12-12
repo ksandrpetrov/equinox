@@ -1,4 +1,5 @@
 import Foundation
+import UniformTypeIdentifiers
 
 /// Presentation of meeting links, locations and related event pages.
 enum JoinURLPresentation {
@@ -111,6 +112,18 @@ enum JoinURLPresentation {
 
     static func linkTitle(for url: URL) -> String {
         url.host() == nil ? url.absoluteString : url.formatted(.url.scheme(.never).port(.always).path(.always))
+    }
+
+    /// Only use a filename supplied by the path. Query items may contain credentials or tracking data.
+    static func documentLabel(for url: URL) -> (name: String, host: String)? {
+        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http",
+              let host = url.host(), !host.isEmpty, !url.hasDirectoryPath, !url.pathExtension.isEmpty,
+              let type = UTType(filenameExtension: url.pathExtension),
+              type.conforms(to: .compositeContent) || type.conforms(to: .image) || type.conforms(to: .rtf)
+                  || (type.conforms(to: .plainText) && !type.conforms(to: .sourceCode)) else { return nil }
+        let name = url.lastPathComponent
+        guard !name.contains("/"), name.rangeOfCharacter(from: .controlCharacters) == nil else { return nil }
+        return (name, url.formatted(.url.scheme(.never).port(.always).path(.never)))
     }
 
     static func supplementalEventURL(eventURL: URL?, sourceJoinURL: URL?, locationURL: URL? = nil) -> URL? {

@@ -297,6 +297,18 @@ final class JoinURLDetectionTests: XCTestCase {
         XCTAssertEqual(URLComponents(url: encoded, resolvingAgainstBaseURL: false)?.queryItems?.first?.value, literal)
     }
 
+    func testDocumentLabelsUseTheFilenameAndSourceButNeverQueryItems() throws {
+        let link = try XCTUnwrap(URL(string: "https://studio.example.com:8443/print/Part%202.PDF?filename=other.pdf#page=5"))
+        let document = try XCTUnwrap(JoinURLPresentation.documentLabel(for: link))
+        XCTAssertEqual(document.name, "Part 2.PDF")
+        XCTAssertEqual(document.host, "studio.example.com:8443")
+        for value in ["https://example.com/agenda?file=part.pdf", "https://example.com/index.html",
+                      "https://example.com/report.pdf/", "https://example.com/part%2Fpage.pdf",
+                      "https://example.com/line%0Abreak.pdf", "file:///tmp/plan.pdf"] {
+            XCTAssertNil(JoinURLPresentation.documentLabel(for: try XCTUnwrap(URL(string: value))), value)
+        }
+    }
+
     func testSupplementalEventURLHidesMeetingURLButKeepsIndependentLink() {
         let joinURL = URL(string: "https://zoom.us/j/123456789")!
         let documentURL = URL(string: "https://example.com/agenda")!

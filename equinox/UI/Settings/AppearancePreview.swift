@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct AppearancePreview: View {
-    enum Content { case panel, calendar }
+    enum Content { case panel, calendar, agenda }
 
     let prefs: PreferencesStore
     var content: Content = .panel
@@ -54,12 +54,15 @@ struct AppearancePreview: View {
                     .font(.subheadline)
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
-            CalendarGridContent(prefs: prefs, metrics: previewMetrics, gridDates: previewDates,
-                                month: Self.sampleDay, selectedDate: Self.sampleDay, showsEventDots: prefs.showEventDots) { _, date, inMonth in
-                previewDayCell(date: date, inMonth: inMonth)
+            if content != .agenda {
+                CalendarGridContent(prefs: prefs, metrics: previewMetrics, gridDates: previewDates,
+                                    month: Self.sampleDay, selectedDate: Self.sampleDay, today: Self.sampleDay,
+                                    showsEventDots: prefs.showEventDots) { _, date, inMonth in
+                    previewDayCell(date: date, inMonth: inMonth)
+                }
             }
-            if content == .panel && prefs.showsAgenda {
-                previewEventRow
+            if content != .calendar && prefs.showsAgenda {
+                previewAgenda
             }
         }
         .padding(.horizontal, EquinoxDesign.panelPadding)
@@ -68,47 +71,87 @@ struct AppearancePreview: View {
         .panelBackground(style: previewBackgroundStyle, reduceTransparency: reduceTransparency)
         .allowsHitTesting(false)
         .accessibilityRepresentation {
-            let format = content == .calendar
-                ? String(localized: "Calendar preview, %@", bundle: .equinox, comment: "Sample calendar grid and its month")
-                : String(localized: "Panel preview, %@", bundle: .equinox, comment: "Sample calendar panel and its month")
-            Text(String(format: format, month))
+            Text(String(format: previewLabel, month))
         }
     }
 
-    private var previewEventRow: some View {
+    private var previewLabel: String {
+        switch content {
+        case .calendar: String(localized: "Calendar preview, %@", bundle: .equinox, comment: "Sample calendar grid and its month")
+        case .panel: String(localized: "Panel preview, %@", bundle: .equinox, comment: "Sample calendar panel and its month")
+        case .agenda: String(localized: "Agenda preview, %@", bundle: .equinox, comment: "Sample agenda and its month")
+        }
+    }
+
+    private var previewAgenda: some View {
         let calendar = previewCalendar
         let meetingStart = Self.meetingStart(in: calendar)
-        let meetingEnd = meetingStart.addingTimeInterval(3600)
-        let previewTime = meetingStart.addingTimeInterval(45 * 60)
-        return AgendaRowColumns(time: EquinoxFormatters.shortTime(meetingStart),
-                                subtitle: EquinoxFormatters.shortTime(meetingEnd),
-                                metrics: previewMetrics, calendarColor: previewEventColor, isEmphasized: true) {
+        let now = meetingStart.addingTimeInterval(45 * 60)
+        // Model a compact screen so the preview fits the minimum settings window.
+        let height = AgendaLayout.agendaHeight(maxHeight: PanelAgendaLayout.agendaMaxHeightFallback,
+                                                heightRatio: prefs.agendaHeightRatio)
+        return VStack(spacing: 0) {
+            if content == .agenda {
+                AgendaSectionHeader(date: Self.sampleDay, calendar: calendar, now: now, metrics: previewMetrics,
+                                    eventCount: 1, isSelected: true, showsCurrentTime: true,
+                                    verticalPadding: EquinoxDesign.spacingXS)
+            }
+            previewEventRow(start: meetingStart, now: now,
+                            title: String(localized: "Team standup", bundle: .equinox, comment: "Appearance preview sample event"),
+                            location: String(localized: "Google Meet", bundle: .equinox, comment: "Appearance preview meeting location"))
+            if content == .agenda {
+                if prefs.showDaysWithNoEvents {
+                    SettingsDivider().padding(.horizontal, EquinoxDesign.spacingSM)
+                    AgendaSectionHeader(date: Self.sampleDay.addingDays(1), calendar: calendar, now: now, metrics: previewMetrics,
+                                        eventCount: 0, isSelected: false,
+                                        emptyStatus: String(localized: "No events", bundle: .equinox, comment: "Agenda empty day"))
+                }
+                let nextDay = Self.sampleDay.addingDays(2)
+                SettingsDivider().padding(.horizontal, EquinoxDesign.spacingSM)
+                AgendaSectionHeader(date: nextDay, calendar: calendar, now: now, metrics: previewMetrics,
+                                    eventCount: 1, isSelected: false)
+                // When the empty day is visible, reveal lunch only once the entire row fits.
+                ViewThatFits(in: .vertical) {
+                    previewEventRow(start: nextDay.date(in: calendar).addingTimeInterval(13 * 3600), now: now,
+                                    title: String(localized: "Lunch with Anna", bundle: .equinox, comment: "Sample agenda event"),
+                                    location: String(localized: "Park Café", bundle: .equinox, comment: "Sample event location"))
+                    Color.clear.frame(height: 0)
+                }
+            }
+        }
+        .frame(height: content == .agenda ? height : nil, alignment: .top)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(EquinoxDesign.ColorToken.surfaceRaised)
+        .clipShape(RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
+    }
+
+    private func previewEventRow(start: Date, now: Date, title: String, location: String) -> some View {
+        let end = start.addingTimeInterval(3600)
+        let current = start <= now && now < end
+        return AgendaRowColumns(time: EquinoxFormatters.shortTime(start),
+                                subtitle: EquinoxFormatters.shortTime(end),
+                                metrics: previewMetrics, calendarColor: previewEventColor, isEmphasized: current) {
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                Text(String(localized: "Team standup", bundle: .equinox, comment: "Appearance preview sample event"))
-                    .font(
-                        EquinoxDesign.agendaEventTitleFont(
-                            size: previewMetrics.agendaEventTitleFontSize,
-                            emphasized: true
-                        )
-                    )
+                Text(verbatim: title)
+                    .font(EquinoxDesign.agendaEventTitleFont(size: previewMetrics.agendaEventTitleFontSize, emphasized: current))
                     .lineLimit(1)
                 HStack(spacing: EquinoxDesign.spacingXS) {
-                    if let remaining = EquinoxFormatters.timeRemaining(until: meetingEnd, from: previewTime, calendar: calendar) {
+                    if current, let remaining = EquinoxFormatters.timeRemaining(until: end, from: now, calendar: previewCalendar) {
                         EventRelativeTimeLabel(text: remaining, isCurrent: true)
+                        if prefs.showLocation { Text(verbatim: "·") }
                     }
                     if prefs.showLocation {
-                        Text(verbatim: "·")
-                        Text(String(localized: "Google Meet", bundle: .equinox, comment: "Appearance preview meeting location"))
+                        Text(verbatim: location)
                     }
                 }
                 .font(EquinoxDesign.agendaEventMetaFont(size: previewMetrics.agendaEventMetaFontSize))
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
         }
-        .equinoxCard(style: .activeTimeline)
-        .padding(EquinoxDesign.spacingXS)
-        .background(EquinoxDesign.ColorToken.surfaceRaised,
-                    in: RoundedRectangle(cornerRadius: EquinoxDesign.cardRadius, style: .continuous))
+        .equinoxCard(style: current ? .activeTimeline : .timeline, cornerRadius: EquinoxDesign.radiusSM)
+        .padding(.horizontal, EquinoxDesign.spacingXS)
+        .padding(.vertical, content == .panel ? EquinoxDesign.spacingXS : 0)
+        .padding(.bottom, content == .agenda && current ? EquinoxDesign.spacingXS : 0)
         .fixedSize(horizontal: false, vertical: true)
     }
 

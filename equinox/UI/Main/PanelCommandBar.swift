@@ -74,7 +74,7 @@ struct PanelCommandBar: View {
                     Button(String(localized: "Keyboard Shortcuts…", bundle: .equinox, comment: "Open the keyboard shortcut reference and recorder")) {
                         SettingsActivationHandler.openSettings(appState: appState, initialTab: .shortcuts)
                     }
-                    Button(String(localized: "Preferences", bundle: .equinox, comment: "")) {
+                    Button(String(localized: "Settings…", bundle: .equinox, comment: "Open the settings window")) {
                         SettingsActivationHandler.openSettings(appState: appState)
                     }
                     .keyboardShortcut(",", modifiers: .command)
@@ -381,8 +381,10 @@ private struct PanelDateNavigator: View {
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                monthButton(-1, symbol: "chevron.left", title: String(localized: "Previous month", bundle: .equinox, comment: ""))
-                monthButton(1, symbol: "chevron.right", title: String(localized: "Next month", bundle: .equinox, comment: ""))
+                CalendarMonthButtons(metrics: metrics, canGoBack: day.addingMonths(-1).isValid,
+                                     canGoForward: day.addingMonths(1).isValid) { offset in
+                    date = day.addingMonthsPreservingDay(offset).date(in: calendar)
+                }
             }
             dayGrid
             Divider()
@@ -397,7 +399,7 @@ private struct PanelDateNavigator: View {
                     .onKeyPress(keys: [.return], action: confirmDate)
             }
             if appState.preferences.showsAgenda && appState.events.calendarAccessStatus.isAuthorized && appState.events.hasSelectedCalendars {
-                schedulePreview
+                DateNavigatorSchedulePreview(appState: appState, day: day)
             }
         }
     }
@@ -405,20 +407,14 @@ private struct PanelDateNavigator: View {
     private var selectedDayLabel: some View {
         let fullDate = EquinoxFormatters.fullDate(day, locale: locale)
         let relative = EquinoxFormatters.relativeDayLabel(day, now: appState.events.currentTime, calendar: appState.displayCalendar)
-        let weekday = EquinoxFormatters.agendaWeekday(day, locale: locale,
-                                                      capitalization: relative == nil ? .beginningOfSentence : .middleOfSentence)
-        let title = relative.map { "\($0), \(weekday)" } ?? fullDate
-        return ViewThatFits(in: .horizontal) {
-            Text(verbatim: title).fixedSize()
-            Text(verbatim: relative ?? weekday)
-        }
-        .font(.callout)
-        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-        .lineLimit(1)
-        .help(fullDate)
-        .accessibilityRepresentation {
-            Text(verbatim: [relative, fullDate].compactMap { $0 }.joined(separator: ". "))
-        }
+        return AgendaDayTitle(date: day, locale: locale, relative: relative)
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .lineLimit(1)
+            .help(fullDate)
+            .accessibilityRepresentation {
+                Text(verbatim: [relative, fullDate].compactMap { $0 }.joined(separator: ". "))
+            }
     }
 
     private func stageDay(_ choice: CalendarDate) {
@@ -433,63 +429,14 @@ private struct PanelDateNavigator: View {
         return .handled
     }
 
-    private func monthButton(_ offset: Int, symbol: String, title: String) -> some View {
-        let destination = day.addingMonthsPreservingDay(offset)
-        return PanelIconButton(symbol: symbol, help: title, buttonSize: metrics.toolbarButtonSize) {
-            date = destination.date(in: calendar)
-        }
-        .disabled(!destination.isValid)
-    }
-
-    private var schedulePreview: some View {
-        let events = appState.events.knownEvents(for: day)
-        let entries = events ?? []
-        let displayCalendar = appState.displayCalendar
-        let schedule = day == today ? TodaySchedule(events: entries, now: appState.events.currentTime, calendar: displayCalendar) : nil
-        let index = schedule?.indices.first ?? entries.indices.first
-        let preview = index.map { EquinoxFormatters.dayEventPreview(entries[$0], calendar: displayCalendar) }
-        let timing = index.flatMap { schedule?.subtitles[$0] }
-        let count = entries.count > 1 ? EquinoxFormatters.eventCount(entries.count) : nil
-        let title = if let preview {
-            preview.title
-        } else if events != nil {
-            String(localized: "No events", bundle: .equinox, comment: "A loaded day with no events")
-        } else if appState.events.lastFetchError != nil {
-            String(localized: "Events unavailable", bundle: .equinox, comment: "The last calendar refresh failed")
-        } else {
-            String(localized: "Schedule not loaded", bundle: .equinox, comment: "Previewing a date outside the loaded schedule")
-        }
-        let description = [count, preview?.time, title, timing].compactMap { $0 }.joined(separator: ", ")
-        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-            Text(verbatim: title)
-                .font(.callout.weight(preview == nil ? .regular : .semibold))
-                .foregroundStyle(preview == nil ? EquinoxDesign.ColorToken.textSecondary : .primary)
-                .lineLimit(1)
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
-                Text(verbatim: preview?.time ?? "")
-                    .monospacedDigit()
-                    .lineLimit(1, reservesSpace: true)
-                if let timing { Text(verbatim: "· \(timing)") }
-                Spacer(minLength: 0)
-                if let count { Text(verbatim: count) }
-            }
-            .font(.subheadline)
-            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            .lineLimit(1)
-        }
-        .help(description)
-        .accessibilityElement(children: .ignore)
-        .accessibilityAddTraits(.isStaticText)
-        .accessibilityLabel(String(localized: "Agenda", bundle: .equinox, comment: "Schedule for the previewed day"))
-        .accessibilityValue(description)
-    }
-
     private var dayGrid: some View {
         let start = calendar.firstWeekday - 1
         let selectedDay = day
         let showsDots = appState.showsCalendarEventDots
         let dates = monthGridDates(monthDate: selectedDay, weekStartWeekday: start, numRows: 6)
-        return CalendarPickerGrid(dates: dates, calendar: calendar, weekStartWeekday: start, metrics: metrics) { choice in
+        return CalendarPickerGrid(dates: dates, calendar: calendar, weekStartWeekday: start,
+                                  highlightedDate: selectedDay, today: today, metrics: metrics,
+                                  guides: CalendarGridGuides(preferences: appState.preferences, weekStartWeekday: start)) { choice in
             let selected = choice == selectedDay
             let events = appState.events.knownEvents(for: choice)
             let dots: [Color]? = showsDots ? DayEvent.makeSwiftUIDotColors(for: events ?? []) ?? [] : nil
@@ -535,6 +482,91 @@ private struct PanelDateNavigator: View {
             return .handled
         }
         .onKeyPress(keys: [.return], action: confirmDate)
+    }
+}
+
+struct DateNavigatorSchedulePreview: View {
+    let appState: AppState
+    let day: CalendarDate
+
+    var body: some View {
+        let events = appState.events.knownEvents(for: day)
+        let entries = events ?? []
+        let calendar = appState.displayCalendar
+        let now = appState.events.currentTime
+        let schedule = day == appState.events.todayDate ? TodaySchedule(events: entries, now: now, calendar: calendar) : nil
+        let index = schedule?.indices.first ?? entries.indices.first
+        let event = index.map { entries[$0] }
+        let timing = index.flatMap { schedule?.subtitles[$0] }
+        let count = entries.count > 1 ? EquinoxFormatters.eventCount(entries.count) : nil
+        let preview = event.map { EquinoxFormatters.dayEventPreview($0, calendar: calendar) }
+        let time = if let event, timing == nil, !event.displaysAsAllDay, calendar.isSameCivilDay(event.startDate, event.endDate) {
+            EquinoxFormatters.timeRange(from: event.startDate, to: event.endDate, timeZone: calendar.timeZone)
+        } else {
+            preview?.time
+        }
+        let source = event.flatMap { item in
+            EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)[item.calendarIdentifier]
+                ?? item.calendarTitle
+        }
+        let title = preview?.title ?? emptyMessage(loaded: events != nil)
+        let description = [count, time, title, timing, source].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
+
+        // Reserve two lines of title and one of timing so keyboard navigation never moves the buttons.
+        return ZStack(alignment: .leading) {
+            VStack(spacing: EquinoxDesign.spacingMicro) {
+                Text(verbatim: " ").font(.callout.weight(.semibold)).lineLimit(2, reservesSpace: true)
+                Text(verbatim: " ").font(.subheadline)
+            }.hidden()
+            if let event, let time {
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+                    Text(verbatim: title)
+                        .font(.callout.weight(.semibold))
+                        .strikethrough(event.participationStatus == .declined)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    let metadata = HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                        Text(verbatim: time).monospacedDigit()
+                        if let timing {
+                            EventRelativeTimeLabel(text: timing, isCurrent: event.slotStartDate <= now)
+                        }
+                        Spacer(minLength: 0)
+                        if let count { Text(verbatim: count) }
+                    }
+                    ViewThatFits(in: .horizontal) {
+                        metadata
+                        metadata.fontWidth(.condensed)
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .lineLimit(1)
+                }
+                .padding(.leading, EquinoxDesign.EventStripe.width + EquinoxDesign.spacingSM)
+                .overlay(alignment: .leading) {
+                    EventStripeView(color: event.swiftUIColor, verticalPadding: EquinoxDesign.spacingMicro)
+                }
+            } else {
+                Text(verbatim: title)
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .help(description)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel(String(localized: "Agenda", bundle: .equinox, comment: "Schedule for the previewed day"))
+        .accessibilityValue(description)
+    }
+
+    private func emptyMessage(loaded: Bool) -> String {
+        if loaded {
+            return String(localized: "No events", bundle: .equinox, comment: "A loaded day with no events")
+        }
+        if appState.events.lastFetchError != nil {
+            return String(localized: "Events unavailable", bundle: .equinox, comment: "The last calendar refresh failed")
+        }
+        return String(localized: "Schedule not loaded", bundle: .equinox, comment: "Previewing a date outside the loaded schedule")
     }
 }
 

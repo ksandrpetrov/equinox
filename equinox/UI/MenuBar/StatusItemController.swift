@@ -119,7 +119,7 @@ final class StatusItemController: NSObject {
 
     static func configureAccessibility(for button: NSButton) {
         let help = String(
-            localized: "Click to show or hide Equinox. Right-click for Preferences and Quit.",
+            localized: "Click to show or hide Equinox. Right-click for Settings and Quit.",
             bundle: .equinox, comment: "Menu bar status item accessibility help and tooltip"
         )
         button.setAccessibilityLabel(
@@ -154,7 +154,7 @@ final class StatusItemController: NSObject {
     func makeStatusMenu() -> NSMenu {
         let menu = NSMenu()
         let preferences = NSMenuItem(
-            title: String(localized: "Preferences", bundle: .equinox, comment: ""),
+            title: String(localized: "Settings…", bundle: .equinox, comment: "Open the settings window"),
             action: #selector(openSettings), keyEquivalent: ","
         )
         preferences.target = self

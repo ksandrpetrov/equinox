@@ -30,7 +30,7 @@ enum SettingsActivationHandler {
         let existing = NSApp.windows.first { $0.identifier?.rawValue == windowIdentifier }
         let hasOpenWindow = existing.map { $0.isVisible || $0.isMiniaturized } ?? false
         if initialTab != nil || !hasOpenWindow {
-            appState.panel.settingsTab = initialTab ?? .general
+            appState.panel.settingsTab = initialTab ?? appState.panel.settingsTab ?? .general
             appState.panel.settingsSearchText = ""
         }
         if initialTab == .calendars { appState.panel.calendarListPresentationID = UUID() }

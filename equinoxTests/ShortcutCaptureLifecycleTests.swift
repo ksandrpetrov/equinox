@@ -125,7 +125,7 @@ final class ShortcutCaptureLifecycleTests: XCTestCase {
         ]
         let switchedLayout = KeyboardShortcuts.Shortcut(.b, modifiers: .command)
         XCTAssertEqual(ShortcutReference.commandTitle(for: switchedLayout, commandCharacter: ","),
-                       String(localized: "Preferences", bundle: .equinox))
+                       String(localized: "Settings", bundle: .equinox))
         for (name, keyCode, modifiers, commitCount, expectedShortcut, rejected) in cases {
             KeyboardShortcuts.isEnabled = true
             let window = NSWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)

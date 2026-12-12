@@ -60,6 +60,7 @@ struct ShortcutsSettingsTab: View {
     private func shortcutSection(_ title: String, rows: [ShortcutReference]) -> some View {
         SettingsSection(title) {
             ForEach(rows) { row in
+                if row.id != rows.first?.id { SettingsDivider() }
                 HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingMD) {
                     Text(row.title)
                         .fixedSize(horizontal: false, vertical: true)
@@ -69,7 +70,7 @@ struct ShortcutsSettingsTab: View {
                         .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                         .fixedSize()
                 }
-                .padding(.vertical, EquinoxDesign.spacingXS)
+                .padding(.vertical, EquinoxDesign.spacingXS + EquinoxDesign.spacingMicro)
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(Text(verbatim: "\(row.title), \(row.spokenKeys)"))
             }
@@ -104,7 +105,7 @@ struct ShortcutReference: Identifiable {
             ShortcutReference(String(localized: "Go to Date", bundle: .equinox, comment: "Calendar date navigator title"),
                               "⇧⌘T", spoken: String(localized: "Shift, Command and T", bundle: .equinox, comment: "Spoken date navigator shortcut")),
             ShortcutReference(String(localized: "Pin or unpin the panel", bundle: .equinox, comment: "Toggle panel pinning"), "P", keyword: "Pin Equinox"),
-            ShortcutReference(String(localized: "Preferences", bundle: .equinox, comment: "Open settings"), "⌘,",
+            ShortcutReference(String(localized: "Settings", bundle: .equinox, comment: "Open settings"), "⌘,",
                               spoken: String(localized: "Command and comma", bundle: .equinox, comment: "Spoken settings shortcut"), keyword: "Preferences")
         ]
     }

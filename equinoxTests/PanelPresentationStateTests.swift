@@ -421,7 +421,7 @@ final class PanelPresentationStateTests: XCTestCase {
             String(localized: "Equinox calendar", bundle: .equinox, comment: "Menu bar status item accessibility label")
         )
         let expectedHelp = String(
-            localized: "Click to show or hide Equinox. Right-click for Preferences and Quit.",
+            localized: "Click to show or hide Equinox. Right-click for Settings and Quit.",
             bundle: .equinox, comment: "Menu bar status item accessibility help and tooltip"
         )
         XCTAssertEqual(button.accessibilityHelp(), expectedHelp)
@@ -448,7 +448,7 @@ final class PanelPresentationStateTests: XCTestCase {
         XCTAssertFalse(context.appState.panel.isPanelVisible)
 
         let preferences = try XCTUnwrap(menu.item(withTitle:
-            String(localized: "Preferences", bundle: .equinox, comment: "")))
+            String(localized: "Settings…", bundle: .equinox, comment: "")))
         XCTAssertTrue(preferences.isEnabled)
         XCTAssertTrue(preferences.target === controller)
         XCTAssertTrue(controller.responds(to: try XCTUnwrap(preferences.action)))

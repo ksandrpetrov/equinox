@@ -53,7 +53,7 @@ struct NewEventSheet: View {
     var body: some View {
         let dates = normalizedDates
         let repeatEndIsSkipped = dates != nil && hasSkippedRecurrenceEnd
-        let saveDisabled = draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let saveDisabled = needsTitle
             || selectedCalendarIdentifier == nil || dates == nil || repeatEndIsSkipped || isSaving
         EventDrawerScaffold(
             metrics: metrics,
@@ -100,8 +100,14 @@ struct NewEventSheet: View {
                     .padding(.horizontal, EquinoxDesign.spacingMD)
                     .padding(.top, EquinoxDesign.spacingSM)
                 }
-                formContent(dates: dates, repeatEndIsSkipped: repeatEndIsSkipped)
-                    .disabled(isSaving)
+                ScrollViewReader { scroll in
+                    formContent(dates: dates, repeatEndIsSkipped: repeatEndIsSkipped)
+                        .disabled(isSaving)
+                        .onChange(of: draft.isDetailsExpanded) { _, expanded in
+                            // Reveal the last group with the form's own bottom inset above the action bar.
+                            if expanded { scroll.scrollTo(Field.notes, anchor: .top) }
+                        }
+                }
             }
         }
         .onAppear {
@@ -119,6 +125,10 @@ struct NewEventSheet: View {
         }
     }
 
+    private var needsTitle: Bool {
+        draft.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func formContent(dates: (start: Date, end: Date)?, repeatEndIsSkipped: Bool) -> some View {
         let offsets = draft.isAllDay ? nil : dates.flatMap {
             EquinoxFormatters.clockChangeOffsets(from: $0.start, to: $0.end, timeZone: appState.calendar.timeZone)
@@ -126,12 +136,15 @@ struct NewEventSheet: View {
         return Form {
             Section {
                 let title = String(localized: "Event title", bundle: .equinox, comment: "Title field in the new event form")
+                let titleHint = String(localized: "Enter a title to add this event.", bundle: .equinox,
+                                       comment: "The event title is required")
                 TextField(title, text: $draft.title, prompt: Text(title).foregroundColor(EquinoxDesign.ColorToken.textSecondary))
                     .labelsHidden()
                     .multilineTextAlignment(.leading)
                     .font(.title3.weight(.medium))
                     .focused($focusedField, equals: .title)
-                    .help(draft.title.isEmpty ? title : draft.title)
+                    .accessibilityHint(needsTitle ? titleHint : "")
+                    .help(needsTitle ? titleHint : draft.title)
 
                 calendarDestination
             }
@@ -156,6 +169,7 @@ struct NewEventSheet: View {
                         fieldError(dateValidationMessage)
                     }
                 }
+                durationControl(dates: dates)
                 Picker(String(localized: "Repeat", bundle: .equinox, comment: ""), selection: $draft.recurrenceIndex) {
                     ForEach(recurrenceOptions.indices, id: \.self) { i in
                         Text(recurrenceOptions[i]).tag(i)
@@ -184,15 +198,9 @@ struct NewEventSheet: View {
                         Text(regularAlerts[i]).tag(i)
                     }
                 }
-            } header: {
-                HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-                    Text(String(localized: "Date & Time", bundle: .equinox, comment: ""))
-                    Spacer(minLength: 0)
-                    durationControl(dates: dates)
-                }
             }
 
-            optionalDetails
+            optionalDetails.id(Field.notes)
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
@@ -211,11 +219,11 @@ struct NewEventSheet: View {
             .filter(limits.contains)
         if ends.isEmpty {
             if let duration {
-                Text(verbatim: duration)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                    .accessibilityLabel(label)
-                    .accessibilityValue(duration)
+                LabeledContent(label) {
+                    Text(verbatim: duration)
+                        .monospacedDigit()
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                }
             }
         } else {
             // Read the selection that belongs to these menu items. Switching to
@@ -226,7 +234,7 @@ struct NewEventSheet: View {
             })) {
                 if !ends.contains(selectedEnd) {
                     // Keep a manually entered duration selected, including when restoring a draft.
-                    Text(verbatim: duration ?? String(localized: "Choose duration", bundle: .equinox,
+                    Text(verbatim: duration ?? String(localized: "Choose…", bundle: .equinox,
                                                       comment: "Duration picker when the end is at or before the start"))
                         .tag(selectedEnd)
                         .selectionDisabled(duration == nil)
@@ -238,63 +246,102 @@ struct NewEventSheet: View {
                     }
                 }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .controlSize(.regular)
-            .fixedSize()
-            .help(label)
         }
     }
 
     private var optionalDetails: some View {
-        let notesLabel = String(localized: "Notes", bundle: .equinox, comment: "")
-        let detailsTitle = String(localized: "Location, Link & Notes", bundle: .equinox, comment: "Optional event details")
-        let summary = draft.isDetailsExpanded ? "" : [draft.location, draft.urlString, draft.notes]
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }.joined(separator: " · ")
+        let title = String(localized: "Location, Link & Notes", bundle: .equinox, comment: "Optional event details")
+        let location = String(localized: "Location", bundle: .equinox, comment: "")
+        let link = String(localized: "Link", bundle: .equinox, comment: "Event link field")
+        let room = String(localized: "Room or address", bundle: .equinox, comment: "Event location prompt")
         return DisclosureGroup(isExpanded: $draft.isDetailsExpanded) {
-            TextField(String(localized: "Location", bundle: .equinox, comment: ""), text: $draft.location)
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                TextField(String(localized: "Link", bundle: .equinox, comment: "Event link field"), text: $draft.urlString,
-                          prompt: Text(verbatim: "https://…"))
-                    .textContentType(.URL)
-                    .autocorrectionDisabled()
-                    .focused($focusedField, equals: .link)
-                if didSubmitInvalidLink, case let .failure(error) = validatedLink {
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+                Grid(alignment: .leading, horizontalSpacing: EquinoxDesign.spacingSM, verticalSpacing: EquinoxDesign.spacingSM) {
+                    GridRow(alignment: .firstTextBaseline) {
+                        Text(location).accessibilityHidden(true)
+                        TextField(location, text: $draft.location, prompt: Text(room))
+                            .help(draft.location.isEmpty ? room : draft.location)
+                    }
+                    GridRow(alignment: .firstTextBaseline) {
+                        Text(link).accessibilityHidden(true)
+                        TextField(link, text: $draft.urlString, prompt: Text(verbatim: "https://…"))
+                            .textContentType(.URL)
+                            .autocorrectionDisabled()
+                            .focused($focusedField, equals: .link)
+                            .help(draft.urlString.isEmpty ? "https://…" : draft.urlString)
+                    }
+                }
+                .textFieldStyle(.roundedBorder)
+                .labelsHidden()
+                if didSubmitInvalidLink || focusedField != .link, case let .failure(error) = validatedLink {
                     fieldError(error.localizedDescription)
                 }
+                notesEditor
             }
-            LabeledContent(notesLabel) {
-                // TextEditor scrolls internally. Size its viewport like the other form fields.
-                Text(verbatim: draft.notes)
-                    .lineLimit(3...6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .hidden()
-                    .accessibilityHidden(true)
-                    .overlay {
-                        TextEditor(text: $draft.notes)
-                            .scrollContentBackground(.hidden)
-                            .accessibilityLabel(notesLabel)
-                            .focused($focusedField, equals: .notes)
-                    }
-                    .font(.body)
-            }
+            .padding(.top, EquinoxDesign.spacingXS)
+            .multilineTextAlignment(.leading)
         } label: {
+            let summary = draft.isDetailsExpanded ? "" : detailsSummary(compact: false)
             VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                Text(detailsTitle)
+                Text(title)
                 if !summary.isEmpty {
-                    Text(verbatim: summary)
+                    Text(verbatim: detailsSummary(compact: true))
                         .font(.callout)
                         .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                        .lineLimit(1)
+                        .lineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { draft.isDetailsExpanded.toggle() }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(summary.isEmpty ? detailsTitle : [detailsTitle, summary].joined(separator: ", "))
+            .accessibilityLabel(summary.isEmpty ? title : [title, summary].joined(separator: ", "))
             .accessibilityAction { draft.isDetailsExpanded.toggle() }
+        }
+    }
+
+    private func detailsSummary(compact: Bool) -> String {
+        var link = draft.urlString
+        let notes = draft.notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        if compact, case let .success(url?) = validatedLink {
+            link = MeetingProviderRegistry.match(for: url)?.displayName ?? url.host() ?? link
+        }
+        let venue = [draft.location, link]
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        // The visible preview gets one line per subject. Keep the full values for accessibility.
+        let note = compact ? String(notes.prefix { !$0.isNewline }) : notes
+        return [venue, note].filter { !$0.isEmpty }.joined(separator: compact ? "\n" : " · ")
+    }
+
+    private var notesEditor: some View {
+        let label = String(localized: "Notes", bundle: .equinox, comment: "")
+        let prompt = String(localized: "Add notes", bundle: .equinox, comment: "Event notes prompt")
+        let shape = RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM, style: .continuous)
+        return VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+            Text(label).accessibilityHidden(true)
+            // Measure the text with the same leading inset as the native editor.
+            Text(verbatim: draft.notes.isEmpty ? prompt : draft.notes)
+                .lineLimit(3...6)
+                .padding(.horizontal, EquinoxDesign.spacingXS)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .foregroundStyle(draft.notes.isEmpty && focusedField != .notes ? EquinoxDesign.ColorToken.textSecondary : .clear)
+                .accessibilityHidden(true)
+                .overlay {
+                    TextEditor(text: $draft.notes)
+                        .scrollContentBackground(.hidden)
+                        .accessibilityLabel(label)
+                        .focused($focusedField, equals: .notes)
+                }
+                .font(.body)
+                .padding(.vertical, EquinoxDesign.spacingXS)
+                .background {
+                    shape.fill(EquinoxDesign.ColorToken.textFieldBackground)
+                        .strokeBorder(EquinoxDesign.ColorToken.hairlineBorder, lineWidth: EquinoxDesign.selectionStrokeWidth)
+                    if focusedField == .notes {
+                        shape.stroke(EquinoxDesign.ColorToken.focusRing, lineWidth: EquinoxDesign.focusStrokeWidth)
+                    }
+                }
         }
     }
 
@@ -303,23 +350,7 @@ struct NewEventSheet: View {
         let status = appState.events.calendarAccessStatus
         let calendars = modifiableCalendars
         if !status.isAuthorized {
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                LabeledContent(String(localized: "Calendar", bundle: .equinox, comment: "")) {
-                    if status == .restricted {
-                        Text(status.localizedLabel)
-                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                    } else {
-                        CalendarAccessButton(appState: appState)
-                    }
-                }
-                Text(status == .notDetermined
-                     ? String(localized: "macOS will ask for Full Access so Equinox can save this event.",
-                              bundle: .equinox, comment: "Calendar permission in the new event form")
-                     : CalendarAccessNotice.message(for: status))
-                    .font(.callout)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
+            CalendarAccessNotice(appState: appState, layout: .draft)
         } else if calendars.isEmpty {
             CalendarListPlaceholder(appState: appState) {
                 ModalErrorBanner(
@@ -434,7 +465,9 @@ struct NewEventSheet: View {
             EventDatePicker(title: title, selection: selection, range: range, showsTime: showsTime,
                             calendar: calendar ?? dateFieldCalendar, localCalendar: appState.displayCalendar, today: appState.events.todayDate,
                             weekStartWeekday: appState.preferences.weekStartWeekday,
-                            metrics: metrics, showsAllDayRange: showsAllDayRange,
+                            metrics: metrics,
+                            guides: CalendarGridGuides(preferences: appState.preferences, weekStartWeekday: appState.preferences.weekStartWeekday),
+                            showsAllDayRange: showsAllDayRange,
                             onPresentationChange: { isDatePickerPresented = $0 })
             if let timeZoneOffset {
                 Text(verbatim: timeZoneOffset)
@@ -608,6 +641,7 @@ struct EventDatePicker: View {
     let today: CalendarDate
     let weekStartWeekday: Int
     let metrics: SizeMetrics
+    var guides = CalendarGridGuides()
     var showsAllDayRange = false
     let onPresentationChange: (Bool) -> Void
     @State private var isCalendarPresented = false
@@ -642,7 +676,7 @@ struct EventDatePicker: View {
                 .accessibilityValue(fullDate)
                 .popover(isPresented: $isCalendarPresented, arrowEdge: .trailing) {
                     EventDateCalendar(selection: $selection, range: range, calendar: calendar, localCalendar: localCalendar, today: today,
-                                      weekStartWeekday: weekStartWeekday, metrics: metrics,
+                                      weekStartWeekday: weekStartWeekday, metrics: metrics, guides: guides,
                                       showsAllDayRange: showsAllDayRange,
                                       onClose: { isCalendarPresented = false })
                 }
@@ -672,6 +706,7 @@ struct EventDateCalendar: View {
     let today: CalendarDate
     let weekStartWeekday: Int
     let metrics: SizeMetrics
+    let guides: CalendarGridGuides
     /// The lower bound is the start of the all-day event when editing its inclusive end.
     let showsAllDayRange: Bool
     let onClose: () -> Void
@@ -683,7 +718,8 @@ struct EventDateCalendar: View {
     @State private var showsKeyboardFocus = false
 
     init(selection: Binding<Date>, range: ClosedRange<Date>, calendar: Calendar, localCalendar: Calendar? = nil, today: CalendarDate,
-         weekStartWeekday: Int, metrics: SizeMetrics, showsAllDayRange: Bool = false, onClose: @escaping () -> Void) {
+         weekStartWeekday: Int, metrics: SizeMetrics, guides: CalendarGridGuides = CalendarGridGuides(),
+         showsAllDayRange: Bool = false, onClose: @escaping () -> Void) {
         _selection = selection
         self.range = range
         self.calendar = calendar
@@ -691,6 +727,7 @@ struct EventDateCalendar: View {
         self.today = today
         self.weekStartWeekday = weekStartWeekday
         self.metrics = metrics
+        self.guides = guides
         self.showsAllDayRange = showsAllDayRange
         self.onClose = onClose
         let initial = min(max(selection.wrappedValue, range.lowerBound), range.upperBound)
@@ -717,7 +754,8 @@ struct EventDateCalendar: View {
         let eventDays = showsAllDayRange && displayedDay >= firstDay ? firstDay...displayedDay : nil
         VStack(spacing: EquinoxDesign.spacingSM) {
             monthHeader
-            CalendarPickerGrid(dates: gridDates, calendar: calendar, weekStartWeekday: weekStartWeekday, metrics: metrics) { day in
+            CalendarPickerGrid(dates: gridDates, calendar: calendar, weekStartWeekday: weekStartWeekday,
+                               highlightedDate: keyboardDay, today: today, metrics: metrics, guides: guides) { day in
                 dayButton(day, keyboardDay: keyboardDay, eventDays: eventDays)
             }
             .focusable()
@@ -771,14 +809,16 @@ struct EventDateCalendar: View {
         let isToday = day == today
         let startsEvent = showsAllDayRange && day == firstDay
         let inSpan = selectable && eventDays?.contains(day) == true
-        let isCandidate = day == keyboardDay && !selected
-        let hasKeyboardFocus = day == keyboardDay && isGridFocused && showsKeyboardFocus
+        // The highlight follows the date Return would apply. Only choose(_:) changes the draft.
+        let highlighted = day == keyboardDay
+        let isCandidate = highlighted && !selected
+        let hasKeyboardFocus = highlighted && isGridFocused && showsKeyboardFocus
         let button = Button {
             choose(day)
         } label: {
             Text("\(day.day)")
-                .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: selected || isCandidate || isToday || startsEvent))
-                .foregroundStyle(selected ? EquinoxDesign.onAccentForeground : dayColor(day, isToday: isToday, inSpan: inSpan, isCandidate: isCandidate))
+                .font(EquinoxDesign.dayNumeralFont(size: metrics.fontSize, emphasized: highlighted || isToday || startsEvent))
+                .foregroundStyle(highlighted ? EquinoxDesign.onAccentForeground : dayColor(day, isToday: isToday, inSpan: inSpan))
                 .frame(width: metrics.cellSize, height: metrics.cellSize)
                 .background {
                     if inSpan, let eventDays, eventDays.lowerBound != eventDays.upperBound {
@@ -789,8 +829,8 @@ struct EventDateCalendar: View {
                             .fill(EquinoxDesign.ColorToken.accentSoft)
                             .frame(height: metrics.cellSize - EquinoxDesign.spacingXS)
                     }
-                    CalendarDayHighlight(isToday: isToday, isSelected: selected, metrics: metrics)
-                    if (startsEvent && !selected && !isToday) || (isCandidate && !hasKeyboardFocus) {
+                    CalendarDayHighlight(isToday: isToday, isSelected: highlighted, metrics: metrics)
+                    if startsEvent && !highlighted && !isToday {
                         RoundedRectangle(cornerRadius: metrics.cellRadius, style: .continuous)
                             .strokeBorder(EquinoxDesign.ColorToken.actionText, lineWidth: EquinoxDesign.selectionStrokeWidth)
                     }
@@ -827,7 +867,7 @@ struct EventDateCalendar: View {
         let previewing = day != selectedDay
         let fullDate = EquinoxFormatters.fullDate(day, locale: locale)
         return VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-            HStack(spacing: EquinoxDesign.spacingSM) {
+            HStack(spacing: EquinoxDesign.spacingXS) {
                 if let eventDays, let duration = allDayDuration(through: eventDays.upperBound) {
                     Text(verbatim: duration)
                         .font(.body.weight(.medium).monospacedDigit())
@@ -837,24 +877,31 @@ struct EventDateCalendar: View {
                     let label = previewing
                         ? String(localized: "Date to choose", bundle: .equinox, comment: "Unconfirmed date in the picker")
                         : String(localized: "Selected date", bundle: .equinox, comment: "Date currently set in the event form")
+                    let compact = EquinoxFormatters.compactWeekdayDate(day, locale: locale)
+                    let short = Text(day.date(in: calendar), format: Date.FormatStyle(
+                        locale: locale, calendar: calendar, timeZone: calendar.timeZone, capitalizationContext: .beginningOfSentence
+                    ).weekday(.abbreviated).day().month(.abbreviated))
                     ViewThatFits(in: .horizontal) {
-                        Label(EquinoxFormatters.compactWeekdayDate(day, locale: locale), systemImage: previewing ? "calendar" : "checkmark.circle")
-                            .fixedSize()
-                        Text(verbatim: EquinoxFormatters.agendaHeader(day, locale: locale))
-                            .fixedSize()
+                        Text(verbatim: fullDate).fixedSize()
+                        Text(verbatim: compact).fixedSize()
+                        short.fixedSize()
+                        short.fontWidth(.condensed)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .font(.callout.weight(.medium))
+                    .lineLimit(1)
                     .accessibilityLabel(label)
                     .accessibilityValue(fullDate)
                     .help(fullDate)
                 }
                 Spacer(minLength: 0)
                 if isSelectable(today) {
-                    Button(String(localized: "Today", bundle: .equinox, comment: "")) {
+                    Button {
                         choose(today)
+                    } label: {
+                        Text(String(localized: "Today", bundle: .equinox, comment: ""))
+                            .foregroundStyle(EquinoxDesign.ColorToken.actionText)
                     }
-                    .buttonStyle(EquinoxButtonStyle(size: .small))
+                    .buttonStyle(EquinoxButtonStyle(variant: .plain, size: .small))
                     .fixedSize()
                 }
                 if previewing {
@@ -930,17 +977,10 @@ struct EventDateCalendar: View {
             .frame(width: metrics.toolbarButtonSize + EquinoxDesign.spacingXL)
             .accessibilityLabel(yearTitle)
             Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                PanelIconButton(symbol: "chevron.left",
-                                help: String(localized: "Previous month", bundle: .equinox, comment: ""),
-                                buttonSize: metrics.toolbarButtonSize) { month = month.addingMonths(-1) }
-                    .disabled(!monthRange.contains(month.addingMonths(-1)))
-                PanelIconButton(symbol: "chevron.right",
-                                help: String(localized: "Next month", bundle: .equinox, comment: ""),
-                                buttonSize: metrics.toolbarButtonSize) { month = month.addingMonths(1) }
-                    .disabled(!monthRange.contains(month.addingMonths(1)))
+            CalendarMonthButtons(metrics: metrics, canGoBack: monthRange.contains(month.addingMonths(-1)),
+                                 canGoForward: monthRange.contains(month.addingMonths(1))) { offset in
+                month = month.addingMonths(offset)
             }
-            .background(EquinoxDesign.ColorToken.interactionRest, in: RoundedRectangle(cornerRadius: EquinoxDesign.radiusSM))
         }
     }
 
@@ -957,9 +997,8 @@ struct EventDateCalendar: View {
         return days.first { $0.day >= anchor.day && isSelectable($0) } ?? days.last(where: isSelectable)
     }
 
-    private func dayColor(_ day: CalendarDate, isToday: Bool, inSpan: Bool, isCandidate: Bool) -> Color {
+    private func dayColor(_ day: CalendarDate, isToday: Bool, inSpan: Bool) -> Color {
         if isToday { return EquinoxDesign.ColorToken.presentText }
-        if isCandidate { return EquinoxDesign.ColorToken.actionText }
         return inSpan || day.monthIndex == month.monthIndex ? .primary : EquinoxDesign.ColorToken.textSecondary
     }
 

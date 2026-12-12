@@ -287,10 +287,13 @@ struct AgendaView: View {
 
     private func dayHeader(for date: CalendarDate, events: [DayEvent], emptyStatus: String? = nil) -> some View {
         let isSelected = date == appState.events.selectedDate
+        let repeatsEmptyStatus = !isSelected && emptyStatus != nil && prefs.showDaysWithNoEvents
+            && appState.events.knownEvents(for: date.addingDays(-1))?.isEmpty == true
         return HStack(spacing: 0) {
             AgendaSectionHeader(
                 date: date, calendar: appState.displayCalendar, now: appState.events.currentTime,
                 metrics: metrics, eventCount: events.count, isSelected: isSelected, emptyStatus: emptyStatus,
+                repeatsEmptyStatus: repeatsEmptyStatus,
                 showsCurrentTime: date == appState.events.todayDate && events.last?.displaysAsAllDay == false,
                 verticalPadding: headerVerticalPadding
             )
@@ -345,8 +348,6 @@ struct AgendaView: View {
         .font(.callout)
         .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
         .fixedSize(horizontal: false, vertical: true)
-        let action = emptyAgendaAction(last: range.last, offersRetry: error != nil)
-            .disabled(isLoadingRange)
         let message = VStack(spacing: EquinoxDesign.spacingXS) {
             title
             detail
@@ -357,27 +358,33 @@ struct AgendaView: View {
             dayHeader(for: appState.events.selectedDate, events: [])
 
             ViewThatFits(in: .vertical) {
-                VStack(spacing: EquinoxDesign.spacingSM) {
-                    Image(systemName: hasFailure ? "calendar.badge.exclamationmark" : "calendar")
-                        .font(.title)
-                        .foregroundStyle(hasFailure ? EquinoxDesign.ColorToken.warningText : EquinoxDesign.ColorToken.textSecondary)
-                        .accessibilityHidden(true)
+                if isLoadingRange {
+                    // A slow refresh already shows progress beside the month.
                     message
-                    action
-                }
-                VStack(spacing: EquinoxDesign.spacingSM) {
-                    message
-                    action
-                }
-                // At the minimum height, keep the heading and retry action in sight.
-                VStack(spacing: EquinoxDesign.spacingXS) {
-                    HStack(spacing: EquinoxDesign.spacingSM) {
-                        title
+                } else {
+                    let action = emptyAgendaAction(last: range.last, offersRetry: error != nil)
+                    VStack(spacing: EquinoxDesign.spacingSM) {
+                        Image(systemName: hasFailure ? "calendar.badge.exclamationmark" : "calendar")
+                            .font(.title)
+                            .foregroundStyle(hasFailure ? EquinoxDesign.ColorToken.warningText : EquinoxDesign.ColorToken.textSecondary)
+                            .accessibilityHidden(true)
+                        message
                         action
                     }
-                    ViewThatFits(in: .vertical) {
-                        detail
-                        ScrollView { detail }
+                    VStack(spacing: EquinoxDesign.spacingSM) {
+                        message
+                        action
+                    }
+                    // At the minimum height, keep the heading and retry action in sight.
+                    VStack(spacing: EquinoxDesign.spacingXS) {
+                        HStack(spacing: EquinoxDesign.spacingSM) {
+                            title
+                            action
+                        }
+                        ViewThatFits(in: .vertical) {
+                            detail
+                            ScrollView { detail }
+                        }
                     }
                 }
             }

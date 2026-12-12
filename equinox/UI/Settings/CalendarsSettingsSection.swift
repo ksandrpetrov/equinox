@@ -58,40 +58,41 @@ struct CalendarsSettingsSection: View {
 
     var body: some View {
         let groups = sourceGroups
+        Group {
+            if groups.isEmpty && !filteredEntries.isEmpty {
+                emptyScope
+                    .navigationTitle(SettingsTab.calendars.title)
+            } else {
+                SettingsDetailScaffold(tab: .calendars, showsNoResults: filteredEntries.isEmpty) {
+                    calendarList(groups)
+                }
+            }
+        }
+        .settingsFilterBar(isPresented: true) { filterHeader }
+    }
+
+    private func calendarList(_ groups: [SourceGroup]) -> some View {
         let browsingAccounts = searchQuery.isEmpty && visibility == .all && groups.count > 1
-        let heading = searchQuery.isEmpty || groups.isEmpty ? nil : String(
+        let heading = searchQuery.isEmpty ? nil : String(
             format: String(localized: "%lld calendars found", bundle: .equinox, comment: "Number of calendars matching the filters"),
             locale: EquinoxFormatters.appLocale, arguments: [Int64(groups.reduce(0) { $0 + $1.calendars.count })])
-        VStack(alignment: .leading, spacing: EquinoxDesign.spacingMD) {
-            filterHeader
-
-            SettingsSection(heading) {
-                if groups.isEmpty {
-                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
-                        SettingsFooter(text: emptyFilterMessage)
-                        if !searchQuery.isEmpty {
-                            Button(String(localized: "Show All Matches", bundle: .equinox,
-                                          comment: "Show matching calendars across both visibility filters")) {
-                                visibility = .all
-                            }
-                        }
-                    }
-                    .padding(.vertical, SettingsDesign.rowVerticalPadding)
+        let names = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
+        return SettingsSection(heading) {
+            ForEach(groups) { group in
+                if group.id != groups.first?.id {
+                    SettingsDivider().padding(.top, EquinoxDesign.spacingXS)
                 }
-                ForEach(groups) { group in
-                    if group.id != groups.first?.id {
-                        SettingsDivider().padding(.top, EquinoxDesign.spacingXS)
-                    }
-                    sourceSection(group, allowsCollapse: browsingAccounts)
-                }
+                sourceSection(group, allowsCollapse: browsingAccounts, calendarNames: names)
             }
         }
         .frame(idealWidth: SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth - 2 * SettingsDesign.detailPadding)
     }
 
     @ViewBuilder
-    private func sourceSection(_ group: SourceGroup, allowsCollapse: Bool) -> some View {
-        let rows = ForEach(group.calendars) { calendarRow($0) }
+    private func sourceSection(_ group: SourceGroup, allowsCollapse: Bool, calendarNames: [String: String]) -> some View {
+        let rows = ForEach(group.calendars) { calendar in
+            calendarRow(calendar, name: calendarNames[calendar.id] ?? calendar.title)
+        }
         if let title = group.title, !title.isEmpty {
             let heading = highlightedTitle(title)
                 .fixedSize(horizontal: false, vertical: true)
@@ -160,17 +161,40 @@ struct CalendarsSettingsSection: View {
         }
     }
 
-    private var emptyFilterMessage: String {
-        if !searchQuery.isEmpty {
-            return String(format: String(localized: "No matches in “%@”.", bundle: .equinox,
-                                         comment: "Search found calendars outside the named list filter"), visibility.title)
+    private var emptyScope: some View {
+        let searching = !searchQuery.isEmpty
+        let title = searching
+            ? String(format: String(localized: "No matches in “%@”.", bundle: .equinox,
+                                    comment: "Search found calendars outside the named list filter"), visibility.title)
+            : visibility == .visible
+                ? String(localized: "All calendars are hidden", bundle: .equinox, comment: "No calendars are selected")
+                : String(localized: "All calendars are visible in the schedule.", bundle: .equinox,
+                         comment: "The hidden calendars list is empty")
+        let action = searching
+            ? String(localized: "Show All Matches", bundle: .equinox, comment: "Show matches across visibility filters")
+            : String(localized: "Go to All Calendars", bundle: .equinox, comment: "Switch to the All filter without changing visibility")
+        return ContentUnavailableView {
+            Label {
+                Text(title)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+            } icon: {
+                Image(systemName: searching ? "magnifyingglass" : visibility == .visible ? "eye.slash" : "eye")
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .accessibilityHidden(true)
+            }
+        } description: {
+            if !searching {
+                Text(visibility == .visible
+                     ? String(localized: "Choose calendars in All to show their events in the schedule.", bundle: .equinox,
+                              comment: "No calendars are selected")
+                     : String(localized: "Deselect a calendar to hide its events.", bundle: .equinox,
+                              comment: "Explain how to hide events without deleting them"))
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            }
+        } actions: {
+            Button(action) { visibility = .all }
         }
-        if visibility == .visible {
-            return String(localized: "Choose calendars in All to show their events in the schedule.", bundle: .equinox,
-                          comment: "No calendars are selected")
-        }
-        return String(localized: "All calendars are visible in the schedule.", bundle: .equinox,
-                      comment: "The hidden calendars list is empty")
+        .padding(SettingsDesign.detailPadding)
     }
 
     private func isSelected(_ calendar: SelectableCalendar) -> Bool {
@@ -188,8 +212,10 @@ struct CalendarsSettingsSection: View {
         return Text(text)
     }
 
-    private func calendarRow(_ calendar: SelectableCalendar) -> some View {
-        Toggle(isOn: Binding(
+    private func calendarRow(_ calendar: SelectableCalendar, name: String) -> some View {
+        let readOnly = calendar.allowsContentModifications ? nil
+            : String(localized: "Read Only", bundle: .equinox, comment: "Events in this calendar cannot be edited")
+        return Toggle(isOn: Binding(
             get: { isSelected(calendar) },
             set: { selected in
                 pendingSelections[calendar.id] = selected
@@ -206,17 +232,18 @@ struct CalendarsSettingsSection: View {
                 highlightedTitle(calendar.title)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-                if !calendar.allowsContentModifications {
-                    Text(String(localized: "Read Only", bundle: .equinox, comment: "Events in this calendar cannot be edited"))
+                if let readOnly {
+                    Text(readOnly)
                         .font(.subheadline)
                         .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
                         .fixedSize()
                 }
             }
             .frame(maxWidth: .infinity, minHeight: EquinoxDesign.toolbarButtonSize, alignment: .leading)
-            .padding(.vertical, EquinoxDesign.spacingXS)
+            .padding(.vertical, EquinoxDesign.spacingMicro)
             .contentShape(Rectangle())
         }
         .toggleStyle(.checkbox)
+        .accessibilityLabel([name, readOnly].compactMap { $0 }.joined(separator: ", "))
     }
 }

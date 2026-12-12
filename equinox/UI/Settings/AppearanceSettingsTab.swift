@@ -21,15 +21,14 @@ struct AppearanceSettingsTab: View {
                     if pane == .calendar && !isSearching {
                         SettingsDivider()
                         preview(.calendar)
+                    } else if pane == .agenda && prefs.showsAgenda && !isSearching {
+                        SettingsDivider()
+                        preview(.agenda)
                     }
                 }
             }
         }
-        .safeAreaBar(edge: .top, spacing: 0) {
-            if !isSearching {
-                panePicker
-            }
-        }
+        .settingsFilterBar(isPresented: !isSearching) { panePicker }
     }
 
     private var panePicker: some View {
@@ -42,10 +41,6 @@ struct AppearanceSettingsTab: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .accessibilityValue(selectedPane.title)
-        .frame(maxWidth: SettingsDesign.maxSectionWidth)
-        .padding(.horizontal, SettingsDesign.detailPadding)
-        .padding(.top, SettingsDesign.detailPadding)
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
@@ -189,6 +184,7 @@ struct AppearanceSettingsTab: View {
             SettingsRow(title: String(localized: "Agenda height", bundle: .equinox, comment: "")) {
                 VStack(spacing: EquinoxDesign.spacingMicro) {
                     Slider(value: $prefs.agendaHeightRatio, in: AgendaLayout.defaultHeightRatio...AgendaLayout.maximumHeightRatio)
+                        .accessibilityLabel(String(localized: "Agenda height", bundle: .equinox, comment: ""))
                     HStack(spacing: EquinoxDesign.spacingSM) {
                         Text(String(localized: "Standard height", bundle: .equinox, comment: "Minimum agenda height"))
                         Spacer(minLength: 0)

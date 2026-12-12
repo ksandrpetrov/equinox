@@ -139,6 +139,12 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertFalse(showsCalendar(), "Returning to the existing settings window keeps its filter")
         SettingsActivationHandler.openSettings(appState: context.appState, initialTab: .calendars)
         try await waitUntil("Choose Calendars offers the hidden calendar for selection") { showsCalendar() }
+        window.close()
+        SettingsActivationHandler.openSettings(appState: context.appState)
+        try await waitForLayout(window)
+        XCTAssertTrue(window.isVisible)
+        XCTAssertEqual(context.appState.panel.settingsTab, .calendars, "Reopen the last pane when no destination is specified")
+        XCTAssertTrue(showsCalendar())
         XCTAssertFalse(context.store.operations.contains("select"))
     }
 
@@ -225,6 +231,7 @@ final class SurfaceLayoutTests: XCTestCase {
             try await waitUntil("Reset confirmation opened") { window.attachedSheet != nil }
             let sheet = try XCTUnwrap(window.attachedSheet)
             try await waitForLayout(sheet)
+            try assertNoDestructiveDefault(in: sheet)
             try press(String(localized: "Reset", bundle: .equinox), in: try XCTUnwrap(sheet.contentView))
             try await waitUntil("Reset confirmation closed") { window.attachedSheet == nil }
             try await waitForLayout(window)
@@ -646,14 +653,13 @@ final class SurfaceLayoutTests: XCTestCase {
             NSApp.windows.first { $0.isSheet && $0.sheetParent === window }
         }
         try await waitUntil("Deletion confirmation belongs to the detail window") { confirmationSheet() != nil }
-        func sendKeyToSheet(_ characters: String, code: UInt16) throws {
-            let sheet = try XCTUnwrap(confirmationSheet())
-            let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
-                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
-            XCTAssertTrue(sheet.performKeyEquivalent(with: key))
-        }
-        try sendKeyToSheet("\u{1b}", code: 53)
+        let sheet = try XCTUnwrap(confirmationSheet())
+        try await waitForLayout(sheet)
+        try assertNoDestructiveDefault(in: sheet)
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53))
+        XCTAssertTrue(sheet.performKeyEquivalent(with: escape))
         try await waitUntil("Escape dismisses only the confirmation") { confirmationSheet() == nil }
         XCTAssertTrue(state.panel.isEventDetailPresented)
         XCTAssertTrue(context.store.deletedOccurrences.isEmpty)
@@ -665,7 +671,12 @@ final class SurfaceLayoutTests: XCTestCase {
         context.store.onDelete = { _ in
             await withCheckedContinuation { release = $0; suspended.fulfill() }
         }
-        try sendKeyToSheet("\r", code: 36)
+        let deleteSheet = try XCTUnwrap(confirmationSheet())
+        try await waitForLayout(deleteSheet)
+        let delete = try XCTUnwrap(accessibilityDescendants(of: try XCTUnwrap(deleteSheet.contentView)).first {
+            $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == String(localized: "Delete", bundle: .equinox)
+        })
+        XCTAssertEqual(delete.accessibilityPerformPress?(), true)
         await fulfillment(of: [suspended], timeout: 2)
         XCTAssertTrue(state.events.isDeleting(event))
         // A store change can remove the event before its own deletion finishes.
@@ -1545,8 +1556,10 @@ final class SurfaceLayoutTests: XCTestCase {
             XCTAssertEqual(fridayFrame.height, metrics.cellSize, accuracy: 1)
             try press(fridayTitle, in: popover)
             try await waitUntil("The full weekday and date follow the clicked day") { self.datePickerShows(friday, in: popover, locale: locale) }
-            let time = EquinoxFormatters.shortTime(meeting.startDate, timeZone: state.calendar.timeZone)
-            XCTAssertEqual(schedule(in: popover), [EquinoxFormatters.eventCount(2), time, meeting.title].joined(separator: ", "))
+            let time = EquinoxFormatters.timeRange(from: meeting.startDate, to: meeting.endDate, timeZone: state.calendar.timeZone)
+            XCTAssertEqual(schedule(in: popover), [EquinoxFormatters.eventCount(2), time, meeting.title, meeting.calendarTitle].joined(separator: ", "))
+            XCTAssertEqual(try button(show, in: popover).accessibilityFrame?(), showFrame,
+                           "Previewing events must not move the confirmation button")
             XCTAssertEqual(context.store.fetchedRanges.count, originalFetchCount)
             if !confirm {
                 try pressArrow(NSRightArrowFunctionKey, code: 124, in: popover, modifiers: [.control, .option])
@@ -2241,6 +2254,48 @@ final class SurfaceLayoutTests: XCTestCase {
         }
     }
 
+    func testOpeningDraftDetailsRevealsNotesAboveTheActionBar() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        context.showWorkEvents([], on: state.events.todayDate)
+        await context.finishInitialization()
+        var draft = NewEventFormState(dates: (context.now, context.now.addingTimeInterval(3600)))
+        draft.title = "Review"
+        draft.urlString = "relative/meeting"
+        draft.notes = "Bring the book dummy"
+        state.collapseNewEvent(draft)
+        state.presentNewEvent(on: state.events.todayDate)
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        let metrics = SizeMetrics.metrics(for: .small)
+        let view = NSHostingView(rootView: NewEventSheet(appState: state, metrics: metrics))
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth, height: EquinoxDesign.panelDefaultHeight),
+                                  styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        let disclosure = try XCTUnwrap(accessibilityDescendants(of: view).first { $0.accessibilityRole?() == .disclosureTriangle })
+        XCTAssertEqual(disclosure.accessibilityPerformPress?(), true)
+        let message = CalendarStoreError.invalidURL.localizedDescription
+        try await waitUntil("The link error and the notes editor are visible without a manual scroll or a save attempt") {
+            guard let scroll = self.firstScrollView(in: view) else { return false }
+            let visible = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+            let nodes = self.accessibilityDescendants(of: view)
+            let notes = nodes.first {
+                [.textField, .textArea].contains($0.accessibilityRole?()) && $0.accessibilityValue?() as String? == draft.notes
+            }
+            let error = nodes.first {
+                $0.accessibilityLabel?() == message ||
+                    ($0.accessibilityRole?() == .staticText && $0.accessibilityValue?() as String? == message)
+            }
+            guard let notesFrame = notes?.accessibilityFrame?(), let errorFrame = error?.accessibilityFrame?() else { return false }
+            return visible.contains(notesFrame) && visible.contains(errorFrame)
+        }
+        XCTAssertTrue(context.store.createdDrafts.isEmpty)
+    }
+
     func testReturnWhileWritingNotesKeepsTheDraftOpenAndSavesBothLines() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -2279,6 +2334,8 @@ final class SurfaceLayoutTests: XCTestCase {
         try await waitForLayout(window)
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         XCTAssertEqual(editor.string, form.notes)
+        let firstLetter = editor.firstRect(forCharacterRange: NSRange(location: 0, length: 1), actualRange: nil)
+        XCTAssertEqual(firstLetter.minX, frame.minX, accuracy: EquinoxDesign.spacingSM, "Notes should start at the leading edge")
         editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
         let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
@@ -2652,11 +2709,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let reminderLabel = String(localized: "Alert", bundle: .equinox)
         for (label, choice) in [(reminderLabel, String(localized: "15 minutes before", bundle: .equinox)),
                                 (repeatLabel, String(localized: "Every Week", bundle: .equinox))] {
-            let picker = try XCTUnwrap(accessibilityDescendants(of: view).first {
-                guard $0.accessibilityRole?() == .popUpButton else { return false }
-                let titleElement = $0.accessibilityTitleUIElement?() as AnyObject?
-                return (titleElement?.accessibilityValue?() as String?) == label
-            }, label)
+            let picker = try XCTUnwrap(formPicker(titled: label, in: view), label)
             XCTAssertEqual(picker.accessibilityValue?() as String?, choice)
         }
         let submit = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
@@ -2730,7 +2783,7 @@ final class SurfaceLayoutTests: XCTestCase {
         let end = start.addingTimeInterval(30 * 60) // 01:45 PDT to 01:15 PST.
         let label = String(localized: "Duration", bundle: .equinox)
         func chooser() -> AnyObject? {
-            accessibilityDescendants(of: view).first { $0.accessibilityRole?() == .popUpButton && $0.accessibilityLabel?() == label }
+            formPicker(titled: label, in: view)
         }
         func duration(until date: Date) throws -> String {
             try XCTUnwrap(EquinoxFormatters.eventDuration(from: start, to: date, isAllDay: false, calendar: state.calendar))
@@ -2789,10 +2842,12 @@ final class SurfaceLayoutTests: XCTestCase {
         let error = String(localized: "Choose an end after the start.", bundle: .equinox)
         let durationLabel = String(localized: "Duration", bundle: .equinox)
         func durationPicker() -> AnyObject? {
-            accessibilityDescendants(of: view).first { $0.accessibilityRole?() == .popUpButton && $0.accessibilityLabel?() == durationLabel }
+            formPicker(titled: durationLabel, in: view)
         }
-        XCTAssertEqual(durationPicker()?.accessibilityValue?() as String?, String(localized: "Choose duration", bundle: .equinox))
-        let menu = try await openDurationMenu(try XCTUnwrap(durationPicker()), in: window)
+        XCTAssertEqual(durationPicker()?.accessibilityValue?() as String?, String(localized: "Choose…", bundle: .equinox))
+        // Cancelling a mouse-tracked menu can consume the synthetic mouse-up for the switch below.
+        // Open this menu through accessibility. The custom-duration test exercises its mouse target.
+        let menu = try await openDurationMenu(try XCTUnwrap(durationPicker()), in: window, viaAccessibility: true)
         let lastInterval = try XCTUnwrap(EquinoxFormatters.eventDuration(from: context.now, to: limit, isAllDay: false, calendar: calendar))
         XCTAssertEqual(menu.items.filter(\.isEnabled).map(\.title), [lastInterval])
         XCTAssertTrue(displayedText().contains(error))
@@ -2850,14 +2905,6 @@ final class SurfaceLayoutTests: XCTestCase {
                 timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: characters,
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
         }
-        func formScrollView(in view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView { return scroll }
-            for child in view.subviews {
-                if let scroll = formScrollView(in: child) { return scroll }
-            }
-            return nil
-        }
-
         context.store.createError = .saveUnconfirmed
         try await openDraft()
         XCTAssertTrue(try key("\r", code: 36))
@@ -2878,7 +2925,7 @@ final class SurfaceLayoutTests: XCTestCase {
         context.store.createError = .readOnlyCalendar
         // The retry action sits immediately above the form. Locate it relative to the
         // actual scroll view so translated warnings may wrap to a different height.
-        let scroll = try XCTUnwrap(window.contentView.flatMap { formScrollView(in: $0) })
+        let scroll = try XCTUnwrap(window.contentView.flatMap { firstScrollView(in: $0) })
         let frame = scroll.convert(scroll.bounds, to: nil)
         try click(at: NSPoint(x: frame.midX, y: frame.maxY + 2 * EquinoxDesign.spacingSM), in: window)
         try await waitUntil("The user explicitly retried once") { context.store.createdDrafts.count == 2 }
@@ -2947,6 +2994,57 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertTrue(window.performKeyEquivalent(with: confirm))
         try await waitUntil("The original draft saves") { !state.panel.isNewEventSheetPresented }
         XCTAssertEqual(store.createdDrafts.map(\.title), ["Draft awaiting access"])
+    }
+
+    func testSmallDraftExplainsLimitedAccessAboveBothActions() async throws {
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let state = context.appState
+        let store = context.store
+        store.readSnapshot = { StubCalendarEventStore.snapshot(status: .writeOnly) }
+        await state.waitForInitialization()
+        state.presentNewEvent(on: state.events.selectedDate)
+
+        let metrics = SizeMetrics.metrics(for: .small)
+        let view = NSHostingView(rootView: NewEventSheet(appState: state, metrics: metrics)
+            .environment(\.autocorrectionDisabled, true))
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: metrics.sheetWidth, height: EquinoxDesign.panelDefaultHeight),
+                                  styleMask: [.nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+
+        let scroll = try XCTUnwrap(firstScrollView(in: view))
+        let visible = window.convertToScreen(scroll.convert(scroll.bounds, to: nil))
+        let nodes = accessibilityDescendants(of: view)
+        func frame(_ role: NSAccessibility.Role, _ text: String) throws -> NSRect {
+            let node = try XCTUnwrap(nodes.first {
+                $0.accessibilityRole?() == role && ($0.accessibilityLabel?() == text || $0.accessibilityValue?() as String? == text)
+            }, text)
+            let bounds = try XCTUnwrap(node.accessibilityFrame?())
+            XCTAssertTrue(visible.contains(bounds), text)
+            return bounds
+        }
+        let heading = try frame(NSAccessibility.Role(rawValue: "AXHeading"), CalendarAccessStatus.writeOnly.localizedLabel)
+        let explanation = try frame(.staticText, String(localized: "To see your schedule and choose a calendar for new events, allow Full Access.",
+                                                        bundle: .equinox))
+        let request = try frame(.button, String(localized: "Request Full Access", bundle: .equinox))
+        let settings = try frame(.button, String(localized: "Open System Settings", bundle: .equinox))
+        XCTAssertGreaterThanOrEqual(heading.minY, explanation.maxY)
+        XCTAssertGreaterThan(explanation.minY, request.maxY)
+        XCTAssertGreaterThan(request.minY, settings.maxY)
+        XCTAssertEqual(store.accessRequestCount, 0)
+        store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries) }
+        try click(at: window.convertPoint(fromScreen: NSPoint(x: request.midX, y: request.midY)), in: window)
+        try await waitUntil("A single click upgrades access without submitting the draft") {
+            state.events.calendarAccessStatus == .authorized
+        }
+        XCTAssertEqual(store.accessRequestCount, 1)
+        XCTAssertTrue(state.panel.isNewEventSheetPresented)
+        XCTAssertTrue(store.createdDrafts.isEmpty)
     }
 
     func testAddEventsOnlyOffersAnExplicitFullAccessRequest() async throws {
@@ -3208,6 +3306,41 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(opened.last, page)
     }
 
+    func testDocumentLinkOpensAndCopiesTheOriginalInvitationURL() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let url = try XCTUnwrap(URL(string: "https://studio.example.com/files/Autumn%20layout.pdf?source=invite#page=5"))
+        let event = context.event(start: context.now, url: url, joinURL: nil)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        var opened: [URL] = []
+        let view = NSHostingView(rootView: EventDetailMetadataCard(event: event, pasteboard: pasteboard)
+            .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+            .padding(ModalDesign.contentPadding)
+            .frame(width: SizeMetrics.metrics(for: .small).sheetWidth))
+        let window = KeyablePanel(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        let links = accessibilityDescendants(of: view).filter { $0.accessibilityRole?() == .link }
+        XCTAssertEqual(links.count, 1)
+        let link = try XCTUnwrap(links.first)
+        XCTAssertEqual(link.accessibilityLabel?(), "Autumn layout.pdf, studio.example.com")
+        let rect = try XCTUnwrap(link.accessibilityFrame?())
+        let point = window.convertPoint(fromScreen: NSPoint(x: rect.midX, y: rect.midY))
+        try click(at: point, in: window)
+        try await waitUntil("A document click keeps its query and page number") { opened == [url] }
+        let menu = try contextMenu(at: point, in: view, window: window)
+        let copy = String(localized: "Copy Link", bundle: .equinox)
+        menu.performActionForItem(at: try XCTUnwrap(menu.items.firstIndex { $0.title == copy }))
+        try await waitUntil("Copy Link keeps the complete document URL") { pasteboard.string(forType: .string) == url.absoluteString }
+        XCTAssertEqual(opened, [url])
+    }
+
     func testMapLocationOpensAndCopiesTheCompleteInvitationURL() async throws {
         let context = try CalendarTestContext()
         defer { context.cleanUp() }
@@ -3303,11 +3436,13 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(target.host, "maps.apple.com")
         XCTAssertEqual(target.path, "/search")
         XCTAssertEqual(target.queryItems, [URLQueryItem(name: "query", value: "Ателье № 7 Вход со двора")])
-        let icon = try XCTUnwrap(search.accessibilityFrame?())
-        try click(at: window.convertPoint(fromScreen: NSPoint(x: icon.midX, y: icon.midY)), in: window)
-        try await waitUntil("Clicking the map icon opens the same search") { opened.count == 2 }
+        let action = try XCTUnwrap(search.accessibilityFrame?())
+        XCTAssertGreaterThanOrEqual(action.minX, rect.maxX, "The map action must leave the venue text selectable")
+        XCTAssertGreaterThanOrEqual(action.height, EquinoxDesign.ControlWidth.metadataIcon)
+        try click(at: window.convertPoint(fromScreen: NSPoint(x: action.midX, y: action.midY)), in: window)
+        try await waitUntil("Clicking the map action opens the same search") { opened.count == 2 }
         _ = search.accessibilityPerformPress?()
-        try await waitUntil("The map icon supports the accessibility press action") { opened.count == 3 }
+        try await waitUntil("The map link supports the accessibility press action") { opened.count == 3 }
         XCTAssertEqual(Set(opened).count, 1)
 
         current = context.event(start: context.now, location: "Studio B\nEnter on Pine", joinURL: nil)
@@ -3677,6 +3812,18 @@ final class SurfaceLayoutTests: XCTestCase {
                 $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == EquinoxFormatters.fullDate(day, locale: locale)
             })
         }
+        func endHighlight(_ day: CalendarDate) throws -> CGFloat {
+            let content = try XCTUnwrap(picker.contentView)
+            let screen = try XCTUnwrap(try button(day).accessibilityFrame?())
+            let cell = content.convert(picker.convertFromScreen(screen), from: nil)
+            // Sample inside the focus ring, clear of the numeral and any weekend tint.
+            let sample = NSRect(x: cell.midX, y: cell.minY + EquinoxDesign.spacingXS, width: 1, height: 1)
+            let pixels = try XCTUnwrap(content.bitmapImageRepForCachingDisplay(in: sample))
+            content.cacheDisplay(in: sample, to: pixels)
+            let color = try XCTUnwrap(pixels.colorAt(x: 0, y: 0)?.usingColorSpace(.sRGB))
+            return color.blueComponent - color.redComponent
+        }
+        let committedHighlight = try endHighlight(last)
         XCTAssertEqual(try button(first.addingDays(-1)).isAccessibilityEnabled?(), false)
         let candidate = first.addingDays(2)
         let shorter = try XCTUnwrap(EquinoxFormatters.eventDuration(from: first.date(in: calendar),
@@ -3691,6 +3838,8 @@ final class SurfaceLayoutTests: XCTestCase {
         let preview = String(localized: "Proposed event dates", bundle: .equinox)
         let proposed = accessibilityDescendants(of: try XCTUnwrap(picker.contentView)).first { $0.accessibilityLabel?() == preview }
         XCTAssertEqual(proposed?.accessibilityValue?() as String?, EquinoxFormatters.dateRange(from: first, through: last.addingDays(1), locale: locale))
+        XCTAssertEqual(try endHighlight(last.addingDays(1)), committedHighlight, accuracy: 0.05)
+        XCTAssertGreaterThan(committedHighlight - (try endHighlight(last)), 0.2, "Only the proposed end keeps the solid fill")
         XCTAssertEqual(chooser.accessibilityValue?() as String?, EquinoxFormatters.fullDate(last, locale: locale))
         let start = try button(first)
         XCTAssertEqual(start.accessibilityValue?() as String?, String(localized: "Event start", bundle: .equinox))
@@ -4888,8 +5037,8 @@ final class SurfaceLayoutTests: XCTestCase {
                     XCTAssertEqual(text.contains(empty), name == "loaded-empty", "\(size): \(text)")
                     XCTAssertEqual(text.contains(unavailable), name == "error", "\(size): \(text)")
                     XCTAssertEqual(text.contains(loading), name == "partial-range", "\(size): \(text)")
-                    XCTAssertTrue(text.contains(name == "error" ? retry : extend), "\(size): \(text)")
-                    XCTAssertFalse(text.contains(name == "error" ? extend : retry), "\(size): \(text)")
+                    XCTAssertEqual(text.contains(retry), name == "error", "\(size): \(text)")
+                    XCTAssertEqual(text.contains(extend), name == "loaded-empty", "\(size): \(text)")
                 }
                 let agenda = NSHostingView(rootView: AgendaView(appState: state, metrics: metrics, height: agendaHeight))
                 let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: metrics.panelWidth, height: 250),
@@ -5025,6 +5174,9 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(first.accessibilityLabel?(), [allDay, EquinoxFormatters.eventCount(2)].joined(separator: ", "))
         XCTAssertEqual(eventButtons(trip.title).count, 3)
         XCTAssertTrue(try XCTUnwrap(eventButtons(birthday.title).first).accessibilityLabel?()?.contains(allDay) == true)
+        let grouped = try XCTUnwrap(eventButtons(birthday.title).first?.accessibilityFrame?())
+        let timed = try XCTUnwrap(eventButtons(review.title).first?.accessibilityFrame?())
+        XCTAssertEqual(grouped.minX, timed.minX + metrics.agendaTimeColumnWidth, accuracy: 1)
         let frame = try XCTUnwrap(first.accessibilityFrame?())
         let point = window.convertPoint(fromScreen: NSPoint(x: frame.maxX - EquinoxDesign.spacingSM, y: frame.midY))
         try click(at: point, in: window)
@@ -5126,8 +5278,18 @@ final class SurfaceLayoutTests: XCTestCase {
             XCTAssertEqual(row.accessibilityHelp?()?.contains(pending), event.participationStatus == .pending)
         }
         let row = try XCTUnwrap(buttons.first { $0.accessibilityLabel?()?.hasPrefix(titles[0]) == true })
+        let joinTitle = EquinoxFormatters.joinMeetingLabel(for: meetings[0], calendar: state.calendar,
+                                                           calendarTitle: meetings[0].calendarTitle)
+        func joinFrame() -> NSRect? {
+            accessibilityDescendants(of: view).first {
+                $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == joinTitle
+            }?.accessibilityFrame?()
+        }
+        let before = try XCTUnwrap(joinFrame())
         XCTAssertEqual(row.accessibilityPerformPress?(), true)
         try await waitUntil("Pressing the row opens that event") { state.panel.eventInDetailDrawer == meetings[0] }
+        try await waitForLayout(window)
+        XCTAssertEqual(joinFrame(), before, "The same meeting must stay clickable in place when its inspector opens")
     }
 
     func testEmptyDayHeadingShowsConfirmedStatusAndOpensItsDate() async throws {
@@ -5136,12 +5298,14 @@ final class SurfaceLayoutTests: XCTestCase {
         let state = context.appState
         let today = state.events.todayDate
         let tomorrow = today.addingDays(1)
-        var covered = IndexSet(integer: today.julian)
-        var failure: String?
-        context.store.readSnapshot = {
-            StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries,
-                                           lastFetchError: failure, fetchedDayJulians: covered)
+        func setSnapshot(through day: CalendarDate, failure: String? = nil) {
+            let covered = IndexSet(integersIn: today.julian...day.julian)
+            context.store.readSnapshot = {
+                StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: CalendarTestContext.workCalendarEntries,
+                                               lastFetchError: failure, fetchedDayJulians: covered)
+            }
         }
+        setSnapshot(through: today)
         await context.finishInitialization()
         state.preferences.showDaysWithNoEvents = true
         let restoreAccessibility = enableManualAccessibility()
@@ -5166,11 +5330,13 @@ final class SurfaceLayoutTests: XCTestCase {
         let unavailable = String(localized: "Events unavailable", bundle: .equinox)
         XCTAssertTrue(try XCTUnwrap(heading(for: today)?.accessibilityLabel?()).contains(empty))
         XCTAssertFalse(try XCTUnwrap(heading(for: tomorrow)?.accessibilityLabel?()).contains(empty))
+        XCTAssertEqual(heading(for: today)?.isAccessibilitySelected?(), true)
+        XCTAssertEqual(heading(for: tomorrow)?.isAccessibilitySelected?(), false)
         let todayFrame = try XCTUnwrap(heading(for: today)?.accessibilityFrame?())
         let nextFrame = try XCTUnwrap(heading(for: tomorrow)?.accessibilityFrame?())
         XCTAssertLessThan(abs(todayFrame.midY - nextFrame.midY), 2 * metrics.toolbarButtonSize)
 
-        failure = "Calendar refresh failed"
+        setSnapshot(through: today, failure: "Calendar refresh failed")
         await state.events.syncFromCalendarStore()
         try await waitUntil("The selected day reports the failed read") {
             heading(for: today)?.accessibilityLabel?()?.contains(unavailable) == true
@@ -5178,12 +5344,16 @@ final class SurfaceLayoutTests: XCTestCase {
         let unloadedDay = try XCTUnwrap(heading(for: tomorrow)?.accessibilityLabel?())
         XCTAssertFalse(unloadedDay.contains(empty))
         XCTAssertFalse(unloadedDay.contains(unavailable))
-        failure = nil
-        covered.insert(tomorrow.julian)
+        setSnapshot(through: tomorrow)
         await state.events.syncFromCalendarStore()
+        try await waitUntil("A consecutive empty day still reports its full status before selection") {
+            heading(for: tomorrow)?.accessibilityLabel?()?.contains(empty) == true
+        }
         state.selectDate(tomorrow)
         try await waitUntil("Tomorrow is confirmed empty") { heading(for: tomorrow)?.accessibilityLabel?()?.contains(empty) == true }
         try await waitForLayout(window)
+        XCTAssertEqual(heading(for: today)?.isAccessibilitySelected?(), false)
+        XCTAssertEqual(heading(for: tomorrow)?.isAccessibilitySelected?(), true)
         let button = try XCTUnwrap(accessibilityDescendants(of: view).first {
             $0.accessibilityRole?() == .button && $0.accessibilityLabel?() == state.panel.newEventAction.title
         })
@@ -5263,6 +5433,69 @@ final class SurfaceLayoutTests: XCTestCase {
         state.selectDate(tomorrow)
         try await waitUntil("Tomorrow's heading appears") { heading(for: tomorrow) != nil }
         XCTAssertFalse(try XCTUnwrap(heading(for: tomorrow)).contains(clockLabel()))
+    }
+
+    func testGridTracksTheOpenOccurrenceWithoutChangingTheSelectedDay() async throws {
+        let today = CalendarDate(year: 2026, monthIndex: 8, day: 29)
+        let calendar = Calendar.equinoxGregorian(timeZone: .gmt)
+        let first = today.addingDays(1)
+        let end = first.addingDays(6)
+        let start = first.date(in: calendar)
+        let trip = EventKitEventFields(eventIdentifier: "trip", calendarItemIdentifier: "trip", title: "Workshop",
+            location: nil, notes: nil, url: nil, startDate: start, endDate: end.date(in: calendar),
+            isAllDay: true, calendarIdentifier: "work", calendarTitle: "Work", isRecurring: true,
+            allowsContentModifications: true, participationRawValue: nil, originalOccurrenceDate: start)
+        let source = DayEventSource(fields: trip, calendarColorRed: 0.2, calendarColorGreen: 0.5,
+                                    calendarColorBlue: 0.8, calendarColorAlpha: 1)
+        let slots = await DayEventBuilder.buildDayEvents(from: [source], rangeStart: start, rangeEnd: trip.endDate,
+                                                        calendar: calendar, resolveNativeJoinURL: { _ in nil })
+        let context = try CalendarTestContext(now: today.date(in: calendar))
+        defer { context.cleanUp() }
+        let state = context.appState
+        let meeting = context.event(start: start.addingTimeInterval(3600), title: "Review")
+        var days = Dictionary(uniqueKeysWithValues: slots.map { (CalendarDate(date: $0.key, calendar: calendar), $0.value) })
+        days[first, default: []].append(meeting)
+        context.store.readSnapshot = {
+            StubCalendarEventStore.snapshot(status: .authorized, events: days, calendarEntries: CalendarTestContext.workCalendarEntries)
+        }
+        await context.finishInitialization()
+        state.preferences.weekStartWeekday = 1
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        let metrics = SizeMetrics.metrics(for: .small)
+        let view = NSHostingView(rootView: CalendarGridView(appState: state, metrics: metrics)
+            .frame(width: metrics.panelWidth).fixedSize(horizontal: false, vertical: true))
+        let window = KeyablePanel(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        let locale = try XCTUnwrap(state.displayCalendar.locale)
+        let label = String(localized: "Date of the open event", bundle: .equinox)
+        func markedDays() -> [String] {
+            accessibilityDescendants(of: view).compactMap {
+                guard ($0.accessibilityValue?() as String?)?.contains(label) == true else { return nil }
+                return $0.accessibilityLabel?()
+            }
+        }
+        let dates = (1...6).map { EquinoxFormatters.fullDate(today.addingDays($0), locale: locale) }
+        XCTAssertTrue(markedDays().isEmpty)
+        state.presentEventDetails(try XCTUnwrap(days[first]?.first))
+        XCTAssertEqual(state.panel.eventInDetailDrawer?.title, trip.title)
+        try await waitForLayout(window)
+        XCTAssertEqual(markedDays(), dates, "Each occupied day, excluding the midnight end, is marked")
+        state.preferences.showEventDots = false
+        state.presentEventDetails(meeting)
+        try await waitUntil("Switching the inspector updates both the dates and the preview") {
+            markedDays() == [dates[0]] && accessibilityDescendants(of: view).contains {
+                $0.accessibilityLabel?() == dates[0] && $0.accessibilityHelp?()?.contains(meeting.title) == true
+            }
+        }
+        state.dismissEventDrawer()
+        try await waitUntil("Closing the inspector removes its marks") { markedDays().isEmpty }
+        XCTAssertEqual(state.events.selectedDate, today)
+        XCTAssertTrue(context.store.operations.isEmpty)
     }
 
     func testSelectingAnotherAgendaRowUpdatesTheOpenInspector() async throws {
@@ -5635,34 +5868,36 @@ final class SurfaceLayoutTests: XCTestCase {
         }
         await state.refreshCalendarAccessStatus()
 
-        let width = SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth - 2 * SettingsDesign.detailPadding
-        func section() -> some View {
-            let results = CalendarListEntryFiltering.filter(state.events.calendarEntries, query: "shared")
-            return CalendarsSettingsSection(appState: state, filteredEntries: results, searchQuery: "shared",
-                                           visibility: .constant(.all), collapsedSources: .constant([]))
-                .frame(width: width).fixedSize(horizontal: false, vertical: true)
-        }
-        let view = NSHostingView(rootView: section())
-        let window = KeyablePanel(contentRect: NSRect(origin: .zero, size: view.fittingSize),
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        let width = SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth
+        let view = NSHostingView(rootView: CalendarsSettingsTab(searchText: "shared", appState: state))
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: width, height: SettingsDesign.windowMinHeight),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = view
         defer { window.orderOut(nil); window.contentView = nil }
         window.makeKeyAndOrderFront(nil)
         for selected in [true, false] {
             try await waitForLayout(window)
-            let rowEdge = NSPoint(x: width - EquinoxDesign.spacingXL, y: EquinoxDesign.spacingSM)
-            try click(at: rowEdge, in: window)
+            let row = try XCTUnwrap(accessibilityDescendants(of: view).first { $0.accessibilityRole?() == .checkBox })
+            let frame = try XCTUnwrap(row.accessibilityFrame?())
+            XCTAssertGreaterThan(frame.width, width / 2, "The calendar row must respond beyond the checkbox")
+            let rowEdge = NSPoint(x: frame.maxX - EquinoxDesign.spacingSM, y: frame.midY)
+            try click(at: window.convertPoint(fromScreen: rowEdge), in: window)
             try await waitUntil("Only the filtered calendar changes visibility") {
                 state.events.calendarEntries.compactMap(\.calendar).last?.isSelected == selected
             }
-            view.rootView = section()
             let summary = String(format: String(localized: "Showing %1$lld of %2$lld in the schedule", bundle: .equinox), selected ? 2 : 1, 2)
-            let expected = try renderedText(in: Text(verbatim: summary).fixedSize())
-            let rendered = try renderedText(in: section())
-            XCTAssertTrue(rendered.contains(expected), "Visibility includes the selected calendar outside the search")
             let heading = String(format: String(localized: "%lld calendars found", bundle: .equinox),
                                  locale: EquinoxFormatters.appLocale, arguments: [Int64(1)])
-            XCTAssertTrue(try rendered.contains(renderedText(in: Text(verbatim: heading).fixedSize())))
+            try await waitForLayout(window)
+            let elements = accessibilityDescendants(of: view)
+            for text in [summary, heading] {
+                XCTAssertTrue(elements.contains {
+                    $0.accessibilityLabel?() == text ||
+                        ($0.accessibilityRole?() == .staticText && $0.accessibilityValue?() as String? == text)
+                }, text)
+            }
             XCTAssertEqual(state.events.calendarEntries.compactMap(\.calendar).first, work)
         }
     }
@@ -5727,6 +5962,52 @@ final class SurfaceLayoutTests: XCTestCase {
         XCTAssertEqual(account.accessibilityPerformPress?(), true)
         try await waitUntil("Both accounts are expanded again") { controls(.checkBox).count == 3 }
         XCTAssertEqual(context.store.operations.filter { $0 == "select" }.count, 1)
+    }
+
+    func testCalendarScopeRemainsAvailableWhileScrollingBetweenAccounts() async throws {
+        let context = try CalendarTestContext()
+        defer { context.cleanUp() }
+        let entries = ["iCloud", "Exchange"].flatMap { source in
+            [CalendarListEntry.source(source)] + (1...12).map { number in
+                .calendar(SelectableCalendar(id: "\(source)-\(number)", title: "Project \(number)", sourceTitle: source,
+                    isSelected: number != 1, colorRed: 0.3, colorGreen: 0.4, colorBlue: 0.7, colorAlpha: 1,
+                    allowsContentModifications: true))
+            }
+        }
+        context.store.readSnapshot = { StubCalendarEventStore.snapshot(status: .authorized, calendarEntries: entries) }
+        await context.finishInitialization()
+        let restore = enableManualAccessibility()
+        defer { restore() }
+        let view = NSHostingView(rootView: CalendarsSettingsTab(appState: context.appState))
+        let width = SettingsDesign.windowMinWidth - SettingsDesign.sidebarWidth
+        let window = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: width, height: SettingsDesign.windowMinHeight),
+                                  styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = view
+        defer { window.orderOut(nil); window.contentView = nil }
+        window.makeKeyAndOrderFront(nil)
+        try await waitForLayout(window)
+        func scope() throws -> AnyObject {
+            try XCTUnwrap(accessibilityDescendants(of: view).first {
+                $0.accessibilityRole?() == .radioButton && $0.accessibilityLabel?() == CalendarVisibilityFilter.hidden.title
+            })
+        }
+        let before = try XCTUnwrap(scope().accessibilityFrame?())
+        let scroll = try XCTUnwrap(firstScrollView(in: view))
+        XCTAssertLessThanOrEqual(scroll.convert(scroll.bounds, to: nil).maxY, window.convertFromScreen(before).minY,
+                                 "Calendar rows must not scroll underneath the filter")
+        let document = try XCTUnwrap(scroll.documentView)
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: document.bounds.maxY - scroll.contentSize.height))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try await waitForLayout(window)
+        XCTAssertGreaterThan(scroll.documentVisibleRect.minY, 0)
+        XCTAssertEqual(try scope().accessibilityFrame?(), before)
+        try click(at: window.convertPoint(fromScreen: NSPoint(x: before.midX, y: before.midY)), in: window)
+        try await waitUntil("Hidden calendars with matching names identify their accounts") {
+            let names = self.accessibilityDescendants(of: view).filter { $0.accessibilityRole?() == .checkBox }
+                .compactMap { $0.accessibilityLabel?() }
+            return names == ["Project 1 (iCloud)", "Project 1 (Exchange)"]
+        }
+        XCTAssertFalse(context.store.operations.contains("select"))
     }
 
     func testCalendarVisibilityFilterSurvivesSearchAndOnlyACheckboxChangesTheSchedule() async throws {
@@ -5862,14 +6143,34 @@ final class SurfaceLayoutTests: XCTestCase {
         }
     }
 
-    private func openDurationMenu(_ picker: AnyObject, in window: NSWindow) async throws -> NSMenu {
+    private func assertNoDestructiveDefault(in sheet: NSWindow) throws {
+        let key = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: sheet.windowNumber, context: nil,
+            characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        XCTAssertFalse(sheet.performKeyEquivalent(with: key), "Return must not confirm deletion or reset")
+        XCTAssertNotNil(sheet.sheetParent)
+    }
+
+    private func formPicker(titled title: String, in view: NSView) -> AnyObject? {
+        accessibilityDescendants(of: view).first {
+            guard $0.accessibilityRole?() == .popUpButton else { return false }
+            let titleElement = $0.accessibilityTitleUIElement?() as AnyObject?
+            return (titleElement?.accessibilityValue?() as String?) == title
+        }
+    }
+
+    private func openDurationMenu(_ picker: AnyObject, in window: NSWindow, viaAccessibility: Bool = false) async throws -> NSMenu {
         let frame = try XCTUnwrap(picker.accessibilityFrame?())
         XCTAssertGreaterThanOrEqual(frame.height, 20, "The native pop-up button needs a usable click target")
         let observer = OpenedMenuCapture()
         NotificationCenter.default.addObserver(observer, selector: #selector(OpenedMenuCapture.didOpen(_:)),
                                                name: NSMenu.didBeginTrackingNotification, object: nil)
         defer { NotificationCenter.default.removeObserver(observer) }
-        try click(at: window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.maxY - 2)), in: window)
+        if viaAccessibility {
+            _ = picker.accessibilityPerformPress?()
+        } else {
+            try click(at: window.convertPoint(fromScreen: NSPoint(x: frame.midX, y: frame.maxY - 2)), in: window)
+        }
         try await waitUntil("Duration choices open") { observer.menu != nil }
         return try XCTUnwrap(observer.menu)
     }
@@ -5912,6 +6213,14 @@ final class SurfaceLayoutTests: XCTestCase {
         return accessibilityDescendants(of: content).contains {
             $0.accessibilityRole?() == .staticText && $0.accessibilityValue?() as String? == title
         }
+    }
+
+    private func firstScrollView(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView { return scroll }
+        for child in view.subviews {
+            if let scroll = firstScrollView(in: child) { return scroll }
+        }
+        return nil
     }
 
     private func enableManualAccessibility() -> () -> Void {

@@ -20,6 +20,21 @@ extension View {
     func settingsToolbarScrollWorkaround() -> some View {
         contentMargins(.top, 1, for: .scrollContent)
     }
+
+    func settingsFilterBar<Controls: View>(isPresented: Bool, @ViewBuilder controls: () -> Controls) -> some View {
+        // Keep scrolling rows outside the controls' bounds, including in inactive glass windows.
+        VStack(spacing: 0) {
+            if isPresented {
+                controls()
+                    .frame(maxWidth: SettingsDesign.maxSectionWidth)
+                    .padding(.horizontal, SettingsDesign.detailPadding)
+                    .padding(.vertical, EquinoxDesign.spacingMD)
+                    .frame(maxWidth: .infinity)
+                Divider()
+            }
+            self
+        }
+    }
 }
 
 struct SettingsSection<Content: View>: View {

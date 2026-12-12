@@ -20,7 +20,6 @@
 "Cancel" = "Отмена";
 /* Dark theme name */
 "Dark" = "Тёмная";
-"Date & Time" = "Дата и время";
 "Delete" = "Удалить";
 "Delete event?" = "Удалить событие?";
 "Delete event…" = "Удалить событие…";
@@ -62,6 +61,7 @@
 "Copy Name and Address" = "Скопировать название и адрес";
 "Show in Maps" = "Показать на карте";
 "Search in Maps" = "Найти на карте";
+"Maps" = "На карте";
 "Copy Location" = "Скопировать место";
 "Map location" = "Место на карте";
 "Keyboard shortcut" = "Горячая клавиша";
@@ -90,8 +90,8 @@
 "On date" = "В указанную дату";
 "Pin Equinox" = "Закрепить Equinox";
 "Pin Equinox   P" = "Закрепить Equinox   P";
-/* Settings window title */
-"Preferences" = "Настройки";
+"Settings…" = "Настройки…";
+"Settings" = "Настройки";
 "Previous month" = "Предыдущий месяц";
 "Choose month" = "Выбрать месяц";
 "Choose year" = "Выбрать год";
@@ -127,6 +127,9 @@
 "Theme" = "Тема";
 "Thursday" = "Четверг";
 "Event title" = "Название события";
+"Enter a title to add this event." = "Чтобы добавить событие, укажите название.";
+"Room or address" = "Переговорная или адрес";
+"Add notes" = "Добавить заметку";
 "Today" = "Сегодня";
 "Current time, %@" = "Сейчас %@";
 "Tuesday" = "Вторник";
@@ -163,10 +166,12 @@
 "Visible" = "Видимые";
 "Hidden" = "Скрытые";
 "Filter calendar list" = "Фильтр списка календарей";
-"No matches in “%@”." = "В списке «%@» совпадений нет.";
+"No matches in “%@”." = "В списке «%@» нет совпадений";
 "Show All Matches" = "Показать все совпадения";
-"Choose calendars in All to show their events in the schedule." = "Выберите календари в списке «Все», чтобы видеть их события в расписании.";
-"All calendars are visible in the schedule." = "Все календари видны в расписании.";
+"Go to All Calendars" = "Перейти к списку «Все»";
+"Choose calendars in All to show their events in the schedule." = "Отметьте нужные календари, чтобы видеть их события в расписании.";
+"All calendars are visible in the schedule." = "Все календари видны в расписании";
+"Deselect a calendar to hide its events." = "Снимите флажок рядом с календарём, чтобы скрыть его события.";
 "Read Only" = "Только чтение";
 "Showing %1$lld of %2$lld in the schedule" = "В расписании %1$lld из %2$lld";
 "%1$lld of %2$lld" = "%1$lld из %2$lld";
@@ -174,7 +179,7 @@
 "Show or hide Equinox" = "Показать или скрыть Equinox";
 "Works in any app" = "Работает в любом приложении";
 "Show or hide the Equinox panel from anywhere" = "Открывайте и скрывайте панель Equinox из любого приложения";
-"Click to show or hide Equinox. Right-click for Preferences and Quit." = "Нажмите, чтобы открыть или скрыть Equinox. Правый клик — настройки и завершение работы.";
+"Click to show or hide Equinox. Right-click for Settings and Quit." = "Нажмите, чтобы открыть или скрыть Equinox. Нажмите правой кнопкой, чтобы открыть настройки или выйти.";
 "Panel Shortcuts" = "Горячие клавиши панели";
 "Go to Today" = "Перейти к сегодняшнему дню";
 "Search %@" = "Поиск: %@";
@@ -182,8 +187,11 @@
 "Panel Preview" = "Предпросмотр панели";
 "Panel preview, %@" = "Предпросмотр панели, %@";
 "Calendar preview, %@" = "Предпросмотр календаря, %@";
+"Agenda preview, %@" = "Предпросмотр расписания, %@";
 "Appearance section" = "Раздел оформления";
 "Team standup" = "Командный стендап";
+"Lunch with Anna" = "Обед с Анной";
+"Park Café" = "Кафе у парка";
 "Open Equinox when you sign in" = "Открывать Equinox при входе в систему";
 "Allow Equinox in System Settings → General → Login Items." = "Разрешите Equinox в Системных настройках → Основные → Объекты входа.";
 "Could not update Launch at Login: %@" = "Не удалось изменить запуск при входе: %@";
@@ -202,14 +210,14 @@
 /* Privacy */
 "Privacy" = "Конфиденциальность";
 "Calendar Access" = "Доступ к календарям";
-"Equinox reads your calendars to show events and lets you create and delete events when you choose." = "В Equinox вы можете просматривать, создавать и удалять события календаря.";
+"Equinox reads your calendars to show events and lets you create and delete events when you choose." = "В Equinox можно смотреть расписание, добавлять и удалять события.";
 "Continue" = "Продолжить";
 "Calendar Events Unavailable" = "События календаря недоступны";
 "Calendar Access Is Restricted" = "Доступ к календарям ограничен";
 "Full Access" = "Полный доступ";
 "Add Events Only" = "Только добавление событий";
 "Request Full Access" = "Запросить полный доступ";
-"To see your schedule and choose a calendar for new events, allow Full Access." = "Чтобы видеть расписание и выбирать календарь для новых событий, разрешите полный доступ.";
+"To see your schedule and choose a calendar for new events, allow Full Access." = "Чтобы видеть расписание и выбирать календарь, нужен полный доступ.";
 "Full Calendar Access" = "Полный доступ к календарям";
 "Denied" = "Отказано";
 "Not Determined" = "Не определено";
@@ -270,6 +278,7 @@
 "Off" = "Выкл.";
 "Equinox calendar" = "Календарь Equinox";
 "Today, selected" = "Сегодня, выбранный день";
+"Date of the open event" = "Дата открытого события";
 "99+" = "99+";
 "More actions" = "Дополнительные действия";
 "Go to Today   T" = "Перейти к сегодняшнему дню   T";
@@ -279,7 +288,7 @@
 "Use the New Event action to create an event." = "Чтобы добавить событие, выберите «Новое событие».";
 "Resume the draft on its original date." = "Черновик откроется с указанной в нём датой.";
 "Show event details." = "Открыть сведения о событии.";
-"macOS will ask for Full Access so Equinox can save this event." = "macOS запросит полный доступ к календарям, чтобы Equinox мог сохранить событие.";
+"macOS will ask for Full Access to your calendars to save this event." = "Чтобы сохранить событие, macOS запросит полный доступ к календарям.";
 "Could not delete event" = "Не удалось удалить событие.";
 "View on GitHub" = "Открыть на GitHub";
 /* Event detail & modals */
@@ -294,7 +303,7 @@
 "Choose an end after the start." = "Окончание должно быть позже начала.";
 "Choose an end day on or after the start day." = "Последний день не может быть раньше первого.";
 "Duration" = "Длительность";
-"Choose duration" = "Выбрать длительность";
+"Choose…" = "Выбрать…";
 "%@ total" = "всего %@";
 "Enter an event title." = "Введите название события.";
 "This date was skipped in this time zone. Choose another day." = "В этом часовом поясе такой даты не было. Выберите другой день.";
@@ -302,7 +311,7 @@
 "Repeat end date cannot be before event start." = "Дата окончания повтора не может быть раньше начала события.";
 /* General settings */
 "First day of week" = "Первый день недели";
-"Show agenda" = "Показывать список событий";
+"Show agenda" = "Показывать расписание";
 "Show the event timeline below the calendar" = "Показывать ленту событий под календарём";
 "Loading calendars" = "Загрузка календарей";
 "No calendars available" = "Нет доступных календарей";
@@ -321,9 +330,9 @@
 /* Privacy */
 "App state unavailable." = "Не удалось загрузить настройки доступа к календарю.";
 /* Calendar access guidance */
-"macOS will ask you to grant Full Access." = "macOS запросит полный доступ.";
+"macOS will ask you to grant Full Access." = "macOS запросит полный доступ.";
 "Enable Full Access for Equinox in System Settings." = "Включите полный доступ для Equinox в системных настройках.";
-"If you need access, contact the person who manages restrictions on this Mac." = "Если вам нужен доступ, обратитесь к тому, кто управляет ограничениями на этом Mac.";
+"If you need access, contact the person who manages restrictions on this Mac." = "Обратитесь к тому, кто настроил ограничения на этом Mac.";
 /* Shortcut recorder */
 "In Any App" = "В любом приложении";
 "In the Panel" = "В панели Equinox";

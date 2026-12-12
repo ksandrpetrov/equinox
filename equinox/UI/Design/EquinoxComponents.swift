@@ -230,6 +230,26 @@ private struct CardPresentationModifier: ViewModifier {
 
 // MARK: - Calendar access
 
+struct CalendarNotice<Content: View>: View {
+    let symbol: String
+    var color: Color = EquinoxDesign.ColorToken.textSecondary
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            Image(systemName: symbol)
+                .font(.body.weight(.medium))
+                .foregroundStyle(color)
+                .frame(width: EquinoxDesign.spacingLG)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS, content: content)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
 struct CalendarNoticeActionRow<Description: View, Action: View>: View {
     @ViewBuilder let description: () -> Description
     @ViewBuilder let action: () -> Action
@@ -250,11 +270,29 @@ struct CalendarNoticeActionRow<Description: View, Action: View>: View {
     }
 }
 
+struct ExternalLinkLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack(spacing: EquinoxDesign.spacingXS) {
+            Text(title)
+            Image(systemName: "arrow.up.right")
+                .font(.subheadline.weight(.medium))
+                .accessibilityHidden(true)
+        }
+        .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+        .padding(.vertical, EquinoxDesign.spacingXS)
+        .contentShape(Rectangle())
+    }
+}
+
 struct OpenCalendarLink: View {
     var body: some View {
         if let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
-            Link(String(localized: "Open Calendar", bundle: .equinox, comment: "Open Apple's Calendar app"), destination: appURL)
-                .buttonStyle(EquinoxButtonStyle())
+            Link(destination: appURL) {
+                ExternalLinkLabel(title: String(localized: "Open Calendar", bundle: .equinox, comment: "Open Apple's Calendar app"))
+            }
+            .buttonStyle(.plain)
         }
     }
 }
@@ -265,6 +303,7 @@ struct CalendarAccessNotice: View {
 
     enum Layout {
         case inline
+        case draft
         case unavailable
     }
 
@@ -275,19 +314,39 @@ struct CalendarAccessNotice: View {
             switch layout {
             case .unavailable:
                 ContentUnavailableView {
-                    heading
+                    Label {
+                        Text(presentation.title)
+                            .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+                    } icon: {
+                        Image(systemName: presentation.symbol)
+                            .foregroundStyle(presentation.color)
+                            .accessibilityHidden(true)
+                    }
+                    .accessibilityAddTraits(.isHeader)
                 } description: {
                     VStack(spacing: EquinoxDesign.spacingXS) {
                         message
                         if status == .notDetermined { requestExplanation }
                     }
                 } actions: {
+                    CalendarAccessButton(appState: appState, alignment: .center)
+                }
+            case .draft where status == .notDetermined:
+                VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) {
+                    Text(String(localized: "macOS will ask for Full Access to your calendars to save this event.",
+                                bundle: .equinox, comment: "Calendar permission in the new event form"))
+                        .font(.callout)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
                     CalendarAccessButton(appState: appState)
                 }
-            case .inline:
-                VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                    heading
+                .frame(maxWidth: .infinity, alignment: .leading)
+            case .inline, .draft:
+                CalendarNotice(symbol: presentation.symbol, color: presentation.color) {
+                    Text(presentation.title)
                         .font(.headline)
+                        .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+                        .accessibilityAddTraits(.isHeader)
                     message
                     if status == .notDetermined {
                         CalendarNoticeActionRow {
@@ -295,34 +354,19 @@ struct CalendarAccessNotice: View {
                         } action: {
                             CalendarAccessButton(appState: appState)
                         }
-                        .padding(.top, EquinoxDesign.spacingXS)
                     } else if status != .restricted {
                         CalendarAccessButton(appState: appState)
-                            .padding(.top, EquinoxDesign.spacingSM)
+                            .padding(.top, EquinoxDesign.spacingXS)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .accessibilityElement(children: .contain)
     }
 
-    private var heading: some View {
-        let presentation = presentation
-        return Label {
-            Text(presentation.title)
-                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
-        } icon: {
-            Image(systemName: presentation.symbol)
-                .foregroundStyle(presentation.color)
-                .accessibilityHidden(true)
-        }
-        .accessibilityAddTraits(.isHeader)
-    }
-
     private var message: some View {
         Text(Self.message(for: status))
-            .font(.body)
+            .font(layout == .draft ? .callout : .body)
             .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -353,7 +397,7 @@ struct CalendarAccessNotice: View {
         }
     }
 
-    static func message(for status: CalendarAccessStatus) -> String {
+    private static func message(for status: CalendarAccessStatus) -> String {
         switch status {
         case .notDetermined, .authorized:
             String(localized: "Equinox reads your calendars to show events and lets you create and delete events when you choose.",
@@ -372,7 +416,7 @@ struct CalendarAccessNotice: View {
 
 struct CalendarAccessButton: View {
     let appState: AppState
-    @Environment(\.isEnabled) private var isEnabled
+    var alignment: HorizontalAlignment = .leading
 
     static var requestExplanation: String {
         String(localized: "macOS will ask you to grant Full Access.", bundle: .equinox, comment: "What happens after Continue")
@@ -384,9 +428,16 @@ struct CalendarAccessButton: View {
             requestButton(String(localized: "Continue", bundle: .equinox, comment: "Open the macOS calendar permission request"))
                 .accessibilityHint(Self.requestExplanation)
         case .writeOnly:
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                requestButton(String(localized: "Request Full Access", bundle: .equinox, comment: "Upgrade calendar access"))
-                systemSettingsButton
+            let request = requestButton(String(localized: "Request Full Access", bundle: .equinox, comment: "Upgrade calendar access"))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: EquinoxDesign.spacingMD) {
+                    request
+                    systemSettingsButton.fixedSize()
+                }
+                VStack(alignment: alignment, spacing: EquinoxDesign.spacingXS) {
+                    request
+                    systemSettingsButton
+                }
             }
         case .authorized, .denied:
             systemSettingsButton
@@ -397,16 +448,19 @@ struct CalendarAccessButton: View {
 
     private func requestButton(_ title: String) -> some View {
         Button(title) { appState.requestCalendarAccessIfNeeded() }
-            .buttonStyle(EquinoxButtonStyle(variant: isEnabled ? .prominent : .bordered))
+            .buttonStyle(EquinoxButtonStyle())
             .fixedSize()
     }
 
     private var systemSettingsButton: some View {
-        Button(String(localized: "Open System Settings", bundle: .equinox, comment: "")) {
+        let title = String(localized: "Open System Settings", bundle: .equinox, comment: "")
+        return Button {
             appState.openCalendarPrivacySettings()
+        } label: {
+            ExternalLinkLabel(title: title)
         }
-        .buttonStyle(EquinoxButtonStyle())
-        .fixedSize()
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
     }
 }
 
@@ -441,7 +495,7 @@ struct CalendarListPlaceholder<EmptyState: View>: View {
 struct EquinoxJoinButton: View {
     enum Variant {
         case full
-        case compact(isNextMeeting: Bool)
+        case compact(isNextMeeting: Bool, showsDetails: Bool)
     }
 
     let url: URL
@@ -456,8 +510,8 @@ struct EquinoxJoinButton: View {
             switch variant {
             case .full:
                 fullLabel
-            case .compact:
-                compactLabel
+            case .compact(let isNextMeeting, _):
+                compactLabel(isNextMeeting: isNextMeeting)
             }
         }
         .buttonStyle(PanelButtonStyle(isProminent: highlightsAction))
@@ -471,7 +525,8 @@ struct EquinoxJoinButton: View {
     private var highlightsAction: Bool {
         switch variant {
         case .full: isUrgent
-        case .compact(let isNextMeeting): isNextMeeting && isUrgent
+        // The open inspector already has the primary action. Keep the row's label and width stable.
+        case .compact(let isNextMeeting, let showsDetails): isNextMeeting && isUrgent && !showsDetails
         }
     }
 
@@ -513,12 +568,12 @@ struct EquinoxJoinButton: View {
         .contentShape(Rectangle())
     }
 
-    private var compactLabel: some View {
+    private func compactLabel(isNextMeeting: Bool) -> some View {
         Group {
-            if highlightsAction {
+            if isNextMeeting && isUrgent {
                 Text(String(localized: "Join", bundle: .equinox, comment: "Short button to enter the next online meeting"))
                     .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize).weight(.semibold))
-                    .foregroundStyle(EquinoxDesign.onAccentForeground)
+                    .foregroundStyle(highlightsAction ? EquinoxDesign.onAccentForeground : EquinoxDesign.ColorToken.actionText)
                     .fixedSize()
                     .padding(.horizontal, EquinoxDesign.spacingSM)
             } else {

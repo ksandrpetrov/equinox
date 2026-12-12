@@ -207,13 +207,13 @@ struct ModalConfirmDialog<Details: View>: View {
                 .keyboardShortcut(.cancelAction)
                 Button(role: .destructive, action: onConfirm) {
                     Text(confirmTitle)
+                        .foregroundStyle(EquinoxDesign.ColorToken.errorText)
                         .frame(maxWidth: .infinity)
                         .opacity(isConfirming ? 0 : 1)
                         .overlay {
                             if isConfirming { ProgressView().controlSize(.small) }
                         }
                 }
-                .keyboardShortcut(.defaultAction)
             }
             .buttonStyle(.bordered)
             .controlSize(.large)

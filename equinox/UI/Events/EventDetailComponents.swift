@@ -42,9 +42,9 @@ struct EventDetailHeroHeader: View {
 
             EventDetailSchedule(event: event, calendar: calendar, now: now)
 
-            if event.knownParticipationStatus != nil || !event.allowsContentModifications {
+            if event.knownParticipationStatus != nil || event.isRecurring || !event.allowsContentModifications {
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: EquinoxDesign.spacingMD) { eventLabels }
+                    HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingMD) { eventLabels }
                     VStack(alignment: .leading, spacing: EquinoxDesign.spacingSM) { eventLabels }
                 }
             }
@@ -56,6 +56,12 @@ struct EventDetailHeroHeader: View {
     private var eventLabels: some View {
         if let status = event.knownParticipationStatus {
             EventDetailStatusLabel(status: status)
+        }
+        if event.isRecurring {
+            Label(String(localized: "Repeats", bundle: .equinox, comment: "This event is part of a series"), systemImage: "repeat")
+                .font(.subheadline)
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .fixedSize()
         }
         if !event.allowsContentModifications {
             Label(String(localized: "Read Only", bundle: .equinox, comment: "Calendar is read only"), systemImage: "lock")
@@ -133,8 +139,8 @@ struct EventDetailMetadataCard: View {
                         eventLink(url, location: location, canCopyNameAndAddress: materials.nameAndAddress != nil)
                     } else {
                         let search = location.mapSearchURL
-                        row(symbol: search == nil ? "mappin.and.ellipse" : "map", mapSearch: search) {
-                            Text(verbatim: location.title)
+                        row(symbol: "mappin.and.ellipse", mapSearch: search) {
+                            venueText(location.title)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .textSelection(.enabled)
                                 .accessibilityLabel(String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label"))
@@ -169,29 +175,36 @@ struct EventDetailMetadataCard: View {
         }
     }
 
+    private func venueText(_ title: String) -> Text {
+        // Keep directions in the same selectable text as the venue name.
+        var text = AttributedString(title)
+        if let newline = text.characters.firstIndex(where: \.isNewline) {
+            text[..<newline].font = .body.weight(.medium)
+            text[newline...].font = .subheadline
+            text[newline...].foregroundColor = EquinoxDesign.ColorToken.textSecondary
+        }
+        return Text(text)
+    }
+
     private func eventLink(_ url: URL, location: JoinURLPresentation.Location? = nil, canCopyNameAndAddress: Bool = false) -> some View {
-        let title = location?.title ?? JoinURLPresentation.linkTitle(for: url)
+        let document = location == nil ? JoinURLPresentation.documentLabel(for: url) : nil
+        let title = location?.title ?? document?.name ?? JoinURLPresentation.linkTitle(for: url)
         let address = location?.address
-        let subtitle = address == title ? nil : address
-        let titleLines = location == nil ? 1 : 2
+        let subtitle = document?.host ?? (address == title ? nil : address)
+        let symbol = location != nil ? "mappin.and.ellipse" : (document == nil ? "link" : "doc")
         let isPostalAddress = address != nil && location?.url == nil
         let mapsAction = String(localized: "Show in Maps", bundle: .equinox, comment: "Open the written address in Apple Maps")
         let purpose = location == nil ? nil : String(localized: "Location", bundle: .equinox, comment: "Event detail metadata label")
         return Link(destination: url) {
-            row(symbol: location == nil ? "link" : "mappin.and.ellipse", color: EquinoxDesign.ColorToken.actionText) {
+            row(symbol: symbol, color: EquinoxDesign.ColorToken.actionText) {
                 HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-                    VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
-                        Text(verbatim: title)
-                            .fontWeight(subtitle == nil ? .regular : .medium)
-                            .lineLimit(title == address ? nil : titleLines)
-                            .truncationMode(address == nil ? .middle : .tail)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let subtitle {
-                            Text(verbatim: subtitle)
-                                .font(.subheadline)
-                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                    if location == nil, document == nil, url.host() != nil, let slash = title.firstIndex(of: "/") {
+                        ViewThatFits(in: .horizontal) {
+                            Text(verbatim: title).fixedSize()
+                            linkLabel(String(title[..<slash]), subtitle: String(title[slash...]), subtitleLimit: 2)
                         }
+                    } else {
+                        linkLabel(title, subtitle: subtitle, address: address)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "arrow.up.right")
@@ -222,27 +235,51 @@ struct EventDetailMetadataCard: View {
         }
     }
 
+    private func linkLabel(_ title: String, subtitle: String?, address: String? = nil, subtitleLimit: Int? = nil) -> some View {
+        VStack(alignment: .leading, spacing: EquinoxDesign.spacingMicro) {
+            Text(verbatim: title)
+                .fontWeight(subtitle == nil ? .regular : .medium)
+                .lineLimit(title == address ? nil : 2)
+                .truncationMode(address == nil ? .middle : .tail)
+                .fixedSize(horizontal: false, vertical: true)
+            if let subtitle {
+                Text(verbatim: subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                    .lineLimit(subtitleLimit)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private func row(symbol: String, color: Color = EquinoxDesign.ColorToken.textSecondary, mapSearch: URL? = nil,
                      @ViewBuilder content: () -> some View) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-            let icon = Image(systemName: symbol)
+            Image(systemName: symbol)
                 .font(.body.weight(.medium))
                 .frame(width: EquinoxDesign.ControlWidth.metadataIcon)
+                .foregroundStyle(color)
+                .accessibilityHidden(true)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
             if let mapSearch {
                 Link(destination: mapSearch) {
-                    icon.foregroundStyle(EquinoxDesign.ColorToken.actionText)
-                        .frame(minHeight: EquinoxDesign.ControlWidth.metadataIcon)
-                        .contentShape(Rectangle())
+                    HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingXS) {
+                        Text(String(localized: "Maps", bundle: .equinox, comment: "Short action to find an event venue in Maps"))
+                        Image(systemName: "arrow.up.right")
+                    }
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                    .fixedSize()
+                    .frame(minHeight: EquinoxDesign.ControlWidth.metadataIcon)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(PanelButtonStyle())
                 .help(mapSearchTitle)
                 .accessibilityLabel(mapSearchTitle)
                 .accessibilityValue(event.location ?? "")
-            } else {
-                icon.foregroundStyle(color).accessibilityHidden(true)
             }
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.trailing, EquinoxDesign.spacingXS)
         .padding(.vertical, EquinoxDesign.spacingSM)
@@ -305,30 +342,43 @@ private struct EventDetailSchedule: View {
         let offsets = event.isEventAllDay ? nil
             : EquinoxFormatters.clockChangeOffsets(from: start, to: end, timeZone: calendar.timeZone)
         VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-            if event.isEventAllDay || (sameDay && offsets == nil) {
-                let time = event.isEventAllDay ? String(localized: "All-day", bundle: .equinox, comment: "")
-                    : EquinoxFormatters.timeRange(from: start, to: end, timeZone: calendar.timeZone)
-                clockRow(time) {
-                    if let timing {
-                        relativeLabel(timing)
-                    } else if event.isEventAllDay, let duration {
-                        Text(verbatim: duration)
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                    }
-                }
-                summary([dateDescription(from: start, through: last), event.isEventAllDay ? nil : durationText]
-                    .compactMap { $0 }.joined(separator: " · "))
+            if event.isEventAllDay {
+                scheduleLabel(dateDescription(from: start, through: last))
+                let allDay = String(localized: "All-day", bundle: .equinox, comment: "An event without a specific time")
+                Text(verbatim: [allDay, duration].compactMap { $0 }.joined(separator: " · "))
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            } else if sameDay && offsets == nil {
+                let time = EquinoxFormatters.timeRange(from: start, to: end, timeZone: calendar.timeZone)
+                clockRow(time, duration: duration, timing: timing)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: EquinoxDesign.spacingSM, verticalSpacing: EquinoxDesign.spacingXS) {
                     endpoint(String(localized: "Starts", bundle: .equinox, comment: "Start of an event"), date: start,
                              offset: offsets?.start, showsDate: !sameDay)
                     endpoint(String(localized: "Ends", bundle: .equinox, comment: "End of an event"), date: end,
                              offset: offsets?.end, showsDate: !sameDay)
+                    if let duration {
+                        GridRow(alignment: .firstTextBaseline) {
+                            Text(String(localized: "Duration", bundle: .equinox, comment: "Full duration of an event"))
+                                .font(.subheadline)
+                                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                            Text(verbatim: duration)
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
+                            if let timing {
+                                relativeLabel(timing)
+                                    .frame(maxWidth: .infinity, alignment: .trailing)
+                            }
+                        }
+                    } else if let timing {
+                        relativeLabel(timing)
+                    }
                 }
-                let date = sameDay ? dateDescription(from: start, through: last) : nil
-                if let timing { relativeLabel(timing) }
-                summary([date, durationText].compactMap { $0 }.joined(separator: " · "))
+            }
+            if sameDay && !event.isEventAllDay {
+                Text(verbatim: dateDescription(from: start, through: last))
+                    .font(.callout)
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -336,8 +386,7 @@ private struct EventDetailSchedule: View {
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel(String(localized: "When", bundle: .equinox, comment: "Event detail metadata label"))
-        .accessibilityValue([EquinoxFormatters.eventInterval(for: event, calendar: calendar), timing,
-                             durationText, event.isRecurring ? recurrenceText : nil]
+        .accessibilityValue([EquinoxFormatters.eventInterval(for: event, calendar: calendar), timing, durationText]
             .compactMap { $0 }.joined(separator: ", "))
     }
 
@@ -355,49 +404,31 @@ private struct EventDetailSchedule: View {
             .font(.callout)
     }
 
-    private func clockRow(_ time: String, @ViewBuilder detail: () -> some View) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-                timeLabel(time).fixedSize()
-                Spacer(minLength: 0)
-                detail().fixedSize()
-            }
-            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
-                timeLabel(time)
-                detail()
+    private func clockRow(_ time: String, duration: String?, timing: String?) -> some View {
+        let interval = HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+            scheduleLabel(time)
+            if let duration {
+                Text(verbatim: "· " + duration)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
         }
-    }
-
-    private var recurrenceText: String {
-        String(localized: "Repeats", bundle: .equinox, comment: "This event is part of a series")
-    }
-
-    private var recurrenceLabel: some View {
-        Label(recurrenceText, systemImage: "repeat")
-            .font(.subheadline)
-            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            .fixedSize()
-    }
-
-    private func summary(_ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
-            Text(verbatim: text)
-                .font(.callout)
-                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .layoutPriority(1)
-            if event.isRecurring {
-                Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    recurrenceLabel
-                    recurrenceLabel.labelStyle(.iconOnly).help(recurrenceText)
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: EquinoxDesign.spacingSM) {
+                interval.fixedSize()
+                if let timing {
+                    Spacer(minLength: 0)
+                    relativeLabel(timing).fixedSize()
                 }
             }
+            VStack(alignment: .leading, spacing: EquinoxDesign.spacingXS) {
+                interval
+                if let timing { relativeLabel(timing) }
+            }
         }
     }
 
-    private func timeLabel(_ text: String) -> some View {
+    private func scheduleLabel(_ text: String) -> some View {
         Text(text)
             .font(.title3.weight(.semibold).monospacedDigit())
             .foregroundStyle(EquinoxDesign.ColorToken.textPrimary)
@@ -414,18 +445,20 @@ private struct EventDetailSchedule: View {
             Text(label)
                 .font(.subheadline)
                 .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            timeLabel(EquinoxFormatters.shortTime(date, timeZone: calendar.timeZone))
+            scheduleLabel(EquinoxFormatters.shortTime(date, timeZone: calendar.timeZone))
                 .fixedSize()
-            if let offset {
-                Text(verbatim: offset)
-                    .font(.callout.monospacedDigit())
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            VStack(alignment: .trailing, spacing: EquinoxDesign.spacingMicro) {
+                if showsDate {
+                    Text(EquinoxFormatters.compactWeekdayDate(CalendarDate(date: date, calendar: calendar)))
+                }
+                if let offset {
+                    Text(verbatim: offset).monospacedDigit()
+                }
             }
-            if showsDate {
-                Text(EquinoxFormatters.compactWeekdayDate(CalendarDate(date: date, calendar: calendar)))
-                    .font(.callout)
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-            }
+            .font(.callout)
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .multilineTextAlignment(.trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 }

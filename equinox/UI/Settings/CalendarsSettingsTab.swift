@@ -11,10 +11,8 @@ struct CalendarsSettingsTab: View {
         if events.calendarAccessStatus.isAuthorized && events.hasCalendars {
             let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
             let filteredEntries = CalendarListEntryFiltering.filter(events.calendarEntries, query: query)
-            SettingsDetailScaffold(tab: .calendars, showsNoResults: filteredEntries.isEmpty) {
-                CalendarsSettingsSection(appState: appState, filteredEntries: filteredEntries, searchQuery: query,
-                                         visibility: $visibility, collapsedSources: $collapsedSources)
-            }
+            CalendarsSettingsSection(appState: appState, filteredEntries: filteredEntries, searchQuery: query,
+                                     visibility: $visibility, collapsedSources: $collapsedSources)
         } else {
             ScrollView {
                 Group {

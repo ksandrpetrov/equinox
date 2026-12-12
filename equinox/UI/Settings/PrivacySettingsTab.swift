@@ -29,14 +29,9 @@ struct PrivacySettingsTab: View {
             }
 
             Link(destination: EquinoxDocumentation.privacyPolicy) {
-                HStack(spacing: EquinoxDesign.spacingXS) {
-                    Text(String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"))
-                    Image(systemName: "arrow.up.right")
-                        .font(.subheadline.weight(.medium))
-                        .accessibilityHidden(true)
-                }
-                .foregroundStyle(EquinoxDesign.ColorToken.actionText)
+                ExternalLinkLabel(title: String(localized: "Privacy Policy", bundle: .equinox, comment: "Privacy policy link"))
             }
+            .buttonStyle(.plain)
         }
         .onAppear {
             Task { await appState.refreshCalendarAccessStatus() }

@@ -72,6 +72,7 @@ enum EquinoxDesign {
         static var actionTint: Color { accent.opacity(0.10) }
         static var accentRing: Color { accent }
         static let focusRing = Color(nsColor: .keyboardFocusIndicatorColor)
+        static let textFieldBackground = Color(nsColor: .textBackgroundColor)
 
         static let hairlineBorder = Color.primary.opacity(0.12)
         static let separator = Color.primary.opacity(0.12)

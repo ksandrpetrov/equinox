@@ -15,21 +15,38 @@ struct CalendarGridView: View {
         return event.clickCount > 1
     }
 
+    // Use the same day slots as the agenda. A midnight end, a skipped day or a
+    // different occurrence of a series must not extend the highlight.
+    private func inspectedSlots(in dates: [CalendarDate]) -> [CalendarDate: DayEvent.ID] {
+        guard let event = appState.panel.eventInDetailDrawer else { return [:] }
+        var slots: [CalendarDate: DayEvent.ID] = [:]
+        for date in dates {
+            slots[date] = appState.events.knownEvents(for: date)?.first {
+                $0.startDate == event.startDate && appState.eventInDetailDrawer(matching: $0) != nil
+            }?.id
+        }
+        return slots
+    }
+
     var body: some View {
         let calendar = appState.displayCalendar
         let selectedDate = appState.events.selectedDate
         let eventAction = appState.panel.newEventAction
         let calendarTitles = EquinoxFormatters.calendarTitlesWithSource(in: appState.events.calendarEntries)
         let showsEventDots = appState.showsCalendarEventDots
+        let dates = appState.events.visibleGridDates
+        let inspected = inspectedSlots(in: dates)
         CalendarGridContent(
-            prefs: appState.preferences, metrics: metrics, gridDates: appState.events.visibleGridDates,
-            month: appState.events.monthDate, selectedDate: selectedDate, showsEventDots: showsEventDots
+            prefs: appState.preferences, metrics: metrics, gridDates: dates,
+            month: appState.events.monthDate, selectedDate: selectedDate, today: appState.events.todayDate, showsEventDots: showsEventDots
         ) { cell, date, inMonth in
             let knownEvents = appState.events.knownEvents(for: date)
             let events = knownEvents ?? []
             let isToday = date.isSameCalendarDay(as: appState.events.todayDate)
+            let isSelected = date.isSameCalendarDay(as: selectedDate)
             let today = isToday ? TodaySchedule(events: events, now: appState.events.currentTime, calendar: calendar) : nil
-            let previewIndex = today?.indices.first ?? events.indices.first
+            let inspectedIndex = inspected[date].flatMap { id in events.firstIndex { $0.id == id } }
+            let previewIndex = inspectedIndex ?? today?.indices.first ?? events.indices.first
             // An empty marker row reserves the same baseline as a day with events.
             let dots: [Color]? = showsEventDots
                 ? DayEvent.makeSwiftUIDotColors(for: events) ?? []
@@ -37,8 +54,9 @@ struct CalendarGridView: View {
             return DayCellView(
                 date: date,
                 isToday: isToday,
-                isSelected: date.isSameCalendarDay(as: selectedDate),
-                isKeyboardFocused: isGridFocused && showsKeyboardFocus && date.isSameCalendarDay(as: selectedDate),
+                isSelected: isSelected,
+                showsInspectedEvent: inspectedIndex != nil,
+                isKeyboardFocused: isGridFocused && showsKeyboardFocus && isSelected,
                 selectionNamespace: daySelection,
                 isInCurrentMonth: inMonth,
                 showMonthBoundaries: appState.preferences.showMonthBoundaries,
@@ -58,6 +76,17 @@ struct CalendarGridView: View {
                 },
                 onOpenEvent: appState.presentNewEvent(on:)
             )
+            .background(alignment: .top) {
+                if inspectedIndex != nil {
+                    InspectedEventHighlight(
+                        joinsPrevious: cell % 7 != 0 && inspected[dates[cell - 1]] != nil,
+                        joinsNext: cell % 7 != 6 && inspected[dates[cell + 1]] != nil,
+                        isSelected: isSelected,
+                        metrics: metrics
+                    )
+                    .padding(.bottom, showsEventDots ? EquinoxDesign.eventMarkerRowHeight : 0)
+                }
+            }
             // A month change can replace the date at this position between presses.
             // AppKit can also count two nearby presses on different cells as a double click.
             .simultaneousGesture(TapGesture().onEnded {
@@ -244,24 +273,22 @@ struct CalendarGridContent<Day: View>: View {
     let gridDates: [CalendarDate]
     let month: CalendarDate
     let selectedDate: CalendarDate
+    let today: CalendarDate
     let showsEventDots: Bool
     let dayCell: (Int, CalendarDate, Bool) -> Day
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
-    @Environment(\.colorSchemeContrast) private var contrast
 
-    private var dowSymbols: [String] {
-        let base = EquinoxFormatters.weekdaySymbols()
-        return (0..<7).map { col in
-            base[weekdayForColumn(startDOW: prefs.weekStartWeekday, col: col)]
-        }
+    private var guides: CalendarGridGuides {
+        CalendarGridGuides(preferences: prefs, weekStartWeekday: prefs.weekStartWeekday)
     }
 
     var body: some View {
         VStack(spacing: 0) {
             weekdayHeaderRow
-                .padding(.vertical, EquinoxDesign.spacingXS)
+                .padding(.top, EquinoxDesign.spacingMicro)
+                .padding(.bottom, EquinoxDesign.spacingXS)
                 .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
 
             gridBody
@@ -273,7 +300,10 @@ struct CalendarGridContent<Day: View>: View {
                     transaction.disablesAnimations = true
                 }
         }
-        .background { highlightedColumns }
+        .background {
+            guides.weekdayBackground(metrics: metrics)
+                .padding(.leading, prefs.showWeeks ? metrics.weekColumnWidth : 0)
+        }
         .overlay(alignment: .leading) {
             if prefs.showWeeks {
                 Rectangle()
@@ -288,38 +318,14 @@ struct CalendarGridContent<Day: View>: View {
     }
 
     private var weekdayHeaderRow: some View {
-        HStack(spacing: 0) {
+        HStack(alignment: .top, spacing: 0) {
             if prefs.showWeeks {
                 weekNumberHeader
             }
-            ForEach(Array(dowSymbols.enumerated()), id: \.offset) { index, symbol in
-                Text(symbol.uppercased())
-                    .font(EquinoxDesign.weekdayHeaderFont(size: metrics.fontSize))
-                    .foregroundStyle(isHighlighted(index) ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
-                    .frame(maxWidth: .infinity)
-            }
+            CalendarWeekdayRow(symbols: EquinoxFormatters.weekdaySymbols(), weekStartWeekday: prefs.weekStartWeekday,
+                               dates: gridDates, highlightedDate: selectedDate, today: today, metrics: metrics,
+                               isShaded: guides.highlightedColumns.contains)
         }
-    }
-
-    private func isHighlighted(_ column: Int) -> Bool {
-        prefs.isWeekdayHighlighted(column, weekStartWeekday: prefs.weekStartWeekday)
-    }
-
-    private var highlightedColumns: some View {
-        HStack(spacing: 0) {
-            ForEach(0..<7, id: \.self) { column in
-                let leading = column == 0 || !isHighlighted(column - 1) ? metrics.cellRadius : 0
-                let trailing = column == 6 || !isHighlighted(column + 1) ? metrics.cellRadius : 0
-                UnevenRoundedRectangle(
-                    topLeadingRadius: leading, bottomLeadingRadius: leading,
-                    bottomTrailingRadius: trailing, topTrailingRadius: trailing
-                )
-                .fill(isHighlighted(column) ? EquinoxDesign.ColorToken.weekendTint : .clear)
-            }
-        }
-        .padding(.leading, prefs.showWeeks ? metrics.weekColumnWidth : 0)
-        .opacity(EquinoxDesign.StateOpacity.weekendHighlight)
-        .accessibilityHidden(true)
     }
 
     private var gridBody: some View {
@@ -337,45 +343,13 @@ struct CalendarGridContent<Day: View>: View {
                         dayCell(index, date, inMonth)
                             .background {
                                 if prefs.showMonthBoundaries {
-                                    monthBoundary(at: index, row: row, column: col)
+                                    CalendarMonthBoundary(gridDates: gridDates, index: index, rowSpacing: EquinoxDesign.spacingXS)
                                 }
                             }
                     }
                 }
             }
         }
-    }
-
-    // Both sides contribute half the divider, including when a ten-week grid spans three months.
-    private func monthBoundary(at index: Int, row: Int, column: Int) -> some View {
-        let date = gridDates[index]
-        let flags = monthGridBoundaryFlags(
-            for: date, monthIndex: date.monthIndex, col: column, row: row,
-            gridDates: gridDates, showMonthBoundaries: prefs.showMonthBoundaries
-        )
-        let line = Rectangle().fill(contrast == .increased
-            ? EquinoxDesign.ColorToken.textSecondary : EquinoxDesign.ColorToken.monthBoundary)
-        let width = EquinoxDesign.monthBoundaryWidth
-        let halfGap = EquinoxDesign.spacingXS / 2
-        return ZStack {
-            if flags.start && column > 0 {
-                line.frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            if flags.end && column < 6 {
-                line.frame(width: width).frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            if index >= 7 && gridDates[index - 7].monthIndex != date.monthIndex {
-                line.frame(height: width).frame(maxHeight: .infinity, alignment: .top)
-            }
-            if index + 7 < gridDates.count && gridDates[index + 7].monthIndex != date.monthIndex {
-                line.frame(height: width).frame(maxHeight: .infinity, alignment: .bottom)
-            }
-        }
-        .opacity(contrast == .increased ? 1 : EquinoxDesign.StateOpacity.monthBoundary)
-        .padding(.top, row == 0 ? 0 : -halfGap)
-        .padding(.bottom, index + 7 < gridDates.count ? -halfGap : 0)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 
     private var weekNumberHeader: some View {

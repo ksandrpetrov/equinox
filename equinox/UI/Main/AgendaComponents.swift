@@ -1,5 +1,21 @@
 import SwiftUI
 
+/// Keep the relative day when the clock or the event count leaves little space.
+struct AgendaDayTitle: View {
+    let date: CalendarDate
+    let locale: Locale
+    let relative: String?
+
+    var body: some View {
+        let weekday = EquinoxFormatters.agendaWeekday(date, locale: locale,
+                                                      capitalization: relative == nil ? .beginningOfSentence : .middleOfSentence)
+        ViewThatFits(in: .horizontal) {
+            if let relative { Text(verbatim: "\(relative), \(weekday)").fixedSize() }
+            Text(verbatim: relative ?? weekday)
+        }
+    }
+}
+
 struct AgendaSectionHeader: View {
     let date: CalendarDate
     let calendar: Calendar
@@ -8,22 +24,31 @@ struct AgendaSectionHeader: View {
     let eventCount: Int
     let isSelected: Bool
     var emptyStatus: String?
+    var repeatsEmptyStatus = false
     var showsCurrentTime = false
     var verticalPadding = EquinoxDesign.spacingSM
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
         let locale = calendar.locale ?? .autoupdatingCurrent
-        let dayTitle = EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar)
-            ?? EquinoxFormatters.agendaWeekday(date, locale: locale)
         let isEmphasized = eventCount > 0 || isSelected
+        let isToday = date == CalendarDate(date: now, calendar: calendar)
+        let dateColor = isToday ? EquinoxDesign.ColorToken.presentText : EquinoxDesign.ColorToken.textSecondary
 
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text(EquinoxFormatters.agendaHeader(date, locale: locale))
                 .font(EquinoxDesign.agendaSectionSubtitleFont(size: metrics.fontSize))
-                .foregroundStyle(dateColor)
+                .foregroundStyle(isSelected ? EquinoxDesign.onAccentForeground : dateColor)
+                .background {
+                    if isSelected {
+                        CalendarDayHighlight(isToday: isToday, isSelected: true, metrics: metrics)
+                            .padding(.horizontal, -(EquinoxDesign.spacingXS + EquinoxDesign.spacingMicro))
+                            .padding(.vertical, -EquinoxDesign.spacingMicro)
+                    }
+                }
                 .frame(width: metrics.agendaTimeColumnWidth, alignment: .trailing)
-            Text(dayTitle)
+            AgendaDayTitle(date: date, locale: locale,
+                           relative: EquinoxFormatters.relativeDayLabel(date, now: now, calendar: calendar))
                 .font(EquinoxDesign.agendaSectionTitleFont(size: metrics.fontSize, emphasized: isEmphasized))
                 .foregroundStyle(isEmphasized ? EquinoxDesign.ColorToken.textPrimary : EquinoxDesign.ColorToken.textSecondary)
                 .padding(.leading, metrics.agendaTimelineColumnWidth + EquinoxDesign.spacingXS)
@@ -31,21 +56,35 @@ struct AgendaSectionHeader: View {
                 let time = EquinoxFormatters.shortTime(now, timeZone: calendar.timeZone)
                 let description = String(format: String(localized: "Current time, %@", bundle: .equinox,
                                                         comment: "Clock in today's agenda heading"), time)
-                Text(verbatim: time)
-                    .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
-                    .foregroundStyle(EquinoxDesign.ColorToken.presentText)
-                    .fixedSize()
-                    .padding(.leading, EquinoxDesign.spacingSM)
-                    .accessibilityLabel(description)
-                    .help(description)
+                Label {
+                    Text(verbatim: time)
+                } icon: {
+                    Image(systemName: "clock")
+                }
+                .font(EquinoxDesign.monoTimeFont(size: metrics.agendaTimeFontSize))
+                .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+                .fixedSize()
+                .padding(.leading, EquinoxDesign.spacingSM)
+                .accessibilityLabel(description)
+                .help(description)
             }
             Spacer(minLength: EquinoxDesign.spacingXS)
-            if let summary = eventCount > 0 ? EquinoxFormatters.eventCount(eventCount) : emptyStatus {
-                Text(verbatim: summary)
-                    .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
-                    .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
-                    .multilineTextAlignment(.trailing)
+            Group {
+                if eventCount > 0 {
+                    Text(verbatim: EquinoxFormatters.eventCount(eventCount))
+                } else if let emptyStatus {
+                    if repeatsEmptyStatus {
+                        Text(verbatim: "—")
+                            .accessibilityLabel(Text(verbatim: emptyStatus))
+                            .help(emptyStatus)
+                    } else {
+                        Text(verbatim: emptyStatus)
+                    }
+                }
             }
+            .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+            .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
+            .multilineTextAlignment(.trailing)
         }
         .padding(.leading, EquinoxDesign.spacingXS)
         // Leave the count clear of the overlay scroll indicator.
@@ -54,13 +93,7 @@ struct AgendaSectionHeader: View {
         .opacity(isEnabled ? 1 : EquinoxDesign.StateOpacity.disabled)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isHeader)
-    }
-
-    private var dateColor: Color {
-        if date == CalendarDate(date: now, calendar: calendar) {
-            return showsCurrentTime ? EquinoxDesign.ColorToken.textSecondary : EquinoxDesign.ColorToken.presentText
-        }
-        return isSelected ? EquinoxDesign.ColorToken.actionText : EquinoxDesign.ColorToken.textSecondary
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
@@ -84,13 +117,15 @@ struct AgendaAllDayGroup<Row: View>: View {
                     .foregroundStyle(EquinoxDesign.ColorToken.textSecondary)
             }
             .font(EquinoxDesign.agendaEventMetaFont(size: metrics.agendaEventMetaFontSize))
+            .padding(.leading, metrics.agendaTimelineColumnWidth - EquinoxDesign.spacingXS)
             .frame(maxWidth: .infinity, minHeight: metrics.agendaRowMinHeight, alignment: .leading)
             .contentShape(Rectangle())
             .onTapGesture { isExpanded.toggle() }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel([title, EquinoxFormatters.eventCount(events.count)].joined(separator: ", "))
         }
-        .padding(.leading, EquinoxDesign.spacingSM)
+        // Keep calendar stripes and titles in the same columns as the timed rows.
+        .padding(.leading, metrics.agendaTimeColumnWidth)
     }
 }
 
@@ -259,7 +294,7 @@ struct AgendaEventCard: View {
             if let url = event.joinURL {
                 EquinoxJoinButton(
                     url: url, accessibilityTitle: EquinoxFormatters.joinMeetingLabel(for: event, calendar: calendar, calendarTitle: calendarTitle),
-                    metrics: metrics, variant: .compact(isNextMeeting: isNextMeeting),
+                    metrics: metrics, variant: .compact(isNextMeeting: isNextMeeting, showsDetails: showsDetails),
                     isUrgent: MeetingIndicator.isJoinActionUrgent(event, now: now, calendar: calendar)
                 ) {
                     showsOpenError = !URLOpener.open(url, fallback: event.sourceJoinURL)
@@ -267,7 +302,7 @@ struct AgendaEventCard: View {
                 .padding(.trailing, EquinoxDesign.spacingXS)
             }
         }
-        .equinoxCard(style: timelineStyle, isHovered: isEnabled && isHovered)
+        .equinoxCard(style: timelineStyle, cornerRadius: EquinoxDesign.radiusSM, isHovered: isEnabled && isHovered)
         .padding(.horizontal, EquinoxDesign.spacingXS)
         .onHover { isHovered = $0 }
         .animation(EquinoxDesign.animation(EquinoxDesign.hoverAnimation, reduceMotion: reduceMotion), value: isHovered)
@@ -325,7 +360,7 @@ struct AgendaEventCard: View {
                 ))
                 .foregroundStyle(usesSecondaryText ? EquinoxDesign.ColorToken.textSecondary : .primary)
                 .strikethrough(isDeclined)
-                .lineLimit(2)
+                .lineLimit(showsTimeColumn ? 2 : 3)
                 .fixedSize(horizontal: false, vertical: true)
 
             metadata
@@ -337,7 +372,8 @@ struct AgendaEventCard: View {
 
     @ViewBuilder
     private var metadata: some View {
-        let relative = isEmphasized ? relativeTimeString : nil
+        // Another event can still be in progress when the next call is ready to join.
+        let relative = isEmphasized || isNextMeeting ? relativeTimeString : nil
         let span = event.displaysAsAllDay && (startsBeforeSlot || endsAfterSlot)
             ? EquinoxFormatters.agendaDayRange(for: event, calendar: calendar) : nil
         let name = visibleCalendarTitle
